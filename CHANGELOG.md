@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Searchable and minimizable tab bar press lift after dispose:** A pointer up or cancel that arrives after a pill's `PressAmbientLift` has left the tree (for example when the press swaps the pill out or pops the route) no longer throws `AnimationController.reverse() called after AnimationController.dispose()` (in release builds, `Null check operator used on a null value` from `AnimationController.stop`). The press `Listener` stays in the pointer-down hit test path, so its callbacks now check `mounted` before driving the lift, as `GlassTextField` does since #549.
+
 # 1.22.0
 
 ## Features

@@ -1343,5 +1343,55 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
     });
+
+    // The press Listener is registered in the pointer-down hit test, so it
+    // still receives the matching pointer-up or pointer-cancel after the lift
+    // has left the tree — for example when the press swaps the pill out or
+    // pops the route.
+    Future<void> pumpLift(WidgetTester tester, {required bool visible}) {
+      return tester.pumpWidget(
+        _wrap(
+          visible
+              ? const PressAmbientLift(child: SizedBox.expand())
+              : const SizedBox.shrink(),
+        ),
+      );
+    }
+
+    testWidgets('pointer up after the lift is removed does not throw',
+        (tester) async {
+      await pumpLift(tester, visible: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(PressAmbientLift)),
+      );
+      await tester.pump();
+
+      await pumpLift(tester, visible: false);
+      expect(find.byType(PressAmbientLift), findsNothing);
+
+      await gesture.up();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pointer cancel after the lift is removed does not throw',
+        (tester) async {
+      await pumpLift(tester, visible: true);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(PressAmbientLift)),
+      );
+      await tester.pump();
+
+      await pumpLift(tester, visible: false);
+      expect(find.byType(PressAmbientLift), findsNothing);
+
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
   });
 }

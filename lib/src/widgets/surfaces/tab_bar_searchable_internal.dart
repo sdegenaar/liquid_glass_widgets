@@ -1614,6 +1614,21 @@ class _PressAmbientLiftState extends State<PressAmbientLift>
     super.dispose();
   }
 
+  /// Ramps the lift up on press and back down on release.
+  ///
+  /// Pointer up / cancel are delivered to every target of the pointer-down hit
+  /// test, including one that was disposed in between (for example when the
+  /// press swaps the pill out or pops the route), so this is a no-op once the
+  /// state is unmounted and [_controller] is disposed.
+  void _setPressed(bool pressed) {
+    if (!mounted) return;
+    if (pressed) {
+      _controller.forward();
+    } else {
+      _controller.reverse();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     // GlassButton's ambientBaseLight defaults: measured against a native
@@ -1628,9 +1643,9 @@ class _PressAmbientLiftState extends State<PressAmbientLift>
             const Color(0xFFFFFFFF);
     return Listener(
       behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _controller.forward(),
-      onPointerUp: (_) => _controller.reverse(),
-      onPointerCancel: (_) => _controller.reverse(),
+      onPointerDown: (_) => _setPressed(true),
+      onPointerUp: (_) => _setPressed(false),
+      onPointerCancel: (_) => _setPressed(false),
       child: Stack(
         fit: StackFit.expand,
         children: [
