@@ -727,4 +727,29 @@ void main() {
       },
     );
   });
+
+  group('GlassAppBar title semantics', () {
+    testWidgets(
+      'the title is a level-1 heading on iOS and macOS',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(
+          createTestApp(
+            child: const Scaffold(appBar: GlassAppBar(title: Text('Inbox'))),
+          ),
+        );
+
+        final data = tester.getSemantics(find.text('Inbox')).getSemanticsData();
+        expect(data.label, 'Inbox');
+        // macOS reads AXHeading from the header flag; iOS gives the header
+        // trait (the headings rotor) only to a node with a heading level.
+        expect(data.flagsCollection.isHeader, isTrue);
+        expect(data.headingLevel, 1);
+        handle.dispose();
+      },
+      variant: const TargetPlatformVariant(
+        {TargetPlatform.iOS, TargetPlatform.macOS},
+      ),
+    );
+  });
 }

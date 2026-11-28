@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassLargeTitle` and `GlassAppBar` titles for screen readers:** The large title was plain text, so VoiceOver's headings rotor could not find the page's title, and the bar title's `header` flag reached macOS but not iOS, which gives the header trait only to a node with a heading level. Both are now level-1 headings (`header` with `headingLevel: 1`), on every `GlassAppBar` title. With a `largeTitleController`, both titles were also in the semantics tree from halfway through the collapse on, and the large title stayed there after it had faded out behind the bar, so VoiceOver read the title twice and stopped on one that could not be seen. Exactly one is read now: the large title until the bar title starts to fade in, halfway through the collapse, and the bar title from then on. Nothing changes on screen.
+
 # 1.22.0
 
 ## Features
