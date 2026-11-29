@@ -12,6 +12,7 @@
 - **Control-level `enabled` on `GlassSegmentedControl` & `GlassSegmentedControl.scrollable`:** Adds `bool enabled = true` blocking taps, drags, scrolling, and keyboard activation while dimming the resting control to 50% opacity.
 - **Lifecycle-aware & optional frame-driven sampling on `GlassContentAwareScope` (`sampleOnFrame`):** Pauses sampling automatically when the app leaves `AppLifecycleState.resumed`, adds opt-in `sampleOnFrame: true` (throttled persistent frame callback with zero idle timers for video/carousels), and composites premultiplied alpha accurately over `backgroundColor` in `computeVerdict`.
 - **`GlassListTile` checked radio semantics (`GlassListTile.semanticsChecked`):** Reports a tappable row as a checked or unchecked item of a mutually exclusive group, in place of the button role, without changing visuals, so a checkmark list tells VoiceOver on macOS which row is chosen (`AXRadioButton`, `AXValue` 1 or 0). macOS gives the button role precedence over radio button and reports no selected state, so a selected flag around the row did not reach VoiceOver there. On iOS and macOS the checked row is also reported as selected, as Flutter's radio buttons are. `null` (the default) keeps the button.
+- **`GlassSlider.semanticFormatterCallback`:** Formats the value a screen reader announces, and the values an increment or decrement reaches, as Material's `Slider.semanticFormatterCallback` does. The value was always a percentage of the range, so a 0.5x to 2x speed slider at 1x read "33%". `null` (the default) keeps the percentage.
 
 ## Changes
 
@@ -21,6 +22,7 @@
   - `GlassMenu` (and menu-backed `GlassPullDownButton`, `GlassButtonGroup`, `GlassBarItem.menu`, and `GlassTabBarExtraButton.menu`) defaults to `menuWidth: 250.0` (was `200.0`), matching native `UIMenu`.
   - `GlassModalSheet` defaults to `halfSize: 0.525` (was `0.45`), matching live iOS 26 / iOS 27 floating `.medium` sheet height (~52.5% of screen height on Face ID iPhones) while keeping `showDragIndicator: true`, and `GlassModalSheet.show` uses brightness-aware barrier scrims (`0x2B000000` light / `0x6D000000` dark) under `GlassStyle.ios26` / `GlassStyle.ios27` matching UIKit's dark-mode sheet dimming.
 - **`GlassSwitch` has no English default name:** Without `semanticLabel` the switch no longer names itself "Switch". VoiceOver and TalkBack already announce it as a switch, so the fallback was read twice ("Switch, switch button") and never localized. A switch with no label of its own takes its name from what surrounds it: `MergeSemantics` around a `GlassListTile` (without `onTap`) with a trailing `GlassSwitch` reads as one switch named by the tile's title.
+- **`GlassSlider` has no English default name:** Without `label` the slider no longer names itself "Slider". It was English in every language, and VoiceOver and TalkBack already announce the role ("adjustable"). A slider with no label now reads like a `UISlider` or SwiftUI `Slider` without one: its value and its role. `label` is documented as the screen reader name it is.
 
 ## Bug Fixes
 
