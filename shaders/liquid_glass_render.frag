@@ -437,10 +437,28 @@ vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
 
     // frostClamp 0 leaves both sides free.
     float k = uFrost.y;
+    float op = clamp(uFrost.x, 0.0, 1.0);
+    if (uFace.y > uFace.x && abs(k) > 0.001) {
+        // Live iOS 26/27 CoreAnimation glassBackground blurFill:
+        //   1. Normal blend of the 8 pt blur cloud over the refracted copy at
+        //      uFrost.x (inputBlurFillNormalOpacity = 0.50).
+        //   2. Directional Lighten (k > 0, inputBlurFillLightenOpacity = 0.90)
+        //      in Light mode or Darken (k < 0, inputBlurFillDarkenOpacity = 0.75)
+        //      in Dark mode.
+        // Lighten lifts dark-on-light text and photo details 90% toward the
+        // smooth blur cloud so headlines never clash with tab icons, while
+        // leaving solid colorful cards (ghost ≈ cloud) and bright refractions
+        // (ghost > cloud) at full vivid clarity.
+        vec3 normalFill = mix(ghost, cloud, op);
+        float dirStrength = clamp(abs(k) / 0.40, 0.0, 1.0)
+                          * (k > 0.0 ? 0.90 : 0.75);
+        vec3 dirTarget = k > 0.0 ? max(normalFill, cloud) : min(normalFill, cloud);
+        return mix(normalFill, dirTarget, dirStrength);
+    }
     vec3 held = k > 0.0 ? max(ghost, cloud - k)
               : k < 0.0 ? min(ghost, cloud - k)
               : ghost;
-    return mix(held, cloud, clamp(uFrost.x, 0.0, 1.0));
+    return mix(held, cloud, op);
 }
 
 // Native tab-bar lens (uNativeLens): signed distance to the lens in pass

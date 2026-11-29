@@ -583,6 +583,19 @@ void main() {
           reason: '$path must cap maxLumaSDR before adding white faceFillAlpha',
         );
       }
+
+      // CoreAnimation blurFill directional Lighten (Light mode 0.90) / Darken
+      // (Dark mode 0.75) suppresses dark-on-light text clutter without muting
+      // colorful cards or bright rim refractions.
+      final renderSrc =
+          File('shaders/liquid_glass_render.frag').readAsStringSync();
+      expect(
+        renderSrc,
+        contains(
+          'vec3 dirTarget = k > 0.0 ? max(normalFill, cloud) : min(normalFill, cloud);',
+        ),
+      );
+      expect(renderSrc, contains('mix(normalFill, dirTarget, dirStrength)'));
     });
 
     testWidgets(
