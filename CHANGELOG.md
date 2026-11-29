@@ -28,6 +28,7 @@
 - **Untinted `GlassButton(style: GlassButtonStyle.prominent)` & `GlassIconButton(style: GlassButtonStyle.prominent)`:** In glass mode, enabled untinted prominent buttons now default to `CupertinoTheme.of(context).primaryColor` with Rec. 709 luminance-contrasted foregrounds (eliminating illegible white-on-white light-mode pills), and disabled prominent buttons revert to neutral glass pills with dimmed foregrounds (matching `GlassBarItemStyle.prominent`, `GlassToggle.button`, and UIKit).
 - **Disabled `GlassSlider` thumb & track dimming:** `GlassSlider(onChanged: null)` now dims its resting thumb and track to 50% opacity (matching native disabled `UISlider`).
 - **`GlassMenu` mid-screen horizontal auto-centering:** Centers menus horizontally on their trigger whenever neither left-edge nor right-edge alignment fits inside the viewport, before applying safe-area clamping.
+- **`GlassDisclosureGroup` header text at large text sizes:** The default header cut its title and subtitle to one line each with an ellipsis, so at large accessibility text sizes they read "Advanced…" / "Rarely neede…". They now wrap, as a SwiftUI `DisclosureGroup` label and `GlassListTile` do. A `title` or `subtitle` `Text` with its own `maxLines` and `overflow` still applies them.
 
 # 1.22.0
 
