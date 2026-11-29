@@ -1,0 +1,128 @@
+# iOS 26 / 27 Optics, Compositing & Parity Specification
+
+> Last updated: 2026-11-29 (`v1.23.0`)
+
+This internal engineering specification documents the CoreAnimation-calibrated Liquid Glass optical and compositing architecture shipped in `v1.23.0`, together with technical specifications for the post-`1.23.0` parity and polish items tracked in [`ROADMAP.md`](ROADMAP.md).
+
+---
+
+## Non-Negotiable Architecture Invariants
+
+Every optical or component addition in this package must preserve these engine guarantees:
+
+1. **Cross-Platform Shader Portability:** Every `.frag` file in `shaders/` must maintain a single-exit `main()`, compile-time constant loop bounds, literal array indexing (no dynamic uniform indexing), and zero `dFdx`/`dFdy`/`fwidth` calls — passing `scripts/validate_shaders.sh` across Impeller (Metal/Vulkan), SPIR-V, HLSL/ANGLE, and Web Wasm.
+2. **Cached Static SDF Geometry:** Multi-shape SDF mattes and normals are baked once per layout change into `uGeometryTexture` ([`shaders/liquid_glass_geometry_blended.frag`](../shaders/liquid_glass_geometry_blended.frag)) — paying **zero** per-frame SDF evaluations when stationary. Never regress to uncached per-frame `O(N²)` SDF evaluation in render passes.
+3. **Low-Tap Lifted Lenses:** Interactive indicator lenses (`nativeLens` + [`shaders/lens_content_warp.frag`](../shaders/lens_content_warp.frag)) must remain bounded at **≤ 25 texture taps/pixel** on the rim so mid-range mobile GPUs hold 120 Hz cleanly.
+4. **Zero Third-Party Runtime Dependencies:** Pure Flutter SDK primitives only.
+
+---
+
+## Shipped Architecture (`v1.23.0`)
+
+### 1. CoreAnimation `glassFace` & Directional `blurFill` Optics
+- **Dart resolver:** [`lib/src/engine/glass_face_optics.dart`](../lib/src/engine/glass_face_optics.dart) (`resolveGlassFaceOptics`, `resolveEffectiveGlassThickness`, `ResolvedGlassFaceOptics`).
+- **Shaders:** [`shaders/liquid_glass_render.frag`](../shaders/liquid_glass_render.frag) (`uFace` slots 54..57, `uFaceExtra` slots 58..61) and [`shaders/lightweight_glass.frag`](../shaders/lightweight_glass.frag) (`uFace` slots 39..42).
+- **Luma-range face transform** (active when `uFace.y > uFace.x`, strictly no-op otherwise):
+  1. Maps backdrop Rec. 709 luminance `l = dot(c, LUMA_WEIGHTS)` linearly into `[faceBlack, faceWhite]` while scaling chroma by `faceChroma`.
+  2. Applies the SDR luminance ceiling `faceMaxLuma` (`uFace.z`) **before** mixing the signed white/black fill (`faceFillAlpha`, `uFace.w`), so bright Light Mode surfaces stay luminous (`~243/255` on white) while dark glass over vivid color blocks compresses cleanly into smoked dark glass (`maxLuma: 0.60 → 0.35`).
+  3. Applies large-surface edge bleed (`bleedStrength`, `bleedSign`) scaling linearly from `h = 64 pt` to `h = 160 pt`.
+- **Directional `blurFill` blend (`frostAt()`):** When `uFace` is active (`shaders/liquid_glass_render.frag`), `frostAt()` composites the refracted backdrop with the `8.0 pt` blur cloud using CoreAnimation's normal blend (`effectiveFrostOpacity`) followed by directional `Lighten` (`0.90` in Light Mode) or `Darken` (`0.75` in Dark Mode). In Light Mode, dark article headlines and sharp high-contrast thumbnails are lifted smoothly toward the blur cloud while vivid saturated surfaces and bright rim refractions stay crisp at zero extra GPU taps.
+- **Size-adaptive scaling (`LiquidGlassSettings.sizeAdaptive`):**
+  - **iOS 27:** Constant `8.0 pt` blur radius across all sizes (matching live iOS 27.0 `inputBlurFillBlurRadius = 8.0` and preserving `GlassBackdropGroup`'s `all_filters_equal` cache), with `effectiveFrostOpacity` ramping from `0.50` (light) / `0.65` (dark) at `h ≤ 64 pt` up to `0.88` at `h ≥ 160 pt` (overlay platters keep `1.0`).
+  - **iOS 26:** Standalone large platters (`h > 64 pt`) deepen frost up to `+35%`, quantized in `0.5 pt` steps (`quantizeSigmaHalfPt`).
+  - **Compact bevel cap (`h < 44 pt`):** Caps effective bevel thickness at `max(8.0, 0.75 * h)` in both the geometry matte and render pass so small pills never over-bend their center.
+  - **Shadow attenuation:** Eases drop-shadow opacity from `1.0` (`h ≤ 64 pt`) to `0.55` (`h ≥ 160 pt`).
+- **Luma-bracketed tinting (`applyGlassColorBracketed`):** Replaces clipping additive luminance shifts on saturated tints with perceptual dark-to-bright luma bracketing.
+- **Clear glass presets:** `LiquidGlassSettings.ios26Clear`, `LiquidGlassSettings.ios27Clear`, and `LiquidGlassSettings.clear(context)` (mapping to `UIGlassEffect.Style.clear`, distinct from `GlassBodyMode.clear`).
+
+### 2. Tree-Scoped Two-Read Hoisted Backdrops
+- **API:** [`lib/src/renderer/glass_backdrop_group.dart`](../lib/src/renderer/glass_backdrop_group.dart) (`GlassBackdropGroup.hoisted`, `GlassBackdropHoistSlot`, `GlassBackdropGroupOptOut`) — wired automatically in `GlassScaffold`.
+- **Mechanism:** Non-overlapping chrome surfaces in `overlay` with pure-translation transforms relative to the hoist host lift their Pass-1 frost/blur layer into one shared `ContainerLayer` tagged with `frostKey` (**copy #1**) and share `glassKey` across Pass-2 render shaders (**copy #2**), cutting `N` floating chrome surfaces from `N + 1` full-screen Impeller framebuffer copies down to **2**. Overlapping overlays, scaled/rotated widgets, and `backerColor` surfaces fall back safely.
+
+### 3. Cached Normal-Weighted Metaball SDF & Platter Gradients
+- **Shaders:** [`shaders/sdf.glsl`](../shaders/sdf.glsl) and [`shaders/liquid_glass_geometry_blended.frag`](../shaders/liquid_glass_geometry_blended.frag).
+- **Formulas (baked once per layout change into `uGeometryTexture`):**
+  - Order-independent `O(N)` 2-nearest normal-weighted smooth union: `k_ij = k * (1 - dot(n_i, n_j)) / 2` so facing surfaces bridge cleanly while parallel edges never bulge.
+  - Rounder-box refraction gradient (`r_grad = min(5/3 * r, shortestSide / 2)`) with `gradientOvalization = 0.5` on large regular platters (`h > 64 pt`).
+  - Saddle-safe unnormalized neck gradients so refraction fades smoothly to `0` across metaball necks without a seam.
+
+### 4. Frame-Driven Content-Aware Sampling & Native Control Metrics
+- **[`GlassContentAwareScope`](../lib/widgets/shared/glass_content_aware_scope.dart) (`sampleOnFrame: true`):** Self-chaining post-frame throttled sampling (`WidgetsBindingObserver` pause when backgrounded, zero idle timers, single downscaled capture shared across registered controls, premultiplied alpha compositing over `backgroundColor`).
+- **Native UIKit control metrics (`v1.23.0`):** `GlassSwitch` `63×28 pt`, `GlassTabBar.bottom` `barHeight: 62 pt` / `horizontalPadding: 21 pt` / `GlassTabBarExtraButton.size: 62 pt` / `primaryColor` active tab tint, `GlassMenu` `menuWidth: 250 pt`, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim (`0x2B000000` light / `0x6D000000` dark), and untinted prominent `GlassButton` / `GlassIconButton` defaulting to `CupertinoTheme.primaryColor` (neutral muted glass when disabled).
+
+---
+
+## Planned Follow-Up Specifications
+
+The subsections below provide implementation briefs for the remaining items linked from [`ROADMAP.md`](ROADMAP.md).
+
+### GlassEditMenu
+- **Apple equivalent:** `UIEditMenuInteraction`
+- **Target files:** `lib/widgets/overlays/glass_edit_menu.dart` (exported via [`lib/liquid_glass_widgets.dart`](../lib/liquid_glass_widgets.dart)).
+- **API shape:**
+  - Drop-in `CupertinoTextField(contextMenuBuilder: GlassEditMenu.builder)` and `SelectableRegion` integration.
+  - `GlassEditMenu.buttonItems(...)` and declarative `GlassEditMenu(anchors:, items:)`.
+- **Geometry & Motion:**
+  - `46 pt` tall horizontal glass capsule positioned `15 pt` above (or auto-flipped below) the selection anchor rect, clamped inside safe areas.
+  - Pagination chevrons (`‹` / `›`) for wide item lists, plus an overflow chevron that liquid-morphs via `GlassMorphController` into a `250 pt` vertical `GlassMenu` with Cut / Copy / Paste header tiles.
+  - Spring show/hide (`ω ≈ 22.8 rad/s` open, `19.1 rad/s` close, `ζ = 0.85`), respecting `MediaQuery.disableAnimations`.
+- **Requirements:** Full RTL layout, keyboard navigation, semantics, and `premium` / `standard` / `minimal` quality tiers.
+
+### Arrowed GlassPopover
+- **Apple equivalent:** `UIPopoverPresentationController` (directional arrow presentation)
+- **Target files:** [`lib/widgets/overlays/glass_popover.dart`](../lib/widgets/overlays/glass_popover.dart), [`shaders/sdf.glsl`](../shaders/sdf.glsl), [`shaders/liquid_glass_geometry_blended.frag`](../shaders/liquid_glass_geometry_blended.frag).
+- **API shape:** Opt-in `showArrow: true` / `arrowEdge` (and/or `GlassPopover.arrow` / `showGlassPopover`), preserving the existing trigger-morphing `GlassPopover` as the `1.x` default for backwards compatibility.
+- **Geometry & Placement:**
+  - Auto-placement priority `above → below → right → left` with `10 pt` safe-area margin and arrow center pinned to the anchor center (clamped inside corner straight runs).
+  - Integral `13 pt` glass arrow (`2.713 pt` tip radius, `5.5:6` slope, `2.6 pt` smooth-union fillet) encoded directly into the cached geometry matte on `premium` (seamless single-path vector on `standard`/`minimal`) — avoiding disconnected `ClipPath` tails.
+  - Soft wide popover shadow calibrated to `_UIRoundedRectShadowView`.
+
+### Back-Button Long-Press Navigation History Menu
+- **Apple equivalent:** `UINavigationBar` back-button long-press history menu
+- **Target files:** [`lib/widgets/surfaces/glass_navigation_shell.dart`](../lib/widgets/surfaces/glass_navigation_shell.dart), [`lib/widgets/surfaces/glass_pinned_bar_chrome.dart`](../lib/widgets/surfaces/glass_pinned_bar_chrome.dart), [`lib/widgets/surfaces/shared/glass_nav_pinned_host.dart`](../lib/widgets/surfaces/shared/glass_nav_pinned_host.dart).
+- **Behavior:**
+  - Holding the pinned back button for `600 ms` triggers a haptic selection tick and opens a `GlassMenu` anchored to the back button listing ancestor `Navigator` route titles (nearest ancestor first).
+  - Supports continuous drag / slide-to-select without lifting the finger and pops directly to the chosen route on release (`Navigator.popUntil`).
+  - Route titles sourced from route metadata (`GlassNavigationStack` / `CupertinoPageRoute.title` / optional callback), falling back cleanly when a stack has no titled ancestors.
+
+### Two-Layer IndicatorLensOptics on GlassSegmentedControl
+- **Apple equivalent:** `UISegmentedControl` lifted `_UILiquidLensView`
+- **Target files:** [`lib/widgets/interactive/glass_segmented_control.dart`](../lib/widgets/interactive/glass_segmented_control.dart), [`lib/utils/indicator_lens.dart`](../lib/utils/indicator_lens.dart), [`lib/src/widgets/surfaces/lens_content_warp.dart`](../lib/src/widgets/surfaces/lens_content_warp.dart).
+- **Scope:**
+  - Measure native iOS 27 `UISegmentedControl` lifted `_UILiquidLensView` displacement, bevel width, and edge refraction metrics at its shallower `~44–50 pt` capsule height on simulator parity captures.
+  - Add a calibrated `IndicatorLensOptics` preset and wire dual-layer `LensContentWarp` across fixed, scrollable, and vertical `GlassSegmentedControl` while keeping total rim texture fetches `≤ 25 taps/pixel`.
+
+### Continuous Backdrop-Luma Adaptive Face Optics
+- **Apple equivalent:** CoreAnimation adaptive `glassBackground` small-glass face modulation (`h ≤ 64 pt`)
+- **Target files:** [`lib/widgets/shared/glass_content_aware_scope.dart`](../lib/widgets/shared/glass_content_aware_scope.dart), [`lib/src/engine/glass_face_optics.dart`](../lib/src/engine/glass_face_optics.dart), [`lib/src/engine/rendering/liquid_glass_render_object.dart`](../lib/src/engine/rendering/liquid_glass_render_object.dart).
+- **Current state:** `GlassContentAwareScope` already shares a single downscaled capture across all registered controls, supports `sampleOnFrame: true` with lifecycle pause, and outputs a binary `Brightness` verdict via WCAG contrast voting.
+- **Upgrade:**
+  - Compute per-control alpha-weighted mean backdrop luminance `L_bar ∈ [0, 1]` from the same shared coarse capture (zero extra `toImage` readbacks), quantized in `1/32` steps and smoothed by a `0.5 s` critically damped spring (~50 ms response latency).
+  - Expose UIKit's small-glass hysteresis flip thresholds (`0.210 / 0.492` in Light Mode; `0.584 / 0.867` in Dark Mode) alongside the continuous `L_bar` value.
+  - Feed `L_bar` into `resolveGlassFaceOptics` strictly for **small regular glass (`h ≤ 64 pt`)** so pills, buttons, and tab bars continuously modulate `faceBlack`, `faceWhite`, and `faceFillAlpha`:
+    - `black = clamp(1.032 * L_bar - 0.15, 0.10, 0.85)`
+    - `white = clamp(black + 0.60, 0.0, isDark ? 0.90 : 1.03)`
+    - `fillAlpha = isDark ? clamp(0.25 + 0.367 * L_bar, 0.25, 0.50) : clamp(0.75 - 0.517 * L_bar, 0.25, 0.60)`
+  - Large platters (`h > 64 pt` — menus, alerts, sheets, popovers) remain anchored to system appearance, matching CoreAnimation.
+
+### Clear Button Style and Native Button Size Presets
+- **Apple equivalent:** `UIButton.Configuration.clearGlass()` & `UIButton.Configuration.Size`
+- **Target files:** [`lib/types/glass_button_style.dart`](../lib/types/glass_button_style.dart), [`lib/widgets/interactive/glass_button.dart`](../lib/widgets/interactive/glass_button.dart), [`lib/widgets/interactive/glass_icon_button.dart`](../lib/widgets/interactive/glass_icon_button.dart).
+- **Scope:**
+  - Add `GlassButtonStyle.clear` mapping directly to `LiquidGlassSettings.clear(context)`, eliminating manual `settings:` wiring for clear-glass buttons.
+  - Add `GlassButtonSize` (`mini`, `small`, `medium`, `large`) matching native iOS heights, horizontal padding, and typography metrics (with locale-aware vertical padding for tall scripts).
+
+### Vibrant Label Compositing
+- **Apple equivalent:** UIKit glass label `vibrantColorMatrix` compositing
+- **Target files:** Investigatory — `lib/src/engine/`, [`shaders/liquid_glass_render.frag`](../shaders/liquid_glass_render.frag), [`lib/widgets/interactive/glass_button.dart`](../lib/widgets/interactive/glass_button.dart), [`lib/widgets/surfaces/glass_app_bar.dart`](../lib/widgets/surfaces/glass_app_bar.dart).
+- **Goal:** Match native UIKit's subtle backdrop-tinted label vibrancy (`0.69 * (1.5 * c - 1.4 * l) + labelColor`) so dark glyphs on colorful glass pick up muted backdrop hues instead of flat `#000000`.
+- **Constraint:** Must not introduce an extra per-label `BackdropFilter` pass and must degrade gracefully across Impeller, Skia, and Web Wasm. Evaluate either a lightweight shared blend/color-filter strategy or cached glyph-mask compositing inside the glass pass for static bar items.
+
+### Two-Blur Frost Pass for iOS 26 Style
+- **Apple equivalent:** CoreAnimation iOS 26 dual-sigma `glassBackground` frost pass
+- **Target files:** [`lib/src/engine/liquid_glass_layer.dart`](../lib/src/engine/liquid_glass_layer.dart), [`shaders/liquid_glass_render.frag`](../shaders/liquid_glass_render.frag).
+- **Goal:** On `GlassStyle.ios26` specifically (where CoreAnimation blends a native heavy blur with a shallow edge-weighted blur fading to `0` at `h/2`, without iOS 27's directional ghost texture), evaluate replacing the interleaved odd-row `ClipPath` + 27–45 tap `frostAt()` loop with a single bilinear read (`4` taps) in the render pass — cutting `ios26` platter fragment bandwidth ~6–10× while keeping `GlassStyle.ios27` untouched.
+
+### Zero-Boilerplate Lazy Shader Initialization
+- **Target files:** [`lib/liquid_glass_setup.dart`](../lib/liquid_glass_setup.dart), [`lib/src/engine/shaders.dart`](../lib/src/engine/shaders.dart), [`lib/src/engine/multi_shader_builder.dart`](../lib/src/engine/multi_shader_builder.dart).
+- **Goal (2.0 ergonomics candidate):** Automatically trigger asynchronous shader compilation on the first glass widget mount (rendering the calibrated lightweight/solid frame until ready and swapping seamlessly on completion) so basic apps can drop `GlassContainer` / `GlassButton` directly into a widget tree without mandatory `await LiquidGlassWidgets.initialize()`. Retain `LiquidGlassWidgets.initialize()` as the recommended startup pre-warm API for zero first-frame transition.
