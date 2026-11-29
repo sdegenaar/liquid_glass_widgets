@@ -72,6 +72,7 @@ class GlassThemeSettings {
     this.lensModel,
     this.shadowElevation,
     this.shadow,
+    this.sizeAdaptive,
   });
 
   /// Classic `v1.x` surface preset in the light appearance, matching
@@ -132,6 +133,7 @@ class GlassThemeSettings {
         offset: Offset(0, 6),
       ),
     ],
+    sizeAdaptive: true,
   );
 
   /// iOS 26.0 `glassEffect(.regular)` in the dark appearance, matching
@@ -159,6 +161,7 @@ class GlassThemeSettings {
     rimLight: 0.22,
     bodyShade: 0.0,
     shadowElevation: 0,
+    sizeAdaptive: true,
   );
 
   /// iOS 27 `glassEffect(.regular)` in the light appearance, matching
@@ -168,8 +171,8 @@ class GlassThemeSettings {
     saturation: 2.1,
     blur: 0.6,
     blurWeight: 0.8,
-    frost: 14,
-    frostOpacity: 0.73,
+    frost: 8,
+    frostOpacity: 0.5,
     frostClamp: 0.4,
     frostWeight: 2.0,
     thickness: 32,
@@ -192,6 +195,7 @@ class GlassThemeSettings {
         offset: Offset(0, 7),
       ),
     ],
+    sizeAdaptive: true,
   );
 
   /// iOS 27 `glassEffect(.regular)` in the dark appearance, matching
@@ -201,8 +205,8 @@ class GlassThemeSettings {
     saturation: 1.4,
     blur: 0.6,
     blurWeight: 2.5,
-    frost: 14,
-    frostOpacity: 0.85,
+    frost: 8,
+    frostOpacity: 0.65,
     frostClamp: -0.45,
     frostWeight: 0.5,
     thickness: 32,
@@ -219,6 +223,7 @@ class GlassThemeSettings {
     rimLight: 1.15,
     bodyShade: 0.28,
     shadowElevation: 0,
+    sizeAdaptive: true,
   );
 
   /// See [LiquidGlassSettings.visibility].
@@ -296,6 +301,9 @@ class GlassThemeSettings {
   /// See [LiquidGlassSettings.shadow].
   final List<BoxShadow>? shadow;
 
+  /// See [LiquidGlassSettings.sizeAdaptive].
+  final bool? sizeAdaptive;
+
   /// Returns a new [LiquidGlassSettings] by applying this override onto [base].
   ///
   /// Only non-null fields in this override replace the corresponding
@@ -334,6 +342,7 @@ class GlassThemeSettings {
       blurWeight: blurWeight ?? base.blurWeight,
       backerColor: base.backerColor,
       platformViewFallbackColor: base.platformViewFallbackColor,
+      sizeAdaptive: sizeAdaptive ?? base.sizeAdaptive,
     );
   }
 
@@ -385,6 +394,7 @@ class GlassThemeSettings {
       lensModel: pick(lensModel, baseline.lensModel),
       shadowElevation: pick(shadowElevation, baseline.shadowElevation),
       shadow: listEquals(shadow, baseline.shadow) ? null : shadow,
+      sizeAdaptive: pick(sizeAdaptive, baseline.sizeAdaptive),
     );
   }
 
@@ -446,6 +456,7 @@ class GlassThemeSettings {
       shadow: (a.shadow == null || b.shadow == null)
           ? (t < 0.5 ? a.shadow : b.shadow)
           : BoxShadow.lerpList(a.shadow, b.shadow, t),
+      sizeAdaptive: t < 0.5 ? a.sizeAdaptive : b.sizeAdaptive,
     );
   }
 
@@ -486,6 +497,7 @@ class GlassThemeSettings {
     GlassLensModel? lensModel,
     double? shadowElevation,
     List<BoxShadow>? shadow,
+    bool? sizeAdaptive,
   }) {
     return GlassThemeSettings(
       visibility: visibility ?? this.visibility,
@@ -513,6 +525,7 @@ class GlassThemeSettings {
       lensModel: lensModel ?? this.lensModel,
       shadowElevation: shadowElevation ?? this.shadowElevation,
       shadow: shadow ?? this.shadow,
+      sizeAdaptive: sizeAdaptive ?? this.sizeAdaptive,
     );
   }
 
@@ -545,7 +558,8 @@ class GlassThemeSettings {
           bodyShade == other.bodyShade &&
           lensModel == other.lensModel &&
           shadowElevation == other.shadowElevation &&
-          listEquals(shadow, other.shadow);
+          listEquals(shadow, other.shadow) &&
+          sizeAdaptive == other.sizeAdaptive;
 
   @override
   int get hashCode => Object.hashAll([
@@ -574,6 +588,7 @@ class GlassThemeSettings {
         lensModel,
         shadowElevation,
         shadow == null ? null : Object.hashAll(shadow!),
+        sizeAdaptive,
       ]);
 
   @override
