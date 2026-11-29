@@ -7,6 +7,7 @@ import '../../src/renderer/glass_backdrop_group_boundary.dart'
     show GlassBackdropHoistOptOut;
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
+import '../../src/widgets/surfaces/large_title_handover.dart';
 import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../theme/glass_theme.dart' show GlassTheme;
@@ -485,6 +486,10 @@ class GlassAppBar extends StatelessWidget
   /// [ListenableBuilder] that fades it **in** as [GlassLargeTitle]
   /// (the large title in the scroll view) fades **out**.
   ///
+  /// Screen readers find one title at a time: the large title until the bar
+  /// title starts to fade in, halfway through the collapse, and the bar title
+  /// from then on. Both are level-1 headings.
+  ///
   /// This replicates iOS 26's `UINavigationBar.prefersLargeTitles` collapse
   /// behaviour with zero boilerplate. See [GlassLargeTitle] and
   /// [GlassLargeTitleController] for full usage.
@@ -726,7 +731,9 @@ class GlassAppBar extends StatelessWidget
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         textAlign: TextAlign.center,
-        child: Semantics(header: true, child: resolvedTitle),
+        // A level-1 heading: iOS reads the header trait from `headingLevel`
+        // only, and macOS and Android from `header`.
+        child: Semantics(header: true, headingLevel: 1, child: resolvedTitle),
       );
     }
 
@@ -763,7 +770,11 @@ class GlassAppBar extends StatelessWidget
         // collapse, then fades in with ease-out over the second half.
         // This matches UIKit's two-phase crossfade where the bar title only
         // appears once the large title is mostly gone.
-        final barProgress = ((progress - 0.5) / 0.5).clamp(0.0, 1.0);
+        // At zero opacity the title is out of the semantics tree, so up to
+        // the handover only the large title is read, and after it only this.
+        final barProgress = ((progress - largeTitleHandoverProgress) /
+                (1.0 - largeTitleHandoverProgress))
+            .clamp(0.0, 1.0);
         final barOpacity = Curves.easeOut.transform(barProgress);
         return Opacity(
           opacity: barOpacity,

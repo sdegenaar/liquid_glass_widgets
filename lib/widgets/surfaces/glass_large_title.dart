@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/surfaces/large_title_handover.dart';
 import '../../src/widgets/surfaces/vertical_bar_reservation.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../types/glass_quality.dart';
@@ -225,6 +226,11 @@ class GlassLargeTitleController extends ChangeNotifier {
 /// - **Fade curve:** `Curves.easeIn` on title, `Curves.easeIn` on search bar.
 /// - **Overscroll stretch:** Title scales up slightly on rubber-band pull,
 ///   matching iOS 26's `UINavigationBar` large-title elastic stretch.
+/// - **Accessibility:** The title is a level-1 heading, so VoiceOver's
+///   headings rotor finds it, and it wraps at large text sizes rather than
+///   being cut off. Halfway through the collapse, as the bar title of a
+///   [GlassAppBar] sharing the [controller] starts to fade in, the large title
+///   leaves the semantics tree, so the title is read once, from the bar.
 /// - **Self-measuring:** Reports rendered heights to the controller after
 ///   first layout — correct collapse timing under all Dynamic Type settings.
 /// - **iPhone Duo:** In the vertical bar strip ([GlassVerticalBar]) the title
@@ -630,14 +636,26 @@ class _GlassTitleSliverState extends State<GlassLargeTitle> {
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   Expanded(
-                    child: Text(
-                      widget.text,
-                      style: TextStyle(
-                        fontSize: widget.fontSize,
-                        fontWeight: widget.fontWeight,
-                        letterSpacing: widget.letterSpacing,
-                        color: effectiveColor.withValues(alpha: titleFadeOut),
-                        height: 1.1,
+                    // The page's heading, as UIKit's large title is. Once the
+                    // bar title starts to fade in, the bar's title is the one
+                    // read, so a screen reader neither reads the title twice
+                    // nor stops on it after it has faded out behind the bar.
+                    child: ExcludeSemantics(
+                      excluding: progress > largeTitleHandoverProgress,
+                      child: Semantics(
+                        header: true,
+                        headingLevel: 1,
+                        child: Text(
+                          widget.text,
+                          style: TextStyle(
+                            fontSize: widget.fontSize,
+                            fontWeight: widget.fontWeight,
+                            letterSpacing: widget.letterSpacing,
+                            color:
+                                effectiveColor.withValues(alpha: titleFadeOut),
+                            height: 1.1,
+                          ),
+                        ),
                       ),
                     ),
                   ),

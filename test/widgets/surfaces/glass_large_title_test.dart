@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -689,5 +690,117 @@ void main() {
       ));
       expect(find.text('Legacy'), findsOneWidget);
     });
+  });
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Accessibility — heading and one title through the collapse
+  // ─────────────────────────────────────────────────────────────────────────
+
+  group('GlassLargeTitle accessibility', () {
+    const apple = TargetPlatformVariant(
+      {TargetPlatform.iOS, TargetPlatform.macOS},
+    );
+
+    late GlassLargeTitleController controller;
+
+    setUp(() => controller = GlassLargeTitleController());
+    tearDown(() => controller.dispose());
+
+    /// A root page as an app builds it: the bar and the large title share
+    /// [controller], and the large title starts below the bar.
+    Widget page() {
+      return CupertinoApp(
+        home: GlassScaffold(
+          appBar: GlassAppBar(
+            title: const Text('Chats'),
+            largeTitleController: controller,
+          ),
+          body: CustomScrollView(
+            controller: controller.scrollController,
+            slivers: [
+              const SliverToBoxAdapter(child: SizedBox(height: 44)),
+              GlassLargeTitle(text: 'Chats', controller: controller),
+              SliverList(
+                delegate: SliverChildBuilderDelegate(
+                  (context, i) => SizedBox(height: 44, child: Text('Row $i')),
+                  childCount: 30,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    Finder largeTitle() => find.descendant(
+          of: find.byType(GlassLargeTitle),
+          matching: find.text('Chats'),
+        );
+
+    Finder barTitle() => find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('Chats'),
+        );
+
+    void expectLevel1Heading(SemanticsData data) {
+      // macOS reads AXHeading from the header flag; iOS gives the header
+      // trait (the headings rotor) only to a node with a heading level.
+      expect(data.flagsCollection.isHeader, isTrue, reason: 'header flag');
+      expect(data.headingLevel, 1, reason: 'heading level');
+    }
+
+    testWidgets('the large title is a level-1 heading', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(page());
+      await tester.pump();
+
+      final data = tester.getSemantics(largeTitle()).getSemanticsData();
+      expect(data.label, 'Chats');
+      expectLevel1Heading(data);
+      handle.dispose();
+    }, variant: apple);
+
+    testWidgets(
+      'one title is read at every scroll offset, never an invisible one',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        await tester.pumpWidget(page());
+        await tester.pump();
+
+        var sawLarge = false;
+        var sawBar = false;
+        for (var offset = 0.0; offset <= 120; offset += 4) {
+          controller.scrollController.jumpTo(offset);
+          await tester.pump();
+          final progress = controller.collapseProgress;
+          final at = 'at offset $offset (collapseProgress '
+              '${progress.toStringAsFixed(2)})';
+
+          final read = find.semantics.byLabel('Chats').evaluate().toList();
+          expect(read, hasLength(1), reason: 'titles read $at');
+
+          // The large title until the bar title starts to fade in, the bar
+          // title from then on.
+          final barShows = progress > 0.5;
+          final shown = barShows ? barTitle() : largeTitle();
+          expect(
+            tester.getSemantics(shown).id,
+            read.single.id,
+            reason: '${barShows ? 'bar' : 'large'} title read $at',
+          );
+          if (barShows) {
+            sawBar = true;
+          } else {
+            sawLarge = true;
+          }
+        }
+        expect(controller.collapseProgress, 1.0);
+        expect(sawLarge && sawBar, isTrue);
+        // Collapsed, the bar title is the page's heading.
+        expectLevel1Heading(tester.getSemantics(barTitle()).getSemanticsData());
+        handle.dispose();
+      },
+      variant: apple,
+    );
   });
 }
