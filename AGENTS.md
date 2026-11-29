@@ -71,6 +71,8 @@ Read that file before generating or reviewing any Flutter UI code that uses this
 ## Further Reference
 
 - **[Architecture & Guidelines](docs/ARCHITECTURE.md)** — Core design principles and internal architecture.
+- **[iOS 26 / 27 Optics & Parity Spec](docs/IOS26_27_OPTICS_SPEC.md)** — CoreAnimation optical pipeline, GPU invariants, and technical briefs for planned follow-up work.
+- **[Roadmap](docs/ROADMAP.md)** — Planned widgets, enhancements, and `2.0.0` milestones.
 - **[Platform Support](docs/PLATFORM_SUPPORT.md)** — Platform matrices and rendering pipeline compatibility.
 - **[Migration Guide (0.x → 1.0)](docs/MIGRATION_0.x_TO_1.0.md)** — Step-by-step upgrade guide for 1.0.0 breaking changes.
 

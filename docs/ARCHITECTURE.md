@@ -35,10 +35,13 @@ graph TD
 
 ### Layer 0: GPU & Shaders (`shaders/`)
 Custom GLSL fragment programs executed directly on Impeller (Metal / Vulkan) and Skia:
-* **`liquid_glass_geometry_blended.frag`**: Pre-computes signed distance field (SDF) geometry mattes and encodes true surface normals (V1 encoding) into an offscreen render texture.
-* **`liquid_glass_render.frag`**: Reads the geometry texture and applies physical glass refraction, chromatic aberration (RGB channel dispersion), meniscus edge darkening (physical glass thickness), Rec. 709 saturation boost, and luminosity-preserving specular tints.
+* **`liquid_glass_geometry_blended.frag`**: Pre-computes signed distance field (SDF) geometry mattes using order-independent `O(N)` normal-weighted metaball unions and `5/3 × r` platter gradients, encoding true surface normals (V1 encoding) into an offscreen render texture.
+* **`liquid_glass_render.frag`**: Reads the geometry texture and applies CoreAnimation-calibrated luma-range face optics (`uFace` / `uFaceExtra`), directional `Lighten`/`Darken` `blurFill` frost blending, physical glass refraction, chromatic aberration (RGB channel dispersion), meniscus edge darkening, Rec. 709 saturation boost, and luma-bracketed specular tints.
+* **`lens_content_warp.frag`**: Low-tap (`≤ 25` taps/pixel) two-layer lifted indicator lens content refraction.
 * **`progressive_blur.frag`**: Multi-tap progressive variable gaussian blur for overlay backdrops.
-* **Cross-Platform Shader Portability**: Compiled with explicit `layout(location)` uniform bindings for Impeller and literal array index loop unrolling for strict Windows SkSL / SPIR-V compliance.
+* **Cross-Platform Shader Portability**: Compiled with explicit `layout(location)` uniform bindings for Impeller and literal array index loop unrolling for strict Windows SkSL / SPIR-V / HLSL / Web Wasm compliance.
+
+> For the detailed CoreAnimation optical laws, compositing architecture, and planned follow-up specs, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md). For morph transition physics, see [`LIQUID_MORPH_ENGINE.md`](LIQUID_MORPH_ENGINE.md).
 
 ### Layer 1: Foundational Rendering Engine (`lib/src/engine/`)
 Houses the core rendering engine originally developed by **Tim Lehmann** ([`whynotmake.it`](https://github.com/whynotmake-it)) and licensed under the MIT License:
@@ -52,6 +55,7 @@ Houses the core rendering engine originally developed by **Tim Lehmann** ([`whyn
 
 ### Layer 2: First-Party Engine Scopes (`lib/src/renderer/`)
 First-party rendering extensions developed specifically for `liquid_glass_widgets`:
+* **`GlassBackdropGroup` & `GlassBackdropGroup.hoisted`**: Tree-scoped shared backdrop reading and Pass-1 frost hoisting (`GlassBackdropHoistSlot`, `GlassBackdropGroupOptOut`) reducing `N` non-overlapping floating chrome surfaces from `N + 1` full-screen Impeller copies down to **2** (wired automatically in `GlassScaffold`).
 * **`GlassMaterializeScope`**: An InheritedWidget that threads dissolution state directly into shader uniforms (`effectiveVisibility`), bypassing Flutter's native `Opacity` layer limitations to prevent Impeller backdrop popping during route transitions.
 * **`LiquidGlassSelfScaleScope`**: Coordinates UV coordinate behavior between pushed-back ancestor sheets (which require frozen backdrop UVs) and self-scaled interactive controls (which require live transforms).
 * **`UniformValues`**: Sequential float uniform serializer for `ui.FragmentShader`.
@@ -84,10 +88,10 @@ First-party rendering extensions developed specifically for `liquid_glass_widget
 To ensure complete transparency, legal clarity, and strict adherence to Google / Flutter open-source third-party standards:
 
 1. **Provenance & Attribution**:
-   - All code authored by Tim Lehmann resides exclusively in [`lib/src/engine/`](lib/src/engine/).
-   - Tim Lehmann's MIT license is preserved in [`lib/src/engine/LICENSE`](lib/src/engine/LICENSE).
-   - An extensive patch log and provenance manifest is maintained in [`lib/src/engine/ATTRIBUTION.md`](lib/src/engine/ATTRIBUTION.md).
+   - All code authored by Tim Lehmann resides exclusively in [`lib/src/engine/`](../lib/src/engine/).
+   - Tim Lehmann's MIT license is preserved in [`lib/src/engine/LICENSE`](../lib/src/engine/LICENSE).
+   - An extensive patch log and provenance manifest is maintained in [`lib/src/engine/ATTRIBUTION.md`](../lib/src/engine/ATTRIBUTION.md).
 2. **Centralized Notices**:
-   - Upstream copyrights and licenses for both `liquid_glass_renderer` and `motor` are cataloged in [`THIRD_PARTY_NOTICES`](THIRD_PARTY_NOTICES).
+   - Upstream copyrights and licenses for both `liquid_glass_renderer` and `motor` are cataloged in [`THIRD_PARTY_NOTICES`](../THIRD_PARTY_NOTICES).
 3. **First-Party Code**:
    - All high-level widgets, theming systems, transition scopes, and adaptive degradation algorithms are authored by Sebastian Degenaar for `liquid_glass_widgets` under the MIT License.
