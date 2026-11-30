@@ -6,7 +6,7 @@
 
 ## Bug Fixes
 
-- **`GlassSwitch` iOS 27 lifted lens vertical pinch parity (`shaders/liquid_glass_render.frag`):** Increases compact thumb vertical pinch (`pinchPx.y` `15.5 → 31.0 pt`, preserving `15.5 pt` horizontal end-cap moat) so the refracted track height inside the lifted crystal lens matches live iOS 27.0 `UISwitchModernVisualElement` (`21.0 pt` vs native `21.3 pt`, restoring the wider top/bottom clear glass rim gap).
+- **`GlassSwitch` iOS 27 lifted lens vertical pinch parity (`shaders/liquid_glass_render.frag`):** Increases compact thumb vertical pinch (`pinchPx.y` `15.5 → 29.5 pt`, preserving `15.5 pt` horizontal end-cap moat) using a separable `absCentered.y` ramp so the refracted track inside the lifted crystal lens stays straight across the capsule shoulders (eliminating inward edge curl) and matches live iOS 27.0 `UISwitchModernVisualElement` height (`~21.3 pt`).
 
 # 1.23.0
 

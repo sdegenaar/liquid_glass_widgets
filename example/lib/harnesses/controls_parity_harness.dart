@@ -653,9 +653,9 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
     binding.handlePointerEvent(PointerUpEvent(pointer: ptr, position: current));
   }
 
-  /// Choreographed ~6.8 s seamless-loop showcase of the four iOS 27 hero
-  /// controls: GlassSegmentedControl, GlassSwitch, GlassSlider, and a slow,
-  /// deliberate GlassTabBar refraction glide across all four tabs.
+  /// Choreographed ~8.4 s seamless-loop showcase with deliberate slow drags
+  /// and straddle pauses so viewers clearly see live iOS 27 optical refraction
+  /// on GlassSegmentedControl, GlassSwitch, GlassSlider, and GlassTabBar.
   Future<void> _runHeroDemo() async {
     _setLensesLifted(false);
     if (mounted) {
@@ -668,45 +668,49 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
         _selectedTab = 0;
       });
     }
-    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await Future<void>.delayed(const Duration(milliseconds: 140));
     if (!mounted) return;
 
-    // 1. GlassSegmentedControl (0.12s -> 1.48s): lift on Day, glide Week -> Month -> Day
+    // 1. GlassSegmentedControl (0.14s -> 1.94s): lift on Day, creep onto the
+    //    Day<->Week boundary (hold so text refraction is unmistakable), then Month -> Day.
     await _animateControlGesture(_segKey, const [
-      (fx: 0.16, fy: 0.50, holdMs: 120, moveMs: 0),
-      (fx: 0.50, fy: 0.50, holdMs: 80, moveMs: 360),
-      (fx: 0.84, fy: 0.50, holdMs: 100, moveMs: 340),
-      (fx: 0.16, fy: 0.50, holdMs: 60, moveMs: 320),
+      (fx: 0.16, fy: 0.50, holdMs: 160, moveMs: 0),
+      (fx: 0.36, fy: 0.50, holdMs: 360, moveMs: 380),
+      (fx: 0.84, fy: 0.50, holdMs: 140, moveMs: 420),
+      (fx: 0.16, fy: 0.50, holdMs: 80, moveMs: 360),
     ]);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     if (!mounted) return;
 
-    // 2. GlassSwitch (1.56s -> 2.58s): lift OFF switch into crystal pill, slide ON (green!) -> OFF
+    // 2. GlassSwitch (2.04s -> 3.44s): lift OFF switch, slide ON (green!) and
+    //    hold 480ms so the pinched crystal green pill is unmistakably clear.
     await _animateControlGesture(_switchOffKey, const [
-      (fx: 0.18, fy: 0.50, holdMs: 140, moveMs: 0),
-      (fx: 1.08, fy: 0.50, holdMs: 260, moveMs: 280),
-      (fx: 0.15, fy: 0.50, holdMs: 80, moveMs: 260),
+      (fx: 0.18, fy: 0.50, holdMs: 220, moveMs: 0),
+      (fx: 1.08, fy: 0.50, holdMs: 480, moveMs: 340),
+      (fx: 0.15, fy: 0.50, holdMs: 100, moveMs: 300),
     ]);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     if (!mounted) return;
 
-    // 3. GlassSlider (2.66s -> 3.84s): lift magnifying lens, drag 50% -> 88% -> 22% -> 50%
+    // 3. GlassSlider (3.54s -> 4.94s): lift magnifying dome, slow drag 50 -> 88 -> 24 -> 50.
     await _animateControlGesture(_sliderContKey, const [
-      (fx: 0.50, fy: 0.50, holdMs: 100, moveMs: 0),
-      (fx: 0.88, fy: 0.50, holdMs: 70, moveMs: 300),
-      (fx: 0.22, fy: 0.50, holdMs: 70, moveMs: 360),
-      (fx: 0.50, fy: 0.50, holdMs: 60, moveMs: 220),
+      (fx: 0.50, fy: 0.50, holdMs: 160, moveMs: 0),
+      (fx: 0.88, fy: 0.50, holdMs: 140, moveMs: 380),
+      (fx: 0.24, fy: 0.50, holdMs: 140, moveMs: 420),
+      (fx: 0.50, fy: 0.50, holdMs: 80, moveMs: 260),
     ]);
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     if (!mounted) return;
 
-    // 4. GlassTabBar.bottom (3.92s -> 6.72s): slow, deliberate 2.8 s glide so
-    //    viewers can watch icons and labels bend across the curved magnifying lens.
+    // 4. GlassTabBar.bottom (5.04s -> 8.35s): ultra-smooth 3.3 s creep across
+    //    Surfaces & Lenses with brief straddle pauses so icon/label bending
+    //    and chromatic edge dispersion are clearly visible.
     await _animateControlGesture(_tabBarKey, const [
-      (fx: 0.125, fy: 0.50, holdMs: 160, moveMs: 0),
-      (fx: 0.44, fy: 0.50, holdMs: 120, moveMs: 680),
-      (fx: 0.875, fy: 0.50, holdMs: 180, moveMs: 780),
-      (fx: 0.125, fy: 0.50, holdMs: 100, moveMs: 760),
+      (fx: 0.125, fy: 0.50, holdMs: 180, moveMs: 0),
+      (fx: 0.34, fy: 0.50, holdMs: 260, moveMs: 650),
+      (fx: 0.60, fy: 0.50, holdMs: 300, moveMs: 680),
+      (fx: 0.875, fy: 0.50, holdMs: 180, moveMs: 560),
+      (fx: 0.125, fy: 0.50, holdMs: 100, moveMs: 680),
     ]);
   }
 
