@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-11-29 (v1.23.0)
+> Last updated: 2026-11-29 (v1.23.0 stable)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -15,13 +15,13 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 |---|---|---|
 | No known P0/P1 bugs | ✅ Clear | No open crash reports |
 | Dartdoc complete on all public API | ✅ Done | `public_member_api_docs` enforced permanently |
-| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (4,718+ tests) |
+| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (4,809+ tests: 4,398 CI + 378 renderer + 33 goldens) |
 | No `Icons.*` (Material) in `lib/` | ✅ Done | Zero hits — fully `CupertinoIcons` |
 | No hardcoded `Colors.*` in `lib/` | ✅ Done | All replaced with `CupertinoColors` or explicit hex `Color` literals |
 | `material.dart` imports in `lib/` | ✅ Done | Zero files (`cupertino_ui` migration staged on `feat/flutter-3.50-migration` for 2.0) |
 | Light mode + dark mode | ✅ Done | `GlassTheme.brightnessOf` is the single brightness authority |
 | RTL layout verified | ✅ Done | `EdgeInsetsDirectional` / `AlignmentDirectional` audit complete; RTL tab bar & menu gestures verified |
-| Keyboard / Tab focus / Enter-Space | ✅ Done | Single-node semantics; `GlassFocusRegion`, focus ring, semantics across all widget families |
+| Keyboard / Tab focus / Enter-Space | ✅ Done | Single-node semantics; `GlassFocusRegion`, focus ring, semantics across all widget families, macOS/iOS VoiceOver roles, 44 pt tap targets, heading levels, and `GlassSlider` arrow-key stepping (`#563`–`#571`, `#574`) |
 | `docs/PLATFORM_SUPPORT.md` | ✅ Done | Refreshed for `v1.21+`, `GlassStyle.ios27`/`ios26`, `GlassSurfaceStyle.solid`, `PlatformViewGlassMode.passthrough`, HLSL/Wasm shaders, and Flutter 3.50 desktop Impeller defaults |
 | Navigation transition morph | ✅ Done (1.1.0) | `GlassNavigationShell` + `GlassAppBar.pinned` (#221) |
 | Scroll-to-minimize | ✅ Done (1.1.0) | `GlassTabBarMinimizeController`, all four behaviour cases (#228) |
@@ -43,7 +43,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | `GlassStyle` presets & iOS 26/27 alignment | ✅ Done (1.17.0) | `GlassStyle.ios27` (default), `GlassStyle.ios26`, and `GlassStyle.classic` across platters, tab bars, interactive lenses, menus, sheets, and 320 pt alerts |
 | CoreAnimation `glassFace`, directional `blurFill` & clear presets | ✅ Done (1.23.0) | `uFace`/`uFaceExtra` luma-range face optics (`glass_face_optics.dart`), size-adaptive frost/bevel/shadow scaling, directional `Lighten`/`Darken` `blurFill`, luma-bracketed tints, and `LiquidGlassSettings.ios26Clear`/`ios27Clear`/`clear(context)` ([spec](IOS26_27_OPTICS_SPEC.md)) |
 | Two-read hoisted backdrops & `O(N)` SDF metaballs | ✅ Done (1.23.0) | `GlassBackdropGroup.hoisted` (`N + 1` → `2` full-screen copies in `GlassScaffold`), cached order-independent `O(N)` normal-weighted metaball SDFs + `5/3 × r` platter gradients, and frame-driven `GlassContentAwareScope(sampleOnFrame: true)` ([spec](IOS26_27_OPTICS_SPEC.md)) |
-| Native iOS 26/27 control metrics & prominent tinting | ✅ Done (1.23.0) | `GlassSwitch` `63×28`, `GlassTabBar` `62 pt` / `21 pt` + `primaryColor` active tint, `GlassMenu` `250 pt`, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim, untinted prominent `GlassButton`/`GlassIconButton` accent default, disabled `GlassSlider` dimming & `GlassSegmentedControl.enabled` |
+| Native iOS 26/27 control metrics, rim outline & prominent tinting | ✅ Done (1.23.0) | `GlassSwitch` `63×28`, `GlassTabBar` `62 pt` / `21 pt` + `primaryColor` active tint, `GlassMenu` `250 pt`, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim, iOS 27.2 light-mode rim outline contrast (`#562`), first-frame `LightweightLiquidGlass` shader uptake (`#572`), press-lift dispose guard (`#573`), untinted prominent `GlassButton`/`GlassIconButton` accent default, disabled `GlassSlider` dimming & `GlassSegmentedControl.enabled` |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
