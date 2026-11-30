@@ -854,11 +854,15 @@ void main() {
             pinchShift *= (1.0 - hairline);
         } else if (uLensModel > 0.5) {
             float pinchRimGate = smoothstep(1.8, 5.2, rimPt);
-            float pinchPx = 15.5 * pxPerPt;
+            // Calibrated to live iOS 27.0 UISwitchModernVisualElement lifted
+            // lens (58x38.33 pt over 63x28 pt track): horizontal 15.5 pt keeps
+            // the exact 11.0 pt end-cap moat while vertical 31.0 pt pinches
+            // the track to native 21.3 pt (~8.5 pt top/bottom glass lip).
+            vec2 pinchPx = vec2(15.5, 31.0) * pxPerPt;
             // On iOS 27 compact thumb lenses (GlassSwitch), gently taper the
             // vertical pinch near the left/right capsule ends so the U-shaped
             // moat ends in a smooth rounded crescent.
-            float endYScale = 1.0 - 0.32 * smoothstep(0.55, 0.92, absCentered.x);
+            float endYScale = 1.0 - 0.22 * smoothstep(0.55, 0.92, absCentered.x);
             vec2 pinchDir = vec2(centered.x, centered.y * endYScale);
             pinchShift = pinchDir * pinchRamp * pinchRimGate * pinch * (pinchPx * invTexSize);
             pinchShift *= geometryData.a * (1.0 - hairline);

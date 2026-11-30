@@ -20,7 +20,7 @@ Bring Apple's **iOS 27 & iOS 26 Liquid Glass** design system to Flutter — with
   <a href="#documentation">Docs</a>
 </p>
 
-<img src="docs/assets/hero_ios27_showcase.webp" width="860" alt="iOS 27 Liquid Glass showcase — Light Mode lifted controls (segmented control, switch, slider, tab bar), Dark Mode Apple Mail liquid sheet morphs and pinned chrome, and Light Mode Apple Music tab bar refraction and scroll-to-minimize">
+<img src="docs/assets/hero_ios27_showcase.webp" width="860" alt="iOS 27 Liquid Glass showcase — Light Mode lifted controls (segmented control, switch, slider, tab bar), Dark Mode Apple Mail liquid sheet morphs and pinned chrome, and Dark Mode Apple Music tab bar refraction and scroll-to-minimize">
 
 <sub>Captured on iOS 27.0 Simulator (Impeller Metal, <code>GlassStyle.ios27</code>) · Left: lifted control lenses · Center: Apple Mail liquid morphs &amp; pinned chrome · Right: Apple Music refraction &amp; scroll-to-minimize.</sub>
 
