@@ -525,7 +525,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         return OverlayPortal(
           controller: _overlayController,
           overlayChildBuilder: _buildMorphingOverlay,
-          overlayLocation: OverlayChildLocation.nearestOverlay,
+          overlayLocation: widget.useRootOverlay
+              ? OverlayChildLocation.rootOverlay
+              : OverlayChildLocation.nearestOverlay,
           // Trigger — rides parallel ~183 ms catch recoil and wide splash!
           child: Transform.translate(
             offset: Offset(pushDx, pushDy),
@@ -739,7 +741,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _triggerBorderRadius = _triggerSize!.shortestSide / 2;
     _triggerGlobalPosition =
         renderBox.localToGlobal(Offset.zero); // store for screen bounds
-    final overlay = Overlay.maybeOf(context);
+    final overlay =
+        Overlay.maybeOf(context, rootOverlay: widget.useRootOverlay);
     final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
     _triggerOverlayPosition = overlayBox != null
         ? renderBox.localToGlobal(Offset.zero, ancestor: overlayBox)

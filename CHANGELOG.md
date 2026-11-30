@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`useRootOverlay` on `GlassMenu`, `GlassPullDownButton`, and `GlassBarItem.menu`:** Portals the menu into the root `Overlay` instead of the nearest one, so a menu whose trigger lives inside a nested `Navigator` or a clipped pane can expand over outer chrome — a sidebar pane's app bar, a hosted route's tab bar — instead of being confined to that navigator's box. The morph still runs: the portal's overlay child lands in the root theater while the trigger stays where it is on screen, and the panel is measured against the target overlay so it still grows out of the capsule. Defaults to `false`, which keeps the nearest overlay and every existing call site unchanged. `GlassBarItem.menu` forwards it through `GlassNavigationShell`'s hoisted chrome, through an in-route `GlassAppBar.pinned` (`GlassButtonGroupItem.menu`), and through the overflow capsule a bar folds its items into.
+
 # 1.24.0
 
 ## Features

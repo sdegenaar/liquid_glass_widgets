@@ -38,6 +38,7 @@ class GlassPullDownButton extends StatelessWidget {
     this.onSelected,
     this.enableContinuousSwipe = true,
     this.continuousSwipeSlop = 10.0,
+    this.useRootOverlay = false,
   }) : icon = icon ?? const Icon(CupertinoIcons.ellipsis_circle);
 
   /// The shape of the trigger button.
@@ -155,6 +156,10 @@ class GlassPullDownButton extends StatelessWidget {
   /// Defaults to 10.0.
   final double continuousSwipeSlop;
 
+  /// Whether to render the menu in the root [Overlay] instead of the nearest
+  /// enclosing [Overlay]. Forwarded to [GlassMenu.useRootOverlay].
+  final bool useRootOverlay;
+
   static List<Widget> _wrapMenuItems(
     List<Widget> sourceItems,
     ValueChanged<String> onSelectedCallback,
@@ -225,6 +230,7 @@ class GlassPullDownButton extends StatelessWidget {
       quality: effectiveQuality,
       enableContinuousSwipe: enableContinuousSwipe,
       continuousSwipeSlop: continuousSwipeSlop,
+      useRootOverlay: useRootOverlay,
       triggerBuilder: (context, toggleMenu) {
         if (label != null && label!.isNotEmpty) {
           final LiquidShape defaultShape;
