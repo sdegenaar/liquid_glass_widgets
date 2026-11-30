@@ -159,7 +159,7 @@ Ideas under consideration. None committed.
 - [ ] **Migration guide (`docs/MIGRATION_1.x_TO_2.0.md`)** — step-by-step upgrade guide covering `cupertino_ui` / Flutter 3.50+, `GlassSurfaceStyle.solid` default flips, 44pt lone bar items, and retired `1.x` symbols.
 - [ ] **Widget catalogue page** — README or docs/ page with screenshots of every
   widget in both quality modes.
-- [ ] **Screenshots** — 3–5 screenshots in `pubspec.yaml` for the pub.dev listing.
+- [x] **Screenshots** — 4 calibrated iOS 27 WebP screenshots (`screenshots/*.webp`) configured in `pubspec.yaml` for the pub.dev listing.
 - [ ] **Analysis score** — ensure 160/160 pub points.
 - [ ] **Dedicated documentation site** (GitHub Pages or similar).
 - [ ] **Live web demo of the example app** — GitHub Pages build, clearly labelled as a standard-quality preview (web has no Impeller, so no premium refraction). Community PRs welcome.

@@ -11,13 +11,13 @@ Settings for the primary content and the sheet's basic behavior.
 | :--- | :--- | :--- | :--- |
 | `child` | `Widget` | **Required** | The primary payload widget. Wrapped in a `RepaintBoundary` and `Material` for performance and consistent elevation rendering. |
 | `builder` | `WidgetBuilder` | **Required** | (In `show`) Deferred builder to ensure `BuildContext` is available for theme lookups inside the sheet. |
-| `initialState` | `SheetState` | `half` | Sets the initial `ValueNotifier<SheetState>` value. Triggers haptic feedback immediately on mount if `peek` or `hidden`. |
-| `mode` | `SheetMode` | `dismissible` | Logic gate for the state machine. `dismissible` allows `resolveTarget` to include `hidden`. `persistent` clamps `minState` to `peek`. |
+| `initialState` | `GlassSheetState` | `half` | Sets the initial `ValueNotifier<GlassSheetState>` value. Triggers haptic feedback immediately on mount if `peek` or `hidden`. |
+| `mode` | `GlassSheetMode` | `dismissible` | Logic gate for the state machine. `dismissible` allows `resolveTarget` to include `hidden`. `persistent` clamps `minState` to `peek`. |
 | `controller` | `GlassModalSheetController?` | `null` | A synchronization bridge. Attaches to `_GlassModalSheetState` to provide imperative access to the underlying `AnimationController`. |
 | `onStateChanged` | `ValueChanged?` | `null` | Emits when `_currentState` changes. Fired *after* state update but *before* snap animation completes. |
 | `padding` | `EdgeInsetsGeometry?` | `null` | Insets the content and counts toward its fitted height. The drag handle overlays the top 44 logical pixels. |
 | `barrierColor` | `Color?` | `null` | (In `show`) Optional scrim color for the modal barrier. When `null`, resolves brightness-aware (`0x2B000000` light / `0x6D000000` dark under `ios26` / `ios27`, or `GlassDefaults.barrierColor` / `black54` under `classic`). |
-| `isDismissible` | `bool` | `true` | (In `show`) Controls `barrierDismissible`. If `true`, the `Scaffold` background triggers `snapToState(SheetState.hidden)`. |
+| `isDismissible` | `bool` | `true` | (In `show`) Controls `barrierDismissible`. If `true`, the `Scaffold` background triggers `snapToState(GlassSheetState.hidden)`. |
 | `useRootNavigator` | `bool` | `false` | (In `show`) If true, pushes the modal onto the top-level `Navigator`, bypassing local navigation stacks. |
 | `barrierLabel` | `String` | `'Dismiss'` | Accessibility label for the modal barrier. |
 | `morphFrom` | `GlassMorphAnchor?` | `null` | (In `show`) Presents by morphing out of a `GlassMorphTrigger` instead of sliding up. The anchor both locates the trigger and empties it for the duration. |
@@ -238,12 +238,12 @@ Configure the realism of the glass and how it turns into a solid color.
 | Parameter | Type | Default | What it does (Simple Terms) |
 | :--- | :--- | :--- | :--- |
 | `settings` | `LiquidGlassSettings?` | `null` | Main glass material recipe (blur, thickness, lighting). |
-| `quality` | `GlassQuality?` | `standard` | Rendering engine: Standard, Premium, or Minimal. |
+| `quality` | `GlassQuality?` | `null` (`premium` on `ios27`/`ios26`, `standard` on `classic`) | Rendering engine: Premium, Standard, or Minimal (auto-caps to `standard` on Skia/Web). |
 | `surfaceStyle` | `GlassSurfaceStyle` | `glass` | `glass`: glass that turns opaque toward the large detent, as the rows below describe. `solid`: opaque at every detent and while it moves, in `expandedColor` / `expandedDarkColor`. `fillThreshold`, `fillTransition` and the per-state overrides then do not change the surface. |
 | `expandedColor` | `Color?` | `null` | Solid background color used in Full state when opaque, and at every detent when `surfaceStyle` is `solid`. Defaults to `#F2F2F7` (white in `GlassStyle.classic`). |
 | `expandedDarkColor` | `Color?` | `null` | `expandedColor` in dark mode. Defaults to `expandedColor`, then `#1C1C1E`. |
 | `fillThreshold` | `double` | `0.60` | At what point (0 to 1) the glass starts turning into a solid color. |
-| `fillTransition` | `FillTransition` | `instant` | `gradual`: fades smoothly into color. `instant`: snaps to color. |
+| `fillTransition` | `GlassFillTransition` | `instant` | `gradual`: fades smoothly into color. `instant`: snaps to color. |
 | `forceSpecularRim` | `bool` | `false` | **Critical for Web/Skia**: Forces the shiny edge highlight. |
 
 ### Per-State Overrides
@@ -292,7 +292,7 @@ Configure the realism of the glass and how it turns into a solid color.
 The internal "Mechanics" engine uses these concepts to decide where to snap.
 
 ### SheetSnapshot (Current State Data)
-- `state`: The current `SheetState` enum.
+- `state`: The current `GlassSheetState` enum.
 - `position`: Vertical position (0.0 at screen bottom, 1.0 at screen top).
 - `velocity`: Movement speed in pixels/second (signed: positive is upwards).
 - `screenSize`: Cached `Size` used for fraction-to-pixel conversions.
@@ -324,8 +324,8 @@ Every frame, `_calculateMetrics` computes the visual state based on `_currentPos
 This applies to the default `surfaceStyle: GlassSurfaceStyle.glass`. A `solid` sheet skips it: its fill is opaque in `expandedColor` at every position, and its glass effects are set to zero under the fill, so the premium renderer skips its glass pass.
 - **Below Half**: Lerps between `peekSettings` and `halfSettings`.
 - **Above Half**: 
-  - If `FillTransition.gradual`: Opacity follows a `Curves.easeInOutCubic` curve starting at `fillThreshold`.
-  - If `FillTransition.instant`: Opacity snaps from 0.0 to 1.0 at exactly `fillThreshold`.
+  - If `GlassFillTransition.gradual`: Opacity follows a `Curves.easeInOutCubic` curve starting at `fillThreshold`.
+  - If `GlassFillTransition.instant`: Opacity snaps from 0.0 to 1.0 at exactly `fillThreshold`.
 - **Plateau Effect**: A small `0.04` plateau is added to the fade range to prevent "flickering" near the threshold.
 
 ### Geometric Lerping
@@ -350,15 +350,15 @@ Resolved via `GlassThemeHelpers.resolveQuality` in this order:
 2. **Inherited Ancestor**: `AdaptiveLiquidGlassLayer(quality: ...)` in the tree.
 3. **Adaptive Ceiling**: `GlassAdaptiveScope` (if present) caps the result (e.g., downscales Premium to Standard on old phones).
 4. **Theme Quality**: `GlassThemeData.qualityFor(context)`.
-5. **Widget Fallback**: `GlassModalSheet` defaults to `standard`.
+5. **Widget Fallback**: `GlassModalSheet` defaults to `premium` under `GlassStyle.ios27` / `ios26` (auto-capped to `standard` on Skia/Web) and `standard` under `GlassStyle.classic`.
 
 ### The Settings Priority Chain (5 Levels)
 Resolved via `GlassThemeHelpers.resolveSettings`:
 1. **Widget Explicit**: `settings:` parameter.
 2. **Inherited Ancestor**: Settings from nearest `AdaptiveLiquidGlassLayer`.
 3. **Global Override**: `LiquidGlassWidgets.globalSettings`.
-4. **Theme Data**: Brightness-aware settings from `GlassTheme`.
-5. **Absolute Default**: `kDefaultSheetSettings`.
+4. **Theme Data**: Brightness-aware settings from `GlassTheme` (`GlassThemeData.ios27` / `ios26`).
+5. **Absolute Default**: Style-calibrated `LiquidGlassSettings.ios27Light` / `ios27Dark` (or `ios26Light` / `ios26Dark`).
 
 ---
 
@@ -384,7 +384,7 @@ To maintain 120fps during complex morphing animations, the sheet implements seve
   - Handle Zone (Grab Bar)
   - Scaffold Background
   This ensures that moving the sheet doesn't force a rebuild/repaint of the complex background map or the internal list content.
-- **Focus Bridge**: Uses a `Focus` widget with a `GlobalObjectKey(widget.child)`. When a text field inside the sheet is focused, the bridge automatically triggers `snapToState(SheetState.full)` to prevent the keyboard from obscuring the input.
+- **Focus Bridge**: Uses a `Focus` widget with a `GlobalObjectKey(widget.child)`. When a text field inside the sheet is focused, the bridge automatically triggers `snapToState(GlassSheetState.full)` to prevent the keyboard from obscuring the input.
 - **Metrics Jitter Filter**: In `didChangeMetrics`, the sheet compares the new `physicalSize` with the cached one to ignore system "spam" calls that don't actually change the window dimensions.
 
 ---
@@ -445,7 +445,7 @@ Allows children (like `ListView`) to synchronize their scroll state with the she
 
 ### `GlassModalSheetStateProvider`
 Provides real-time telemetry to children.
-- `state`: Current `SheetState`.
+- `state`: Current `GlassSheetState`.
 - `progress`: 0.0 to 1.0 (from current min state to full).
 - `isExpanded`: Boolean shorthand for `progress > 0.9`.
 
@@ -480,29 +480,29 @@ The `GlassModalSheetController` provides imperative control over the sheet's sta
 
 - `snapToState(state, {animate = true, velocity = 0.0})`: Programmatically moves the sheet to a specific state.
 - `value`: (Getter/Setter) Directly sets the position fraction (0.0 to 1.0). Setting this jumps the sheet without animation.
-- `currentState`: Returns the current `SheetState`.
+- `currentState`: Returns the current `GlassSheetState`.
 - `isAttached`: Boolean indicating if the controller is currently linked to a living `GlassModalSheet`.
 
 ---
 
 ## 20. Data Types & Enums Reference
 
-### SheetState
+### GlassSheetState
 - `hidden`: Completely off-screen.
 - `peek`: Minimal visible state (e.g., a "Now Playing" bar).
 - `half`: The default middle-ground state.
 - `full`: Max expansion (usually screen height minus safe area).
 
-### SheetMode
+### GlassSheetMode
 - `dismissible`: The user can swipe the sheet down to the `hidden` state.
 - `persistent`: The sheet is "locked" to the screen. Swiping down stops at the `peek` state.
 
 ### GlassQuality
 - `minimal`: Uses `BackdropFilter`. Best for performance on low-end web/skia.
-- `standard`: The default. High-performance fragment shader.
-- `premium`: High-fidelity. Uses Superellipse math and optional aberration.
+- `standard`: Single-pass lightweight fragment shader (default on Skia/Web and `GlassStyle.classic`).
+- `premium`: High-fidelity multi-pass Impeller pipeline (default on `GlassStyle.ios27` / `ios26`).
 
-### FillTransition
+### GlassFillTransition
 - `instant`: Background color snaps to `expandedColor` at the `fillThreshold`.
 - `gradual`: Background color lerps from transparent to `expandedColor` as you pull up.
 
@@ -515,8 +515,8 @@ For a true "Apple Maps" experience where you can interact with the background wh
 return GlassModalSheetScaffold(
   background: MyInteractiveMap(), // This remains interactive!
   sheetChild: MySheetContent(),   // The glass sheet on top
-  initialState: SheetState.peek,
-  mode: SheetMode.persistent,
+  initialState: GlassSheetState.peek,
+  mode: GlassSheetMode.persistent,
   // ... other GlassModalSheet parameters ...
 );
 ```
@@ -544,8 +544,8 @@ Deep within the `_calculateMetrics` engine, these hardcoded values ensure the "L
 ```dart
 GlassModalSheet.show(
   context: context,
-  initialState: SheetState.half,
-  mode: SheetMode.dismissible,
+  initialState: GlassSheetState.half,
+  mode: GlassSheetMode.dismissible,
   builder: (context) => MyContent(),
 );
 ```
@@ -554,8 +554,8 @@ GlassModalSheet.show(
 ```dart
 GlassModalSheet.show(
   context: context,
-  initialState: SheetState.peek,
-  mode: SheetMode.persistent,
+  initialState: GlassSheetState.peek,
+  mode: GlassSheetMode.persistent,
   peekSize: 80, // Height of the mini-player
   builder: (context) => MiniPlayer(),
 );
@@ -565,7 +565,7 @@ GlassModalSheet.show(
 ```dart
 GlassModalSheet.show(
   context: context,
-  mode: SheetMode.persistent,
+  mode: GlassSheetMode.persistent,
   peekWidth: 340,         // Width of the floating pill
   peekSize: 72,          // Height of the pill
   peekBottomMargin: 32,  // Distance from bottom
@@ -607,8 +607,8 @@ GlassModalSheet.show(
 GlassModalSheet.show(
   context: context,
   fillThreshold: 0.4,
-  fillTransition: FillTransition.gradual,
-  expandedColor: Colors.black,
+  fillTransition: GlassFillTransition.gradual,
+  expandedColor: CupertinoColors.black,
   builder: (context) => DarkUI(),
 );
 ```
@@ -626,7 +626,7 @@ GlassModalSheet.show(
 ```dart
 final controller = GlassModalSheetController();
 // ...
-onComplete: () => controller.snapToState(SheetState.full);
+onComplete: () => controller.snapToState(GlassSheetState.full);
 ```
 
 ### 9. Responsive Scroll Sync
@@ -643,9 +643,9 @@ return ListView(
 ```dart
 GlassModalSheet.show(
   context: context,
-  mode: SheetMode.persistent,
+  mode: GlassSheetMode.persistent,
   isDismissible: false,
-  barrierColor: Colors.black87,
+  barrierColor: const Color(0xDD000000),
   builder: (context) => SecurityPrompt(),
 );
 ```

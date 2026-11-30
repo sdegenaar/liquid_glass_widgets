@@ -1,6 +1,6 @@
 # Architecture & Engineering Design
 
-`liquid_glass_widgets` is a comprehensive, production-grade implementation of the Apple iOS 26 Liquid Glass design system for Flutter. Built on pure Flutter framework primitives with **zero third-party runtime package dependencies**, it combines physical optics shaders, gesture physics, adaptive runtime performance scaling, and a complete suite of 60+ Cupertino components.
+`liquid_glass_widgets` is a comprehensive, production-grade implementation of the Apple iOS 26 & 27 Liquid Glass design system for Flutter. Built on pure Flutter framework primitives with **zero third-party runtime package dependencies**, it combines physical optics shaders, gesture physics, adaptive runtime performance scaling, and a complete suite of 60+ Cupertino components.
 
 ---
 
@@ -37,7 +37,8 @@ graph TD
 Custom GLSL fragment programs executed directly on Impeller (Metal / Vulkan) and Skia:
 * **`liquid_glass_geometry_blended.frag`**: Pre-computes signed distance field (SDF) geometry mattes using order-independent `O(N)` normal-weighted metaball unions and `5/3 × r` platter gradients, encoding true surface normals (V1 encoding) into an offscreen render texture.
 * **`liquid_glass_render.frag`**: Reads the geometry texture and applies CoreAnimation-calibrated luma-range face optics (`uFace` / `uFaceExtra`), directional `Lighten`/`Darken` `blurFill` frost blending, physical glass refraction, chromatic aberration (RGB channel dispersion), meniscus edge darkening, Rec. 709 saturation boost, and luma-bracketed specular tints.
-* **`lens_content_warp.frag`**: Low-tap (`≤ 25` taps/pixel) two-layer lifted indicator lens content refraction.
+* **`lens_content_warp.frag`**: Low-tap (`≤ 25` taps/pixel) two-layer lifted indicator lens content refraction (used by `GlassTabBar` and `GlassSegmentedControl` via `IndicatorLensOptics`).
+* **`lightweight_glass.frag`** & **`interactive_indicator.frag`**: Single-pass `GlassQuality.standard` shaders for Skia, Web (CanvasKit/Wasm), Windows, Linux, and dense surfaces, mirroring CoreAnimation face optics and optional wallpaper refraction.
 * **`progressive_blur.frag`**: Multi-tap progressive variable gaussian blur for overlay backdrops.
 * **Cross-Platform Shader Portability**: Compiled with explicit `layout(location)` uniform bindings for Impeller and literal array index loop unrolling for strict Windows SkSL / SPIR-V / HLSL / Web Wasm compliance.
 
@@ -63,18 +64,18 @@ First-party rendering extensions developed specifically for `liquid_glass_widget
 
 ### Layer 3: Theming, Accessibility & Quality Pipeline (`lib/theme/`, `lib/types/`, `lib/utils/`)
 * **`GlassThemeData`, `GlassThemeSettings` & `GlassStyle`**: App-wide, cascade-inherited styling system supporting three design-era presets (`GlassStyle.ios27` default, `GlassStyle.ios26`, and `GlassStyle.classic`) for surface platters, interactive indicator lenses, inner shadows, and resting selection pills across light and dark modes.
-* **Adaptive Quality Engine (`GlassQuality`)**:
-  - `GlassQuality.premium`: Full Impeller multi-pass refraction, chromatic aberration, and dynamic specular glints.
-  - `GlassQuality.standard`: Balanced single-pass refraction and blur.
-  - `GlassQuality.economy`: Lightweight blur and rim-lighting.
-  - `GlassQuality.flat`: Solid Cupertino fallback for low-power or legacy hardware.
-  - Auto-downgrades in real time when frame budget exceedances or thermal throttling are detected.
+* **Adaptive Quality Engine (`GlassQuality` & `GlassSurfaceStyle`)**:
+  - `GlassQuality.premium`: Full Impeller multi-pass refraction, CoreAnimation face optics, chromatic aberration, and dynamic specular glints.
+  - `GlassQuality.standard`: Single-pass lightweight shader (`lightweight_glass.frag` / `interactive_indicator.frag`) across Impeller, Skia, Web, and Desktop.
+  - `GlassQuality.minimal`: Shader-free frosted `BackdropFilter` + Rec. 709 saturation + specular rim stroke (paired with `GlassThemeData.minimal()`).
+  - `GlassSurfaceStyle.solid`: Zero-shader opaque Cupertino card/control surface for scrolling list cards and always-opaque sheets.
+  - `GlassAdaptiveScope` auto-downgrades in real time (`premium` → frost-off → `standard` → `minimal`) when frame budget exceedances or thermal throttling are detected.
 * **Accessibility Engine (`GlassAccessibilityScope`)**:
   - Automatically queries and respects `MediaQuery.reduceMotionOf(context)`, `highContrast`, and `reduceTransparency`.
 * **`GlassSpring` (`lib/utils/glass_spring.dart`)**:
   - Pure Flutter physics implementation adapted from Tim Lehmann's `motor` package (`CupertinoMotion` bouncy, snappy, smooth, interactive presets).
 
-### Layer 4: 60+ iOS 26 Cupertino Glass Components (`lib/widgets/`)
+### Layer 4: 60+ iOS 26 & 27 Cupertino Glass Components (`lib/widgets/`)
 100% first-party Cupertino design system:
 * **Interactive Controls**: `GlassButton`, `GlassIconButton`, `GlassToggle.button`, `GlassSwitch`, `GlassSlider`, `GlassSegmentedControl`, `GlassPullDownButton`, `GlassButtonGroup`.
 * **Surfaces & Layouts**: `GlassScaffold`, `GlassAppBar`, `GlassTabBar` (bottom, inline, searchable, minimizable), `GlassNavigationShell`, `GlassPinnedBarChrome`.
