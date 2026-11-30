@@ -5,6 +5,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/renderer/glass_backdrop_group_boundary.dart';
+import 'package:liquid_glass_widgets/src/widgets/interactive/segmented_control_internal.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/tab_bar_bottom_internal.dart';
 import 'package:liquid_glass_widgets/theme/glass_theme_helpers.dart';
@@ -263,6 +264,99 @@ void main() {
           expect(tester.binding.hasScheduledFrame, isFalse);
         } finally {
           TabIndicator.debugNativeLensSupported = prev;
+        }
+      },
+    );
+
+    testWidgets(
+      'GlassSegmentedControl (fixed & scrollable) with native lens enabled '
+      'avoids resting saveLayers, resting 1/255 ColoredBox overdraw, and idle '
+      'inner-shadow indicator',
+      (tester) async {
+        final prev = SegmentedControlContent.debugNativeLensSupported;
+        SegmentedControlContent.debugNativeLensSupported = true;
+        try {
+          const segments = <GlassSegment>[
+            GlassSegment(label: 'Day'),
+            GlassSegment(label: 'Week'),
+            GlassSegment(label: 'Month'),
+          ];
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 300,
+                    child: GlassSegmentedControl(
+                      segments: segments,
+                      selectedIndex: 0,
+                      onSegmentSelected: (_) {},
+                      quality: GlassQuality.premium,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(LensContentWarp), findsOneWidget);
+          expect(_countSaveLayerClipPaths(tester), 0);
+          expect(
+            find.descendant(
+              of: find.byType(LensContentWarp),
+              matching: find.byWidgetPredicate(
+                (w) => w is ColoredBox && w.color == const Color(0x01000000),
+              ),
+            ),
+            findsNothing,
+          );
+          expect(find.byType(AnimatedGlassIndicator), findsNWidgets(2));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+
+          // Lifting mounts the 3rd inner-shadow indicator; settling releases it.
+          final center = tester.getCenter(find.byType(GlassSegmentedControl));
+          final gesture = await tester.startGesture(center);
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(find.byType(AnimatedGlassIndicator), findsNWidgets(3));
+
+          await gesture.up();
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNWidgets(2));
+          expect(_countSaveLayerClipPaths(tester), 0);
+
+          // Scrollable variant keeps the exact same resting zero-cost gate.
+          await tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 240,
+                    child: GlassSegmentedControl.scrollable(
+                      segments: const [
+                        GlassSegment(label: 'All'),
+                        GlassSegment(label: 'Photos'),
+                        GlassSegment(label: 'Videos'),
+                        GlassSegment(label: 'Files'),
+                      ],
+                      selectedIndex: 0,
+                      onSegmentSelected: (_) {},
+                      quality: GlassQuality.premium,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.byType(LensContentWarp), findsOneWidget);
+          expect(_countSaveLayerClipPaths(tester), 0);
+          expect(find.byType(AnimatedGlassIndicator), findsNWidgets(2));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        } finally {
+          SegmentedControlContent.debugNativeLensSupported = prev;
         }
       },
     );

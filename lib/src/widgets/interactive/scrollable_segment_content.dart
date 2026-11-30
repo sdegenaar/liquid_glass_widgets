@@ -4,6 +4,8 @@
 // NOT part of the public API — do not export from liquid_glass_widgets.dart.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart' show RenderPositionedBox;
@@ -13,9 +15,10 @@ import '../../../theme/glass_theme.dart';
 import '../../../types/glass_quality.dart';
 import '../../../utils/draggable_indicator_physics.dart';
 import '../../../utils/glass_spring.dart';
+import '../../../utils/indicator_lens.dart';
 import '../../../widgets/shared/animated_glass_indicator.dart';
 import '../../../widgets/surfaces/shared/tab_bar_types.dart'
-    show MaskingQuality;
+    show JellyClipper, MaskingQuality;
 import '../../../widgets/shared/glass_accessibility_scope.dart'
     show GlassAccessibilityData;
 import '../../../widgets/surfaces/glass_tab_bar.dart'
@@ -24,6 +27,8 @@ import '../../../widgets/surfaces/glass_tab_bar.dart'
         DividerSettings,
         SegmentDragBehavior,
         SegmentSelectionAlignment;
+import '../surfaces/lens_content_warp.dart';
+import 'segmented_control_internal.dart' show SegmentedControlContent;
 
 // =============================================================================
 // ScrollableSegmentContent — draggable indicator + segment layout
@@ -54,6 +59,7 @@ class ScrollableSegmentContent extends StatefulWidget {
     this.indicatorBorderRadius,
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
+    this.indicatorLens,
     this.indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     this.backgroundKey,
@@ -87,6 +93,22 @@ class ScrollableSegmentContent extends StatefulWidget {
 
   /// Maximum concave lens pinch strength. Forwarded to [AnimatedGlassIndicator].
   final double indicatorPinchStrength;
+
+  /// Optics of the lifted native lens. Runs when [supportsNativeLens] holds
+  /// and [IndicatorLensOptics.enabled] is true.
+  final IndicatorLensOptics? indicatorLens;
+
+  /// Whether the two-layer native lens can run for [quality] and
+  /// [maskingQuality].
+  static bool supportsNativeLens({
+    required GlassQuality quality,
+    required MaskingQuality maskingQuality,
+  }) {
+    if (maskingQuality != MaskingQuality.high) {
+      return false;
+    }
+    return SegmentedControlContent.supportsNativeLens(quality: quality);
+  }
 
   /// Expansion padding applied to the pill during drag — mirrors [GlassTabBar.bottom].
   final EdgeInsetsGeometry indicatorExpansion;
@@ -994,10 +1016,22 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
         lensSelectedTextColor != restingSelectedTextColor ||
             lensSelectedIconColor != restingSelectedIconColor;
 
+    final configuredLens =
+        widget.indicatorLens ?? IndicatorLensOptics.segmentedControl;
+    final IndicatorLensOptics? nativeLens = configuredLens.enabled &&
+            ScrollableSegmentContent.supportsNativeLens(
+              quality: widget.quality,
+              maskingQuality: widget.maskingQuality,
+            )
+        ? configuredLens
+        : null;
+    final bool useNativeLensForBase = nativeLens != null &&
+        (!widget.isScrollable || _indWidthSpring.value > 0);
+
     final Widget tabLabels = _buildTabLabels(
-      selectedLabelStyle,
+      useNativeLensForBase ? unselectedLabelStyle : selectedLabelStyle,
       unselectedLabelStyle,
-      restingSelectedIconColor,
+      useNativeLensForBase ? unselectedIconColor : restingSelectedIconColor,
       unselectedIconColor,
     );
 
@@ -1108,10 +1142,22 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                             )
                           : safeTabLabels;
 
+                  final double resolvedIndicatorRadius =
+                      widget.indicatorBorderRadius ??
+                          ((widget.tabBarBorderRadius?.topLeft.x ??
+                                      GlassDefaults.capsuleRadius) >=
+                                  GlassDefaults.capsuleRadius
+                              ? GlassDefaults.capsuleRadius
+                              : ((widget.tabBarBorderRadius!.topLeft.x) - 2.0)
+                                  .clamp(0.0, GlassDefaults.capsuleRadius));
+
                   // Helper to prevent indicator parameter duplication
-                  Widget buildIndicator(
-                      {required bool paintBackground,
-                      required bool paintGlass}) {
+                  Widget buildIndicator({
+                    required bool paintBackground,
+                    required bool paintGlass,
+                    bool? paintInnerShadow,
+                    IndicatorLensOptics? lensOptics,
+                  }) {
                     return AnimatedGlassIndicator(
                       velocity: normalizedVelocity,
                       itemCount: widget.tabs.length,
@@ -1128,6 +1174,8 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                           : widget.indicatorExpansion,
                       paintBackground: paintBackground,
                       paintGlass: paintGlass,
+                      paintInnerShadow: paintInnerShadow,
+                      lensOptics: lensOptics,
                       shadows: paintBackground ? effectiveShadow : null,
                       exactWidth:
                           widget.isScrollable ? _indWidthSpring.value : null,
@@ -1139,15 +1187,30 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                       // For custom radii, subtract the indicator inset (2 px) to
                       // produce concentric nested arcs.
                       // An explicit indicatorBorderRadius always takes priority.
-                      borderRadius: widget.indicatorBorderRadius ??
-                          ((widget.tabBarBorderRadius?.topLeft.x ??
-                                      GlassDefaults.capsuleRadius) >=
-                                  GlassDefaults.capsuleRadius
-                              ? GlassDefaults.capsuleRadius
-                              : ((widget.tabBarBorderRadius!.topLeft.x) - 2.0)
-                                  .clamp(0.0, GlassDefaults.capsuleRadius)),
+                      borderRadius: resolvedIndicatorRadius,
                     );
                   }
+
+                  final bool useNativeLens =
+                      nativeLens != null && canShowIndicator;
+                  final TextStyle activeSelectedStyle =
+                      (needsLensColorShift && glassPhase > 0.0)
+                          ? selectedLabelStyle.copyWith(
+                              color: Color.lerp(
+                                restingSelectedTextColor,
+                                lensSelectedTextColor,
+                                glassPhase,
+                              ),
+                            )
+                          : selectedLabelStyle;
+                  final Color activeSelectedIconColor =
+                      (needsLensColorShift && glassPhase > 0.0)
+                          ? Color.lerp(
+                              restingSelectedIconColor,
+                              lensSelectedIconColor,
+                              glassPhase,
+                            )!
+                          : restingSelectedIconColor;
 
                   if (widget.isScrollable) {
                     // Three-layer architecture:
@@ -1158,6 +1221,214 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                     final physics = !widget.enabled || _isDraggingIndicator
                         ? const NeverScrollableScrollPhysics()
                         : const ClampingScrollPhysics();
+
+                    if (useNativeLens) {
+                      final isResting =
+                          !_isDown && !isMoving && thickness <= 0.001;
+                      final clipBehavior = isResting
+                          ? Clip.antiAlias
+                          : Clip.antiAliasWithSaveLayer;
+                      final resolvedExpansion = widget.indicatorExpansion
+                          .resolve(Directionality.of(context));
+                      final maxExpansion = math.max(
+                        math.max(
+                            resolvedExpansion.left, resolvedExpansion.right),
+                        math.max(
+                            resolvedExpansion.top, resolvedExpansion.bottom),
+                      );
+                      final lensBleed = math.max(24.0, maxExpansion + 12.0);
+                      final classicTransform =
+                          DraggableIndicatorPhysics.buildJellyTransform(
+                        velocity: Offset(normalizedVelocity, 0),
+                        maxDistortion: 0.8,
+                        velocityScale: 10,
+                      );
+                      final selectedClipper = JellyClipper(
+                        itemCount: widget.tabs.length,
+                        alignment: alignment,
+                        thickness: thickness,
+                        expansion: resolvedExpansion,
+                        transform: classicTransform,
+                        borderRadius: resolvedIndicatorRadius,
+                        indicatorPadding: EdgeInsets.zero,
+                        exactWidth: _indWidthSpring.value,
+                        exactOffset: screenLeft,
+                      );
+                      final inverseClipper = JellyClipper(
+                        itemCount: widget.tabs.length,
+                        alignment: alignment,
+                        thickness: thickness,
+                        expansion: resolvedExpansion,
+                        transform: classicTransform,
+                        borderRadius: resolvedIndicatorRadius,
+                        indicatorPadding: EdgeInsets.zero,
+                        exactWidth: _indWidthSpring.value,
+                        exactOffset: screenLeft,
+                        inverse: true,
+                      );
+                      final scrollOffset = widget.scrollController.hasClients
+                          ? widget.scrollController.offset
+                          : 0.0;
+
+                      return Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          // ── Layer 1: clipped resting pill + inverse-clipped labels ──
+                          ClipRRect(
+                            borderRadius:
+                                widget.tabBarBorderRadius ?? BorderRadius.zero,
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                buildIndicator(
+                                  paintBackground: true,
+                                  paintGlass: false,
+                                ),
+                                // Unselected visuals outside the lens (inverse-
+                                // clipped, non-interactive so pressing directly
+                                // on the selected segment is never blocked).
+                                Positioned.fill(
+                                  child: IgnorePointer(
+                                    child: ExcludeFocus(
+                                      child: ExcludeSemantics(
+                                        child: ClipPath(
+                                          clipBehavior: Clip.antiAlias,
+                                          clipper: inverseClipper,
+                                          child: OverflowBox(
+                                            alignment: Alignment.centerLeft,
+                                            minWidth: 0,
+                                            maxWidth: double.infinity,
+                                            child: Transform.translate(
+                                              offset: Offset(-scrollOffset, 0),
+                                              child: _buildVisualOverlayLabels(
+                                                unselectedLabelStyle,
+                                                unselectedIconColor,
+                                                paintDividers: true,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                // Unclipped interactive scroll, hit-test,
+                                // measurement (_tabKeys), and semantics layer.
+                                // Opacity(0.0) short-circuits paint() with zero
+                                // saveLayer while preserving exact layout and
+                                // pointer hit-testing across all segments.
+                                NotificationListener<ScrollStartNotification>(
+                                  onNotification: (_) {
+                                    if (_isDown) {
+                                      setState(() => _isDown = false);
+                                    }
+                                    return false;
+                                  },
+                                  child: SingleChildScrollView(
+                                    controller: widget.scrollController,
+                                    scrollDirection: Axis.horizontal,
+                                    physics: physics,
+                                    child: Opacity(
+                                      opacity: 0.0,
+                                      child: safeTabLabels,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // ── Layer 2: glass lens with native backdrop warp ──
+                          buildIndicator(
+                            paintBackground: false,
+                            paintGlass: true,
+                            paintInnerShadow: false,
+                            lensOptics: nativeLens,
+                          ),
+                          // ── Layer 3: warped selected-style labels above glass ──
+                          Positioned(
+                            left: -lensBleed,
+                            top: -lensBleed,
+                            right: -lensBleed,
+                            bottom: -lensBleed,
+                            child: IgnorePointer(
+                              child: ExcludeFocus(
+                                child: ExcludeSemantics(
+                                  child: LensContentWarp(
+                                    optics: nativeLens,
+                                    lift: thickness,
+                                    clipBehavior: clipBehavior,
+                                    backdrop: isLight
+                                        ? const Color(0xFFF5F5F7)
+                                        : const Color(0xFF2A2A2C),
+                                    lensGeometry: (size) {
+                                      final lens = selectedClipper.lensGeometry(
+                                        Size(
+                                          size.width - 2 * lensBleed,
+                                          size.height - 2 * lensBleed,
+                                        ),
+                                      );
+                                      return (
+                                        rrect: lens.rrect.shift(
+                                          Offset(lensBleed, lensBleed),
+                                        ),
+                                        transform: Matrix4.translationValues(
+                                          lensBleed,
+                                          lensBleed,
+                                          0,
+                                        )
+                                          ..multiply(lens.transform)
+                                          ..translateByDouble(
+                                            -lensBleed,
+                                            -lensBleed,
+                                            0,
+                                            1,
+                                          ),
+                                      );
+                                    },
+                                    child: Padding(
+                                      padding: EdgeInsets.all(lensBleed),
+                                      // At rest, clip the selected label to the
+                                      // bar's rounded corners so scrolling the
+                                      // selected segment off-edge never bleeds
+                                      // into the lensBleed margin. While lifted,
+                                      // Clip.none lets the bloom overhang freely.
+                                      child: ClipRRect(
+                                        clipBehavior: isResting
+                                            ? Clip.antiAlias
+                                            : Clip.none,
+                                        borderRadius:
+                                            widget.tabBarBorderRadius ??
+                                                BorderRadius.zero,
+                                        child: OverflowBox(
+                                          alignment: Alignment.centerLeft,
+                                          minWidth: 0,
+                                          maxWidth: double.infinity,
+                                          child: Transform.translate(
+                                            offset: Offset(-scrollOffset, 0),
+                                            child: _buildVisualOverlayLabels(
+                                              activeSelectedStyle,
+                                              activeSelectedIconColor,
+                                              paintDividers: false,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          // ── Layer 4: lens inner shadow on top while lifted ──
+                          if (thickness > 0.05)
+                            buildIndicator(
+                              paintBackground: false,
+                              paintGlass: false,
+                              paintInnerShadow: true,
+                            ),
+                        ],
+                      );
+                    }
 
                     return Stack(
                       clipBehavior: Clip.none,
@@ -1322,6 +1593,117 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
           .map((tab) => tab is KeyedSubtree ? Expanded(child: tab) : tab)
           .toList(),
     );
+  }
+
+  /// Non-interactive visual copy of the scrollable segment strip used for both
+  /// the inverse-clipped unselected layer (`paintDividers: true`) and the
+  /// [LensContentWarp] selected overlay (`paintDividers: false`). Omits
+  /// [_tabKeys], gestures, and semantics so there are no duplicate [GlobalKey]s
+  /// or focus/semantics nodes.
+  Widget _buildVisualOverlayLabels(
+    TextStyle labelStyle,
+    Color iconColor, {
+    required bool paintDividers,
+  }) {
+    final tabs = _renderTabs;
+    final hasMeasuredWidths = !_morphing && _tabWidths.length == tabs.length;
+    final List<Widget> cells = List.generate(
+      tabs.length,
+      (index) {
+        final tab = tabs[index];
+        Widget? iconWidget;
+        if (tab.icon != null) {
+          iconWidget = IconTheme(
+            data: IconThemeData(color: iconColor, size: widget.iconSize),
+            child: tab.icon!,
+          );
+        }
+        Widget? labelWidget;
+        if (tab.label != null) {
+          labelWidget = Text(
+            tab.label!,
+            style: labelStyle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          );
+        }
+        final Widget content;
+        if (iconWidget != null && labelWidget != null) {
+          content = Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              iconWidget,
+              const SizedBox(height: 4),
+              labelWidget,
+            ],
+          );
+        } else {
+          content = iconWidget ?? labelWidget ?? const SizedBox.shrink();
+        }
+        Widget cell = Container(
+          width: hasMeasuredWidths ? _tabWidths[index] : null,
+          padding: widget.labelPadding,
+          alignment: Alignment.center,
+          child: DefaultTextStyle(
+            style: labelStyle,
+            child: content,
+          ),
+        );
+        if (_morphing &&
+            (_morphEntering!.contains(index) ||
+                _morphExiting!.contains(index))) {
+          final entering = _morphEntering!.contains(index);
+          cell = AnimatedBuilder(
+            animation: _morphAnim!,
+            child: cell,
+            builder: (context, child) {
+              final t = entering ? _morphAnim!.value : 1.0 - _morphAnim!.value;
+              return ClipRect(
+                child: Align(
+                  widthFactor: t,
+                  child: Transform.scale(
+                    scale: 0.8 + 0.2 * t,
+                    child: Opacity(opacity: t, child: child),
+                  ),
+                ),
+              );
+            },
+          );
+        }
+        return cell;
+      },
+    );
+
+    if (widget.dividerSettings != null) {
+      final d = widget.dividerSettings!;
+      for (int i = tabs.length - 1; i > 0; i--) {
+        if (!paintDividers) {
+          cells.insert(i, SizedBox(width: d.thickness));
+        } else {
+          final isVisible = !d.isHideAutomatically ||
+              (i - 1 != widget.selectedIndex && i != widget.selectedIndex);
+          cells.insert(
+            i,
+            AnimatedOpacity(
+              opacity: isVisible ? 1.0 : 0.0,
+              duration: d.duration ?? const Duration(milliseconds: 200),
+              curve: d.curve ?? Curves.easeInOut,
+              child: Container(
+                width: d.thickness,
+                margin: EdgeInsets.only(top: d.indent, bottom: d.endIndent),
+                decoration: d.decoration ??
+                    BoxDecoration(
+                      color: CupertinoColors.separator.resolveFrom(context),
+                    ),
+              ),
+            ),
+          );
+        }
+      }
+    }
+
+    return Row(mainAxisSize: MainAxisSize.min, children: cells);
   }
 }
 

@@ -7,6 +7,7 @@ import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
 import '../../utils/indicator_jelly.dart';
+import '../../utils/indicator_lens.dart';
 import '../../types/glass_style.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
 import '../surfaces/shared/tab_bar_types.dart' show MaskingQuality;
@@ -202,6 +203,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
     this.indicatorJelly,
+    this.indicatorLens,
     this.indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     this.settings,
@@ -277,6 +279,7 @@ class GlassSegmentedControl extends StatefulWidget {
     this.indicatorColor,
     this.indicatorSettings,
     this.indicatorPinchStrength = 0.4,
+    this.indicatorLens,
     this.indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     this.settings,
@@ -468,6 +471,17 @@ class GlassSegmentedControl extends StatefulWidget {
   /// Applies to horizontal controls; not used when [direction] is
   /// [Axis.vertical] or on [GlassSegmentedControl.scrollable].
   final IndicatorJellyPhysics? indicatorJelly;
+
+  /// Optics of the lifted native lens: how it bends the selected content and
+  /// backdrop under it (see [IndicatorLensOptics]).
+  ///
+  /// Defaults to [IndicatorLensOptics.segmentedControl], calibrated against
+  /// native iOS 27 `UISegmentedControl`. Runs on Impeller at
+  /// [GlassQuality.premium] (and when [maskingQuality] is
+  /// [MaskingQuality.high] in scrollable mode); elsewhere, or with
+  /// [IndicatorLensOptics.disabled], the indicator keeps its single-pass
+  /// refraction.
+  final IndicatorLensOptics? indicatorLens;
 
   /// Expansion padding applied to the active indicator pill during interaction.
   ///
@@ -697,6 +711,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
           indicatorBorderRadius: widget.indicatorBorderRadius,
           indicatorSettings: widget.indicatorSettings,
           indicatorPinchStrength: widget.indicatorPinchStrength,
+          indicatorLens: widget.indicatorLens,
           indicatorExpansion: widget.indicatorExpansion,
           backgroundKey: widget.backgroundKey,
           maskingQuality: widget.maskingQuality,
@@ -755,6 +770,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
             indicatorSettings: widget.indicatorSettings,
             indicatorPinchStrength: widget.indicatorPinchStrength,
             indicatorJelly: widget.indicatorJelly,
+            indicatorLens: widget.indicatorLens,
             indicatorExpansion: widget.indicatorExpansion,
             borderRadius: widget.borderRadius,
             indicatorBorderRadius: widget.indicatorBorderRadius,

@@ -83,6 +83,10 @@ class JellyClipper extends CustomClipper<Path> {
     this.inverse = false,
     this.jelly,
     this.clampExpansionToTrack = false,
+    this.indicatorPadding = const EdgeInsets.all(4.0),
+    this.direction = Axis.horizontal,
+    this.exactWidth,
+    this.exactOffset,
   });
 
   /// The number of items.
@@ -113,6 +117,22 @@ class JellyClipper extends CustomClipper<Path> {
   /// Whether the lifted mask stops at the ends of the clip area, matching
   /// [AnimatedGlassIndicator.clampExpansionToTrack].
   final bool clampExpansionToTrack;
+
+  /// Inset applied around the track before laying out the indicator pill,
+  /// matching [AnimatedGlassIndicator.padding]. Defaults to `EdgeInsets.all(4)`
+  /// for [GlassTabBar]; pass [EdgeInsets.zero] when the host already pads the
+  /// track (e.g. [GlassSegmentedControl]).
+  final EdgeInsets indicatorPadding;
+
+  /// Travel axis of the indicator. Defaults to [Axis.horizontal].
+  final Axis direction;
+
+  /// Optional exact pill width in logical pixels (horizontal scrollable mode).
+  final double? exactWidth;
+
+  /// Optional exact pill left offset in logical pixels (horizontal scrollable
+  /// mode).
+  final double? exactOffset;
 
   /// Threshold for clip recalculation optimization.
   ///
@@ -148,45 +168,90 @@ class JellyClipper extends CustomClipper<Path> {
   /// The lens in [size]: its rounded rectangle and the jelly transform
   /// applied to it, the geometry [getClip] clips to.
   ({RRect rrect, Matrix4 transform}) lensGeometry(Size size) {
-    // AnimatedGlassIndicator pads the WHOLE track before dividing it into
-    // equal-width cells. Use the same order here: insetting each cell instead
-    // makes the mask narrower than the lens, with a position-dependent offset.
-    const indicatorInset = 4.0;
-    final trackWidth = size.width - 2 * indicatorInset;
-    final tabWidth = trackWidth / itemCount;
-    final availableWidth = trackWidth - tabWidth;
-    final rawLeft = indicatorInset + (alignment.x + 1) / 2 * availableWidth;
+    final Rect paddedRect;
+    final EdgeInsets resolvedExpansion;
 
-    // Keep the edge tab covered during rubber-band overdrag (#328). Only
-    // extend the outward edge; normal positions still match the optical lens.
-    final left = rawLeft.clamp(
-      double.negativeInfinity,
-      indicatorInset + availableWidth,
-    );
-    final right = (rawLeft + tabWidth).clamp(
-      indicatorInset + tabWidth,
-      double.infinity,
-    );
-    final paddedRect = Rect.fromLTRB(
-      left,
-      indicatorInset,
-      right,
-      size.height - indicatorInset,
-    );
+    if (exactWidth != null && exactOffset != null) {
+      final left = indicatorPadding.left + exactOffset!;
+      paddedRect = Rect.fromLTRB(
+        left,
+        indicatorPadding.top,
+        left + exactWidth!,
+        size.height - indicatorPadding.bottom,
+      );
+      resolvedExpansion = expansion;
+    } else if (direction == Axis.vertical) {
+      final trackHeight = size.height - indicatorPadding.vertical;
+      final cellHeight = trackHeight / itemCount;
+      final availableHeight = trackHeight - cellHeight;
+      final rawTop =
+          indicatorPadding.top + (alignment.y + 1) / 2 * availableHeight;
+      final top = rawTop.clamp(
+        double.negativeInfinity,
+        indicatorPadding.top + availableHeight,
+      );
+      final bottom = (rawTop + cellHeight).clamp(
+        indicatorPadding.top + cellHeight,
+        double.infinity,
+      );
+      paddedRect = Rect.fromLTRB(
+        indicatorPadding.left,
+        top,
+        size.width - indicatorPadding.right,
+        bottom,
+      );
+      // Matches AnimatedGlassIndicator's axis rotation for vertical travel.
+      resolvedExpansion = EdgeInsets.fromLTRB(
+        expansion.top,
+        expansion.left,
+        expansion.bottom,
+        expansion.right,
+      );
+    } else {
+      // AnimatedGlassIndicator pads the WHOLE track before dividing it into
+      // equal-width cells. Use the same order here: insetting each cell instead
+      // makes the mask narrower than the lens, with a position-dependent offset.
+      final trackWidth = size.width - indicatorPadding.horizontal;
+      final tabWidth = trackWidth / itemCount;
+      final availableWidth = trackWidth - tabWidth;
+      final rawLeft =
+          indicatorPadding.left + (alignment.x + 1) / 2 * availableWidth;
+
+      // Keep the edge tab covered during rubber-band overdrag (#328). Only
+      // extend the outward edge; normal positions still match the optical lens.
+      final left = rawLeft.clamp(
+        double.negativeInfinity,
+        indicatorPadding.left + availableWidth,
+      );
+      final right = (rawLeft + tabWidth).clamp(
+        indicatorPadding.left + tabWidth,
+        double.infinity,
+      );
+      paddedRect = Rect.fromLTRB(
+        left,
+        indicatorPadding.top,
+        right,
+        size.height - indicatorPadding.bottom,
+      );
+      resolvedExpansion = expansion;
+    }
 
     // Apply expansion based on thickness (drag state)
-    var inflatedLeft = paddedRect.left - (expansion.left * thickness);
-    var inflatedRight = paddedRect.right + (expansion.right * thickness);
-    if (clampExpansionToTrack) {
+    var inflatedLeft = paddedRect.left - (resolvedExpansion.left * thickness);
+    var inflatedRight =
+        paddedRect.right + (resolvedExpansion.right * thickness);
+    if (clampExpansionToTrack &&
+        direction == Axis.horizontal &&
+        exactWidth == null) {
       inflatedLeft = math.min(paddedRect.left, math.max(inflatedLeft, 0.0));
       inflatedRight =
           math.max(paddedRect.right, math.min(inflatedRight, size.width));
     }
     final inflatedRect = Rect.fromLTRB(
       inflatedLeft,
-      paddedRect.top - (expansion.top * thickness),
+      paddedRect.top - (resolvedExpansion.top * thickness),
       inflatedRight,
-      paddedRect.bottom + (expansion.bottom * thickness),
+      paddedRect.bottom + (resolvedExpansion.bottom * thickness),
     );
 
     // Clamp radius to avoid invalid RRect paths on Impeller.
@@ -217,6 +282,8 @@ class JellyClipper extends CustomClipper<Path> {
 
   @override
   bool shouldReclip(JellyClipper oldClipper) {
+    final exactMatch = exactWidth == oldClipper.exactWidth &&
+        exactOffset == oldClipper.exactOffset;
     if (itemCount == oldClipper.itemCount &&
         inverse == oldClipper.inverse &&
         borderRadius == oldClipper.borderRadius &&
@@ -224,7 +291,11 @@ class JellyClipper extends CustomClipper<Path> {
         transform == oldClipper.transform &&
         jelly == oldClipper.jelly &&
         clampExpansionToTrack == oldClipper.clampExpansionToTrack &&
+        indicatorPadding == oldClipper.indicatorPadding &&
+        direction == oldClipper.direction &&
+        exactMatch &&
         (alignment.x - oldClipper.alignment.x).abs() < _recalcThreshold &&
+        (alignment.y - oldClipper.alignment.y).abs() < _recalcThreshold &&
         (thickness - oldClipper.thickness).abs() < _recalcThreshold) {
       return false;
     }
@@ -236,6 +307,9 @@ class JellyClipper extends CustomClipper<Path> {
         transform != oldClipper.transform ||
         jelly != oldClipper.jelly ||
         clampExpansionToTrack != oldClipper.clampExpansionToTrack ||
+        indicatorPadding != oldClipper.indicatorPadding ||
+        direction != oldClipper.direction ||
+        !exactMatch ||
         borderRadius != oldClipper.borderRadius ||
         inverse != oldClipper.inverse;
   }

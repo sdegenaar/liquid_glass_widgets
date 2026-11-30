@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Native iOS 26 / 27 lifted lens optics on `GlassSegmentedControl` & `GlassSegmentedControl.scrollable` (`indicatorLens`, `IndicatorLensOptics.segmentedControl`):** Extends the two-layer `LensContentWarp` + native backdrop warp pipeline (`#541`, `#556`) to fixed horizontal, fixed vertical (`Axis.vertical`), RTL, and `.scrollable` `GlassSegmentedControl`. Calibrated directly against a live iOS 27.0 `UISegmentedControl` (`132 × 44 pt` lifted `_UILiquidLensViewLargeVariantSpec`), keeping the same content warp (`-17.5 / 11.2 pt`), backdrop warp (`+9.0 / 36.0 pt`), and `0.5` ovalization as `UITabBar` while scaling the outer chromatic rim band proportionally to the `44 pt` capsule height (`aberration: 1.7`, `aberrationBand: 8.8`). Keeps interactive hit-testing, hover/focus rings, keyboard `Tab` focus, and VoiceOver semantics unclipped and single-node, with zero resting `saveLayer` passes or idle shaders; pass `indicatorLens: IndicatorLensOptics.disabled` to opt out.
+
 # 1.23.0
 
 ## Features

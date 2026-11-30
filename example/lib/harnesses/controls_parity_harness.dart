@@ -194,6 +194,32 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
         // releases them.
         setState(() => _lensesLifted = args.length > 1 && args[1] == 'on');
         _setLensesLifted(_lensesLifted);
+      case 'drag_seg':
+        final segBox = _segKey.currentContext?.findRenderObject() as RenderBox?;
+        if (segBox != null && segBox.hasSize) {
+          final binding = WidgetsBinding.instance;
+          final targetLocalX = args.length > 1
+              ? double.parse(args[1])
+              : segBox.size.width * 0.42;
+          final start = segBox.localToGlobal(const Offset(56, 16));
+          final totalDx = targetLocalX - 56.0;
+          const steps = 20;
+          final stepDx = totalDx / steps;
+          final segPtr = _ptrEpoch + 1;
+          for (var i = 1; i <= steps; i++) {
+            Future<void>.delayed(Duration(milliseconds: 14 * i), () {
+              if (!mounted) return;
+              final next = Offset(start.dx + i * stepDx, start.dy);
+              binding.handlePointerEvent(
+                PointerMoveEvent(
+                  pointer: segPtr,
+                  position: next,
+                  delta: Offset(stepDx, 0),
+                ),
+              );
+            });
+          }
+        }
       case 'drag_tab':
         final box = _tabBarKey.currentContext?.findRenderObject() as RenderBox?;
         if (box != null && box.hasSize) {
