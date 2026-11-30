@@ -12,7 +12,7 @@ import 'package:flutter/widgets.dart';
 
 import '../../constants/glass_defaults.dart';
 
-/// Represents a shape that can be used by a [LiquidGlass] widget.
+/// Represents a shape that can be used by a `LiquidGlass` widget.
 // ignore: deprecated_member_use
 sealed class LiquidShape extends OutlinedBorder {
   const LiquidShape({super.side = BorderSide.none});
@@ -71,7 +71,7 @@ sealed class LiquidShape extends OutlinedBorder {
   OutlinedBorder toOutlinedBorder() => _equivalentOutlinedBorder;
 }
 
-/// Represents a squircle shape that can be used by a [LiquidGlass] widget.
+/// Represents a squircle shape that can be used by a `LiquidGlass` widget.
 ///
 /// Works like a [RoundedSuperellipseBorder].
 class LiquidRoundedSuperellipse extends LiquidShape {
@@ -133,7 +133,7 @@ class LiquidRoundedSuperellipse extends LiquidShape {
   int get hashCode => Object.hash(side, borderRadius);
 }
 
-/// Represents an ellipse shape that can be used by a [LiquidGlass] widget.
+/// Represents an ellipse shape that can be used by a `LiquidGlass` widget.
 ///
 /// Works like an [OvalBorder].
 class LiquidOval extends LiquidShape {
@@ -172,7 +172,7 @@ class LiquidOval extends LiquidShape {
   int get hashCode => side.hashCode;
 }
 
-/// Represents a rounded rectangle shape that can be used by a [LiquidGlass]
+/// Represents a rounded rectangle shape that can be used by a `LiquidGlass`
 /// widget.
 ///
 /// Works like a [RoundedRectangleBorder].

@@ -395,17 +395,20 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     return Listener(
       // Raw pointer events fire BEFORE gesture recognizers and never compete
       // in the gesture arena, so _isDown is always set on the very first event.
-      onPointerDown:
-          widget.enabled ? (_) => setState(() => _isDown = true) : null,
+      onPointerDown: widget.enabled
+          ? (_) {
+              if (mounted) setState(() => _isDown = true);
+            }
+          : null,
       // On finger/button lift, clear _isDown if not mid-drag.
       onPointerUp: widget.enabled
           ? (_) {
-              if (!_isDragging) setState(() => _isDown = false);
+              if (mounted && !_isDragging) setState(() => _isDown = false);
             }
           : null,
       onPointerCancel: widget.enabled
           ? (_) {
-              if (!_isDragging) setState(() => _isDown = false);
+              if (mounted && !_isDragging) setState(() => _isDown = false);
             }
           : null,
       child: GestureDetector(

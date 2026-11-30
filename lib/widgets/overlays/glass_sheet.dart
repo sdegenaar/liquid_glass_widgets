@@ -501,6 +501,7 @@ class _GlassSheetState extends State<GlassSheet> with TickerProviderStateMixin {
   }
 
   void _handlePointerDown(PointerDownEvent event) {
+    if (!mounted) return;
     if (_isInteractingWithChild) {
       // Reset flag and ignore this sheet interaction
       _isInteractingWithChild = false;
@@ -517,11 +518,13 @@ class _GlassSheetState extends State<GlassSheet> with TickerProviderStateMixin {
   }
 
   void _handlePointerUp(PointerUpEvent event) {
+    if (!mounted) return;
     _saturationController.reverse();
     _isInteractingWithChild = false;
   }
 
   void _handlePointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
     _saturationController.reverse();
     _isInteractingWithChild = false;
   }

@@ -1640,6 +1640,65 @@ void main() {
       controller.value = 0.7;
       await tester.pump();
     });
+
+    testWidgets(
+        'pointer move and up after GlassModalSheet is removed do not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: Stack(
+            children: [
+              GlassModalSheet(
+                initialState: GlassSheetState.half,
+                child: const SizedBox.expand(),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(const Offset(400, 450));
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassModalSheet), findsNothing);
+
+      await gesture.moveBy(const Offset(0, -20));
+      await gesture.up();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'pointer cancel after GlassModalSheet is removed does not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: Stack(
+            children: [
+              GlassModalSheet(
+                initialState: GlassSheetState.half,
+                child: const SizedBox.expand(),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(const Offset(400, 450));
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassModalSheet), findsNothing);
+
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

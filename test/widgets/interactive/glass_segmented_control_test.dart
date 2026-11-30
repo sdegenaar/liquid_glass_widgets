@@ -1115,5 +1115,73 @@ void main() {
         equals(CupertinoColors.white),
       );
     });
+
+    testWidgets(
+        'pointer up after GlassSegmentedControl is removed does not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: [
+                GlassSegment(label: 'A'),
+                GlassSegment(label: 'B'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(GlassSegmentedControl)),
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassSegmentedControl), findsNothing);
+
+      await gesture.up();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'pointer cancel after GlassSegmentedControl is removed does not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: [
+                GlassSegment(label: 'A'),
+                GlassSegment(label: 'B'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(GlassSegmentedControl)),
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassSegmentedControl), findsNothing);
+
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
   });
 }

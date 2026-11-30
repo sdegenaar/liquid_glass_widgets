@@ -87,7 +87,7 @@ class GlassButtonGroupItem {
   /// [menuAlignment] controls where the menu expands relative to the trigger.
   /// Defaults to auto-detection based on screen position.
   ///
-  /// [menuWidth] is the width of the expanded menu panel. Defaults to 200.
+  /// [menuWidth] is the width of the expanded menu panel. Defaults to 250.
   ///
   /// [menuHeight] is an optional fixed height for the expanded menu panel.
   ///

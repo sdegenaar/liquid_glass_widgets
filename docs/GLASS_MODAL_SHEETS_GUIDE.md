@@ -16,7 +16,7 @@ Settings for the primary content and the sheet's basic behavior.
 | `controller` | `GlassModalSheetController?` | `null` | A synchronization bridge. Attaches to `_GlassModalSheetState` to provide imperative access to the underlying `AnimationController`. |
 | `onStateChanged` | `ValueChanged?` | `null` | Emits when `_currentState` changes. Fired *after* state update but *before* snap animation completes. |
 | `padding` | `EdgeInsetsGeometry?` | `null` | Insets the content and counts toward its fitted height. The drag handle overlays the top 44 logical pixels. |
-| `barrierColor` | `Color` | `black54` | (In `show`) The `barrierColor` of the `GeneralDialog`. Tap logic is handled by a `GestureDetector` in the `Scaffold`. |
+| `barrierColor` | `Color?` | `null` | (In `show`) Optional scrim color for the modal barrier. When `null`, resolves brightness-aware (`0x2B000000` light / `0x6D000000` dark under `ios26` / `ios27`, or `GlassDefaults.barrierColor` / `black54` under `classic`). |
 | `isDismissible` | `bool` | `true` | (In `show`) Controls `barrierDismissible`. If `true`, the `Scaffold` background triggers `snapToState(SheetState.hidden)`. |
 | `useRootNavigator` | `bool` | `false` | (In `show`) If true, pushes the modal onto the top-level `Navigator`, bypassing local navigation stacks. |
 | `barrierLabel` | `String` | `'Dismiss'` | Accessibility label for the modal barrier. |
@@ -170,7 +170,7 @@ This is where you configure the physical shape-shifting "Apple Maps" effect.
 ### Dimensions & Gaps
 | Parameter | Type | Default | What it does (Technical Logic) |
 | :--- | :--- | :--- | :--- |
-| `halfSize` | `double` | `0.45` | `(x > 1.0 ? x / screenHeight : x)`. Resolves to absolute pixels if > 1.0, otherwise fraction. |
+| `halfSize` | `double` | `0.525` | `(x > 1.0 ? x / screenHeight : x)`. Resolves to absolute pixels if > 1.0, otherwise fraction. |
 | `fullSize` | `double?` | `null` | If `null`, defaults to `(screenHeight - 90) / screenHeight` to mimic iOS system page sheets. |
 | `peekSize` | `double` | `90.0` | Minimum visible height. `> 1.0` = absolute pixels; `≤ 1.0` = fraction of screen height. In `persistent` mode, this is the floor for all gestures. |
 | `horizontalMargin` | `double` | `8.0` | Base side margin. Lerps to `0.0` during the last 20% of the expansion to `full`. |

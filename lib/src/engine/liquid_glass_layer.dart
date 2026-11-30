@@ -105,16 +105,16 @@ class _RenderScaleSafeRepaintBoundary extends RenderProxyBox {
       );
 }
 
-/// Represents a layer of multiple [LiquidGlass] shapes or
+/// Represents a layer of multiple `LiquidGlass` shapes or
 /// [LiquidGlassBlendGroup]s that have shared [LiquidGlassSettings] and will be
 /// rendered together.
 ///
-/// If you create a [LiquidGlassLayer] with one or more [LiquidGlass] or
+/// If you create a [LiquidGlassLayer] with one or more `LiquidGlass` or
 /// [LiquidGlassBlendGroup] widgets, the liquid glass effect will be rendered
 /// where this layer is.
 ///
 /// Make sure not to stack any other widgets between the [LiquidGlassLayer] and
-/// the [LiquidGlass] widgets, otherwise the liquid glass effect will be behind
+/// the `LiquidGlass` widgets, otherwise the liquid glass effect will be behind
 /// them.
 ///
 /// ## Example
@@ -170,9 +170,9 @@ class LiquidGlassLayer extends StatefulWidget {
     super.key,
   });
 
-  /// The subtree in which you should include at least one [LiquidGlass] widget.
+  /// The subtree in which you should include at least one `LiquidGlass` widget.
   ///
-  /// The [LiquidGlassLayer] will automatically register all [LiquidGlass]
+  /// The [LiquidGlassLayer] will automatically register all `LiquidGlass`
   /// widgets in the subtree as shapes and render them.
   final Widget child;
 

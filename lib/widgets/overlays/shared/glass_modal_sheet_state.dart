@@ -536,6 +536,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // ════════════════════════════════════════════════════════════════════════
 
   void _onPointerDown(PointerDownEvent event) {
+    if (!mounted) return;
     // A fitted sheet ignores touches while it slides out. One that a jump
     // left partly on screen can still be dragged back.
     if (_fitted.heldByTouchOrMorph ||
@@ -636,6 +637,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerMove(PointerMoveEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     if (_isInteractingWithChild) {
       return;
@@ -696,6 +698,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerUp(PointerUpEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
@@ -735,6 +738,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   }
 
   void _onPointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     _fitted.pointer = null;
     _isInteractingWithChild = false;

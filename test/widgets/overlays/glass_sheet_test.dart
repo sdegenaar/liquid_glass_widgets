@@ -175,5 +175,55 @@ void main() {
       final decoration = container.decoration as BoxDecoration;
       expect(decoration.color, customColor);
     });
+
+    testWidgets('pointer up after GlassSheet is removed does not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: const GlassSheet(
+            child: SizedBox(height: 200, child: Text('Content')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(GlassSheet)),
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassSheet), findsNothing);
+
+      await gesture.up();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('pointer cancel after GlassSheet is removed does not throw',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: const GlassSheet(
+            child: SizedBox(height: 200, child: Text('Content')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(GlassSheet)),
+      );
+      await tester.pump();
+
+      await tester.pumpWidget(createTestApp(child: const SizedBox.shrink()));
+      expect(find.byType(GlassSheet), findsNothing);
+
+      await gesture.cancel();
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+    });
   });
 }

@@ -150,10 +150,6 @@ float meniscusAbsorption(
     return max(0.0, 1.0 - lensTh * strength * dirScale);
 }
 
-float fastPowLW(float x, float n) {
-    return x <= 1e-4 ? 0.0 : exp2(n * log2(x));
-}
-
 out vec4 fragColor;
 
 void main() {
