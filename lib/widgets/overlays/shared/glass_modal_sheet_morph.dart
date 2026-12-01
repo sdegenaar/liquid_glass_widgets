@@ -1695,11 +1695,17 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
     final blobSize = blob.size;
 
     final enablePeek = _geometry.enablePeek;
+    final quality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassQuality.premium,
+    );
     final baseSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
       fallback: kDefaultSheetSettings,
       isOverlayPlatter: true,
+      quality: quality,
     );
     final solid = widget.surfaceStyle == GlassSurfaceStyle.solid;
     // A solid sheet's per-state settings do not shape its surface, so its
@@ -1725,12 +1731,6 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
           surfaceStyle: widget.surfaceStyle,
         ) *
         math.max(SheetMorphGeometry.fillReveal(state.sizeT), contentOpacity);
-
-    final quality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: widget.quality,
-      fallback: GlassQuality.premium,
-    );
 
     final fillColor = _sheetFillColor(
       context,

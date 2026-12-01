@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/engine/liquid_glass_layer.dart';
@@ -33,7 +36,11 @@ class _Member extends SingleChildRenderObjectWidget {
     BuildContext context,
     RenderLiquidGlassLayer renderObject,
   ) {
-    renderObject.settings = settings;
+    final key = GlassBackdropGroup.keyOf(context);
+    renderObject
+      ..settings = settings
+      ..backdropKey = key
+      ..sharedBackdrop = key != null;
   }
 }
 
@@ -485,4 +492,368 @@ void main() {
       expect(nearestGroup(tester, find.byKey(accessory)).enabled, isFalse);
     });
   });
+
+  group('#576 OverlayPortal reparenting and cross-group isolation', () {
+    testWidgets(
+      'disabled GlassBackdropGroup stops enclosingBackdropGroup walk',
+      (tester) async {
+        const innerKey = Key('disabled-inner');
+        await tester.pumpWidget(
+          const GlassBackdropGroup(
+            enabled: true,
+            child: GlassBackdropGroup(
+              enabled: false,
+              child: SizedBox(key: innerKey),
+            ),
+          ),
+        );
+        final node = tester.renderObject(find.byKey(innerKey));
+        expect(enclosingBackdropGroup(node), isNull);
+      },
+    );
+
+    testWidgets(
+      'OverlayPortal reparented across GlassBackdropGroup boundaries never '
+      'joins an unrelated outer group',
+      (tester) async {
+        final portalController = OverlayPortalController()..show();
+        const outerMemberKey = Key('outer-member');
+        const portalMemberKey = Key('portal-member');
+
+        // Outer GlassBackdropGroup wraps an Overlay (nested Navigator topology).
+        // Inside that Overlay sits an inner GlassBackdropGroup whose child
+        // mounts an OverlayPortal: the portal's element inherits the INNER
+        // group's BackdropKey, while its render object is reparented into the
+        // Overlay directly under the OUTER group's boundary.
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: GlassBackdropGroup(
+              child: Stack(
+                children: [
+                  Overlay(
+                    initialEntries: [
+                      OverlayEntry(
+                        builder: (context) => GlassBackdropGroup(
+                          child: OverlayPortal(
+                            controller: portalController,
+                            overlayChildBuilder: (context) => const Offstage(
+                              child: _Member(key: portalMemberKey),
+                            ),
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Offstage(child: _Member(key: outerMemberKey)),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final outerMember = _layer(tester, outerMemberKey);
+        final portalMember = _layer(tester, portalMemberKey);
+        expect(outerMember.backdropKey, isNotNull);
+        expect(portalMember.backdropKey, isNotNull);
+        expect(
+          identical(outerMember.backdropKey, portalMember.backdropKey),
+          isFalse,
+        );
+
+        expect(outerMember.debugResolveSharing(), isFalse);
+        expect(portalMember.debugResolveSharing(), isFalse);
+        expect(outerMember.debugResolveSharing(), isFalse);
+
+        final boundaries = tester
+            .renderObjectList<RenderGlassBackdropGroupBoundary>(
+              find.byType(GlassBackdropGroupBoundary, skipOffstage: false),
+            )
+            .toList();
+        expect(boundaries.first.memberCount, 1);
+      },
+    );
+
+    testWidgets(
+      'GlassMenu and GlassPopover opened inside a nested Navigator under an '
+      'outer GlassScaffold opt out of GlassBackdropGroup',
+      (tester) async {
+        BackdropKey? menuOverlayKey;
+        BackdropKey? popoverOverlayKey;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassTheme(
+              data: GlassThemeData.ios27(),
+              child: GlassScaffold(
+                bottomBar: GlassTabBar.minimizable(
+                  tabs: const [
+                    GlassTab(icon: Icon(CupertinoIcons.home), label: 'Home'),
+                    GlassTab(
+                      icon: Icon(CupertinoIcons.settings),
+                      label: 'Settings',
+                    ),
+                  ],
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                ),
+                body: Navigator(
+                  onGenerateRoute: (_) => CupertinoPageRoute<void>(
+                    builder: (_) => GlassScaffold(
+                      appBar: GlassAppBar(
+                        title: const Text('Nested'),
+                        actions: [
+                          GlassMenu(
+                            triggerBuilder: (context, toggle) => GlassButton(
+                              key: const Key('menu-trigger'),
+                              icon: const Icon(CupertinoIcons.ellipsis),
+                              onTap: toggle,
+                            ),
+                            items: [
+                              GlassMenuItem(
+                                title: 'Action',
+                                trailing: Builder(
+                                  builder: (context) {
+                                    menuOverlayKey =
+                                        GlassBackdropGroup.keyOf(context);
+                                    return const SizedBox.shrink();
+                                  },
+                                ),
+                                onTap: () {},
+                              ),
+                            ],
+                          ),
+                          GlassPopover(
+                            triggerBuilder: (context, toggle) => GlassButton(
+                              key: const Key('popover-trigger'),
+                              icon: const Icon(CupertinoIcons.info),
+                              onTap: toggle,
+                            ),
+                            contentBuilder: (context, close) => Builder(
+                              builder: (overlayContext) {
+                                popoverOverlayKey =
+                                    GlassBackdropGroup.keyOf(overlayContext);
+                                return const SizedBox(
+                                  width: 120,
+                                  height: 60,
+                                  child: Text('Popover'),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                      body: const Center(child: Text('Body')),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final outerBoundary = tester
+            .renderObjectList<RenderGlassBackdropGroupBoundary>(
+              find.byType(GlassBackdropGroupBoundary, skipOffstage: false),
+            )
+            .first;
+
+        // Open GlassMenu
+        await tester.tap(find.byKey(const Key('menu-trigger')));
+        await tester.pumpAndSettle();
+        expect(find.text('Action'), findsOneWidget);
+        expect(
+          menuOverlayKey,
+          isNull,
+          reason: 'GlassMenu overlay must opt out of any enclosing '
+              'GlassBackdropGroup so Pass-1 frost can never hoist into an '
+              'outer scaffold slot.',
+        );
+        expect(outerBoundary.hoistedCount, 0);
+
+        // Dismiss menu
+        await tester.tapAt(const Offset(10, 400));
+        await tester.pumpAndSettle();
+
+        // Open GlassPopover
+        await tester.tap(find.byKey(const Key('popover-trigger')));
+        await tester.pumpAndSettle();
+        expect(find.text('Popover'), findsOneWidget);
+        expect(
+          popoverOverlayKey,
+          isNull,
+          reason: 'GlassPopover overlay must opt out of any enclosing '
+              'GlassBackdropGroup.',
+        );
+        expect(outerBoundary.hoistedCount, 0);
+      },
+    );
+  });
+
+  group('hoisted Pass-2 glassKey gating and layer retention', () {
+    testWidgets(
+      'boundary schedules member repaints only when hoistedCount crosses 1 <-> 2',
+      (tester) async {
+        const a = Key('ha'), b = Key('hb');
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: GlassBackdropGroup(
+              child: Stack(
+                children: [
+                  Positioned.fill(child: GlassBackdropHoistSlot()),
+                  Offstage(child: _Member(key: a)),
+                  Offstage(child: _Member(key: b)),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        final layerA = _layer(tester, a);
+        final layerB = _layer(tester, b);
+        final boundary = tester.renderObject<RenderGlassBackdropGroupBoundary>(
+          find.byType(GlassBackdropGroupBoundary),
+        );
+
+        layerA.debugResolveSharing();
+        layerB.debugResolveSharing();
+        layerA.debugResolveSharing();
+        await tester.pump();
+        expect(boundary.memberCount, 2);
+
+        // Neither hoisted yet; both report Pass 1 -> no Pass-2 glassKey sharing.
+        boundary.setMemberHasPass1(layerA, true);
+        boundary.setMemberHasPass1(layerB, true);
+        await tester.pump();
+        expect(layerA.debugShouldSharePass2(hasPass1: true), isFalse);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // Single hoisted member (hoistedCount == 1): still must NOT share
+        // glassKey and does not schedule an extra member repaint.
+        final hoistLayerA = OffsetLayer();
+        final hoistLayerB = OffsetLayer();
+        boundary.setHoisted(
+          layerA,
+          hoistLayerA,
+          const Rect.fromLTWH(0, 0, 100, 44),
+        );
+        expect(boundary.hoistedCount, 1);
+        expect(layerA.debugShouldSharePass2(hasPass1: true), isFalse);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // Second hoisted member crosses threshold (1 -> 2): schedules repaint
+        // so members can bind the shared Pass-2 glassKey.
+        boundary.setHoisted(
+          layerB,
+          hoistLayerB,
+          const Rect.fromLTWH(0, 200, 100, 44),
+        );
+        expect(boundary.hoistedCount, 2);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await tester.pump();
+
+        // Removing one member crosses threshold back (2 -> 1): schedules
+        // repaint so the remaining hoisted member drops the keyed copy.
+        boundary.removeHoisted(layerB);
+        expect(boundary.hoistedCount, 1);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await tester.pump();
+
+        // No-Pass-1 group still shares Pass 2 once all members clear Pass 1.
+        boundary.removeHoisted(layerA);
+        boundary.setMemberHasPass1(layerA, false);
+        boundary.setMemberHasPass1(layerB, false);
+        await tester.pump();
+        expect(layerA.debugShouldSharePass2(hasPass1: false), isTrue);
+      },
+    );
+
+    test(
+      'hoisted Pass-1 ClipPathLayer subtree can be reused across steady '
+      'repaints without detaching assertions',
+      () {
+        final hoistOffsetLayer = OffsetLayer();
+        final frostClipHandle = LayerHandle<ClipPathLayer>();
+        final rowsOffsetHandle = LayerHandle<OffsetLayer>();
+        final frostRowsHandle = LayerHandle<ClipPathLayer>();
+        final frostLayerHandle = LayerHandle<BackdropFilterLayer>();
+        final clipPath = Path()..addRect(const Rect.fromLTWH(0, 0, 100, 44));
+        final rowsPath = Path()..addRect(const Rect.fromLTWH(0, 0, 100, 2));
+        final filter = ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10);
+
+        void paintHoistedFrame() {
+          hoistOffsetLayer.removeAllChildren();
+          final ctx = _TestHoistPaintingContext(
+            hoistOffsetLayer,
+            const Rect.fromLTWH(0, 0, 100, 44),
+          );
+          final frostLayer = (frostLayerHandle.layer ??= BackdropFilterLayer())
+            ..filter = filter;
+          frostClipHandle.layer = ctx.pushClipPath(
+            true,
+            Offset.zero,
+            const Rect.fromLTWH(0, 0, 100, 44),
+            clipPath,
+            (context, offset) {
+              final rowsOffset = (rowsOffsetHandle.layer ??= OffsetLayer())
+                ..offset = offset;
+              context.pushLayer(
+                rowsOffset,
+                (context, offset) {
+                  frostRowsHandle.layer = context.pushClipPath(
+                    true,
+                    offset,
+                    const Rect.fromLTWH(0, 0, 100, 44),
+                    rowsPath,
+                    (context, offset) {
+                      context.pushLayer(
+                        frostLayer,
+                        (context, offset) {},
+                        offset,
+                      );
+                    },
+                    clipBehavior: Clip.hardEdge,
+                    oldLayer: frostRowsHandle.layer,
+                  );
+                },
+                Offset.zero,
+              );
+            },
+            oldLayer: frostClipHandle.layer,
+          );
+          ctx.finish();
+        }
+
+        paintHoistedFrame();
+        final firstFrostClip = frostClipHandle.layer;
+        final firstRowsClip = frostRowsHandle.layer;
+        expect(firstFrostClip, isNotNull);
+        expect(firstRowsClip, isNotNull);
+
+        // Second & third hoisted repaints reuse the exact same layer objects.
+        paintHoistedFrame();
+        paintHoistedFrame();
+        expect(identical(frostClipHandle.layer, firstFrostClip), isTrue);
+        expect(identical(frostRowsHandle.layer, firstRowsClip), isTrue);
+
+        // Clean up handles.
+        hoistOffsetLayer.removeAllChildren();
+        frostLayerHandle.layer?.remove();
+        frostLayerHandle.layer = null;
+        frostRowsHandle.layer = null;
+        rowsOffsetHandle.layer = null;
+        frostClipHandle.layer = null;
+      },
+    );
+  });
+}
+
+class _TestHoistPaintingContext extends PaintingContext {
+  _TestHoistPaintingContext(super.containerLayer, super.estimatedBounds);
+
+  void finish() => stopRecordingIfNeeded();
 }

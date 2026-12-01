@@ -437,6 +437,7 @@ class GlassDialog extends StatelessWidget {
       context,
       explicit: settings,
       isOverlayPlatter: true,
+      quality: effectiveQuality,
     );
     // The action buttons sit flat on the platter, so they resolve the ambient
     // surface optics minus the surface's exterior shadow.

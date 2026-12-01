@@ -84,6 +84,7 @@ class GlassGroupedSection extends StatelessWidget {
     this.quality,
     this.dividerIndent,
     this.surfaceStyle = GlassSurfaceStyle.glass,
+    this.color,
     this.clipBehavior,
   });
 
@@ -140,6 +141,16 @@ class GlassGroupedSection extends StatelessWidget {
   /// [GlassSurfaceStyle.solid] renders a flat opaque card matching native iOS
   /// inset-grouped lists, and clips the rows to the card's corners.
   final GlassSurfaceStyle surfaceStyle;
+
+  /// Explicit fill color override when [surfaceStyle] is
+  /// [GlassSurfaceStyle.solid].
+  ///
+  /// Forwarded to the internal [GlassContainer.card]. Supports
+  /// [CupertinoDynamicColor], resolved against the active theme brightness and
+  /// interface elevation level. When null, defaults to
+  /// [resolveGlassSolidSurfaceColor]. Ignored when [surfaceStyle] is
+  /// [GlassSurfaceStyle.glass].
+  final Color? color;
 
   /// How the section card clips its children.
   ///
@@ -253,6 +264,18 @@ class GlassGroupedSection extends StatelessWidget {
     final effectiveClipBehavior = clipBehavior ??
         (surfaceStyle == GlassSurfaceStyle.solid ? Clip.antiAlias : Clip.none);
 
+    assert(() {
+      if (color != null && surfaceStyle != GlassSurfaceStyle.solid) {
+        debugPrint(
+          'GlassGroupedSection: `color` has no effect when '
+          '`surfaceStyle` is GlassSurfaceStyle.glass (use `settings` '
+          'with `LiquidGlassSettings(glassColor: ...)` to tint a glass '
+          'section, or set `surfaceStyle: GlassSurfaceStyle.solid`).',
+        );
+      }
+      return true;
+    }());
+
     final card = GlassContainer.card(
       padding: EdgeInsets.zero,
       margin: EdgeInsets.zero,
@@ -261,6 +284,7 @@ class GlassGroupedSection extends StatelessWidget {
       useOwnLayer: useOwnLayer,
       quality: quality,
       surfaceStyle: surfaceStyle,
+      color: color,
       clipBehavior: effectiveClipBehavior,
       child: InheritedGlassSurfaceStyle(
         surfaceStyle: surfaceStyle,

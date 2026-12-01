@@ -144,12 +144,14 @@ class _GlassBackdropGroupState extends State<GlassBackdropGroup> {
     final enclosing = widget.enabled && widget.joinEnclosing
         ? GlassBackdropGroup.keyOf(context)
         : null;
+    final effectiveKey = widget.enabled ? enclosing ?? _key : null;
     return _GlassBackdropGroupScope(
-      backdropKey: widget.enabled ? enclosing ?? _key : null,
+      backdropKey: effectiveKey,
       // Always there, so switching [enabled] or joining keeps the subtree's
       // state. A boundary that joins lets its members walk on up.
       child: GlassBackdropGroupBoundary(
         startsGroup: enclosing == null,
+        backdropKey: effectiveKey,
         child: widget.child,
       ),
     );

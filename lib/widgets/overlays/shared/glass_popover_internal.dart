@@ -1037,38 +1037,41 @@ class _GlassPopoverState extends State<GlassPopover>
       // Renders the content offstage to allow Flutter's layout engine to
       // synchronously calculate its exact intrinsic height before we launch
       // the morph animation on the very next frame.
-      return Offstage(
-        child: OverflowBox(
-          alignment: Alignment.center,
-          minWidth: widget.popoverWidth,
-          maxWidth: widget.popoverWidth,
-          minHeight: 0,
-          maxHeight: double.infinity,
-          child: Builder(builder: (context) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!mounted ||
-                  !_overlayController.isShowing ||
-                  _contentMeasured ||
-                  _morphController.isClosing) {
-                return;
-              }
-              final renderBox =
-                  _contentKey.currentContext?.findRenderObject() as RenderBox?;
-              if (renderBox != null && renderBox.hasSize) {
-                setState(() {
-                  _measuredContentHeight = renderBox.size.height;
-                  _contentMeasured = true;
-                  _updatePositionAndClamping();
-                });
-                _startMorphOpen();
-              }
-            });
-            return SizedBox(
-              key: _contentKey,
-              width: widget.popoverWidth,
-              child: _cachedContent ?? const SizedBox.shrink(),
-            );
-          }),
+      return GlassBackdropGroup(
+        enabled: false,
+        child: Offstage(
+          child: OverflowBox(
+            alignment: Alignment.center,
+            minWidth: widget.popoverWidth,
+            maxWidth: widget.popoverWidth,
+            minHeight: 0,
+            maxHeight: double.infinity,
+            child: Builder(builder: (context) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted ||
+                    !_overlayController.isShowing ||
+                    _contentMeasured ||
+                    _morphController.isClosing) {
+                  return;
+                }
+                final renderBox = _contentKey.currentContext?.findRenderObject()
+                    as RenderBox?;
+                if (renderBox != null && renderBox.hasSize) {
+                  setState(() {
+                    _measuredContentHeight = renderBox.size.height;
+                    _contentMeasured = true;
+                    _updatePositionAndClamping();
+                  });
+                  _startMorphOpen();
+                }
+              });
+              return SizedBox(
+                key: _contentKey,
+                width: widget.popoverWidth,
+                child: _cachedContent ?? const SizedBox.shrink(),
+              );
+            }),
+          ),
         ),
       );
     }
@@ -1116,17 +1119,18 @@ class _GlassPopoverState extends State<GlassPopover>
 
     // InheritedWidget lookups — traverses the element tree; must NOT be inside
     // the AnimatedBuilder's builder closure.
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
+
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
       fallback: _kDefaultPopoverSettings,
       isOverlayPlatter: true,
-    );
-
-    final effectiveQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: widget.quality,
-      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+      quality: effectiveQuality,
     );
 
     final bool isPremium = !widget.platformViewBackdrop &&
@@ -1378,10 +1382,17 @@ class _GlassPopoverState extends State<GlassPopover>
       },
     );
 
+    // Floating popup overlays sit above the bars they morph out of and must
+    // never join or hoist into an enclosing GlassBackdropGroup (even when
+    // OverlayPortal reparents them inside a nested Navigator under an outer
+    // GlassScaffold).
     return OverlaySemanticsHost(
       child: Semantics(
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        child: overlay,
+        child: GlassBackdropGroup(
+          enabled: false,
+          child: overlay,
+        ),
       ),
     );
   }

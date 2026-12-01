@@ -546,6 +546,21 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @visibleForTesting
   bool debugResolveSharing() => _resolveSharing();
 
+  /// Whether Pass 2 should bind the group's shared `glassKey` for a layer with
+  /// [hasPass1], given the current sharing and hoisting state.
+  @visibleForTesting
+  bool debugShouldSharePass2({required bool hasPass1}) =>
+      _shouldSharePass2(shared: _sharesBackdrop, hasPass1: hasPass1);
+
+  bool _shouldSharePass2({
+    required bool shared,
+    required bool hasPass1,
+  }) =>
+      shared &&
+      _group != null &&
+      ((_isHoisted && _group!.hoistedCount >= 2) ||
+          (!hasPass1 && _group!.allMembersWithoutPass1));
+
   /// Returns the pure 2D translation from this render object's coordinate space
   /// to [host], or `null` if any rotation, scale, skew, or perspective exists.
   Offset? _pureTranslationTo(RenderObject host) {
@@ -574,6 +589,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   void _clearHoisted() {
     if (_isHoisted || _hoistedPass1Handle.layer != null) {
       _group?.removeHoisted(this);
+      _hoistedPass1Handle.layer?.removeAllChildren();
       _hoistedPass1Handle.layer?.remove();
       _hoistedPass1Handle.layer = null;
       _isHoisted = false;
@@ -593,7 +609,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   /// its own to read back.
   bool _resolveSharing() {
     final group = sharedBackdrop && backdropKey != null && !_hasBacker
-        ? enclosingBackdropGroup(this)
+        ? enclosingBackdropGroup(this, expectedKey: backdropKey)
         : null;
     if (!identical(group, _group)) {
       _group?.leave(this);
@@ -1006,8 +1022,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     final bool hoistModeChanged = _isHoisted != willHoist;
     if (hoistModeChanged) {
-      // Clear cached layer handles so no child Layer is reparented across
-      // inline and hoisted containers in the same frame.
+      // Detach leaf backdrop layers and clear cached clip/offset handles so
+      // no child Layer is reparented across inline and hoisted containers in
+      // the same frame.
+      _blurLayerHandle.layer?.remove();
+      _frostLayerHandle.layer?.remove();
+      _weightLayerHandle.layer?.remove();
       _clipPathLayerHandle.layer = null;
       _frostClipLayerHandle.layer = null;
       _frostRowsOffsetHandle.layer = null;
@@ -1067,7 +1087,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
             offset,
           );
         },
-        oldLayer: willHoist ? null : _clipPathLayerHandle.layer,
+        oldLayer: _clipPathLayerHandle.layer,
       );
     } else if (needsFrostPass) {
       _blurLayerHandle.layer = null;
@@ -1170,15 +1190,13 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
                   context.pushLayer(frostLayer, (context, offset) {}, offset);
                 },
                 clipBehavior: Clip.hardEdge,
-                oldLayer: willHoist ? null : _frostRowsLayerHandle.layer,
+                oldLayer: _frostRowsLayerHandle.layer,
               );
             },
             Offset.zero,
           );
         },
-        oldLayer: willHoist
-            ? null
-            : (_frostClipLayerHandle.layer ?? _ClipPathLayer()),
+        oldLayer: _frostClipLayerHandle.layer ?? _ClipPathLayer(),
       );
     } else {
       _frostLayerHandle.layer = null;
@@ -1248,9 +1266,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // Publish the clip rect so descendant premium glass can find the pass their
     // FlutterFragCoord() is relative to (see enclosingBackdropPassRect).
     backdropPassClipRectLocal = clipRect;
-    final bool sharePass2 = shared &&
-        _group != null &&
-        (_isHoisted || (!hasPass1 && _group!.allMembersWithoutPass1));
+    final bool sharePass2 = _shouldSharePass2(
+      shared: shared,
+      hasPass1: hasPass1,
+    );
     final shaderLayer = (_shaderHandle.layer ??= BackdropFilterLayer())
       ..backdropKey = sharePass2 ? _group!.glassKey : null
       ..filter = ImageFilter.shader(renderShader!);

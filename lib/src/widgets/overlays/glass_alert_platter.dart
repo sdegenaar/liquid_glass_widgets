@@ -373,11 +373,22 @@ LiquidGlassSettings resolveGlassAlertPlatterSettings(
     context,
     explicit: explicit,
     isOverlayPlatter: true,
+    quality: effectiveQuality,
   );
   if (explicit != null) return resolved;
 
   final style = GlassThemeHelpers.resolveStyle(context);
   final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
+
+  // On GlassQuality.minimal, _FrostedFallback paints glassColor directly over
+  // BackdropFilter without Premium's frost cloud or Standard's ambient shade.
+  // resolveSettings already lifted glassColor to the minimal overlay contrast
+  // floor; also preserve the full alert blur sigma (18 pt) for legibility.
+  if (effectiveQuality == GlassQuality.minimal) {
+    return resolved.copyWith(
+      blur: math.max(resolved.blur, 18.0),
+    );
+  }
 
   // On GlassQuality.standard, lightweight_glass.frag lacks Premium's odd-row
   // frost cloud (frost: 14, frostOpacity: 1.0) and luminance-weighted frost

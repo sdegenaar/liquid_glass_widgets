@@ -31,7 +31,36 @@ const Color kGlassSolidWellDark = Color(0x3D767680);
 /// [GlassTheme.brightnessOf], the package's single brightness authority, so
 /// the card always agrees with the text and highlight colours of
 /// `GlassListTile` and friends.
-Color resolveGlassSolidSurfaceColor(BuildContext context) {
+///
+/// When [override] is provided, returns it directly — resolving
+/// [CupertinoDynamicColor] against [GlassTheme.brightnessOf], high contrast,
+/// and [CupertinoUserInterfaceLevel] so dynamic Cupertino system colors work
+/// seamlessly in both `CupertinoApp` and `MaterialApp` trees.
+Color resolveGlassSolidSurfaceColor(
+  BuildContext context, {
+  Color? override,
+}) {
+  if (override != null) {
+    if (override is! CupertinoDynamicColor) return override;
+    final brightness = GlassTheme.brightnessOf(context);
+    if (CupertinoTheme.maybeBrightnessOf(context) == brightness) {
+      return CupertinoDynamicColor.resolve(override, context);
+    }
+    final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
+    final elevated = CupertinoUserInterfaceLevel.maybeOf(context) ==
+        CupertinoUserInterfaceLevelData.elevated;
+    final isDark = brightness == Brightness.dark;
+    return switch ((isDark, highContrast, elevated)) {
+      (false, false, false) => override.color,
+      (true, false, false) => override.darkColor,
+      (false, true, false) => override.highContrastColor,
+      (true, true, false) => override.darkHighContrastColor,
+      (false, false, true) => override.elevatedColor,
+      (true, false, true) => override.darkElevatedColor,
+      (false, true, true) => override.highContrastElevatedColor,
+      (true, true, true) => override.darkHighContrastElevatedColor,
+    };
+  }
   if (GlassTheme.brightnessOf(context) != Brightness.dark) {
     return kGlassSolidSurfaceLight;
   }
