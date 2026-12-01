@@ -1006,12 +1006,18 @@ class _GlassContextMenuRouteStaticState
             saturation: 1.2,
             lightIntensity: 0.35,
           );
+    final effectivePlatterQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassQuality.premium,
+    );
     final LiquidGlassSettings platterSettings =
         GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
       fallback: classicFallback,
       isOverlayPlatter: true,
+      quality: effectivePlatterQuality,
     );
 
     final bool hasCustomPreview = widget.previewBuilder != null;
@@ -1025,12 +1031,6 @@ class _GlassContextMenuRouteStaticState
         widget.rowCorners ?? BorderRadius.circular(widget.rowBorderRadius);
     final BorderRadius previewRadii =
         BorderRadius.circular(effectivePreviewBorderRadius);
-
-    final effectivePlatterQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: widget.quality,
-      fallback: GlassQuality.premium,
-    );
 
     final bool shaderDrawsRim = style != GlassStyle.classic &&
         effectivePlatterQuality == GlassQuality.premium &&

@@ -1904,17 +1904,18 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final baseGeo = _computeBasePlatterGeometry();
     if (baseGeo == null) return const SizedBox.shrink();
 
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
+
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
       fallback: _kDefaultMenuSettings,
       isOverlayPlatter: true,
-    );
-
-    final effectiveQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: widget.quality,
-      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+      quality: effectiveQuality,
     );
 
     // LiquidGlassBlendGroup requires a LiquidGlassLayer ancestor, which
@@ -2209,11 +2210,18 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // sibling merge group (the barrier and menu panel are semantic boundaries
     // whose own configToMergeUp is null). Without a dismiss barrier the host
     // is off, so the menu stays next to its trigger in traversal order.
+    // Floating popup overlays sit above the bars they morph out of and must
+    // never join or hoist into an enclosing GlassBackdropGroup (even when
+    // OverlayPortal reparents them inside a nested Navigator under an outer
+    // GlassScaffold).
     return OverlaySemanticsHost(
       enabled: widget.showDismissBarrier,
       child: Semantics(
         textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        child: overlay,
+        child: GlassBackdropGroup(
+          enabled: false,
+          child: overlay,
+        ),
       ),
     );
   }

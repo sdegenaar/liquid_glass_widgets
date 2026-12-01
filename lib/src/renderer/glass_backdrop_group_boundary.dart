@@ -20,6 +20,7 @@ class GlassBackdropGroupBoundary extends SingleChildRenderObjectWidget {
   /// false, a group that joins the one further up.
   const GlassBackdropGroupBoundary({
     this.startsGroup = true,
+    this.backdropKey,
     super.key,
     super.child,
   });
@@ -28,24 +29,40 @@ class GlassBackdropGroupBoundary extends SingleChildRenderObjectWidget {
   /// whose boundary then counts the members.
   final bool startsGroup;
 
+  /// The [BackdropKey] owned by this group, or null when the group is disabled.
+  ///
+  /// Matched against each member's inherited key in [enclosingBackdropGroup]
+  /// so render subtrees reparented across group boundaries (for example via
+  /// [OverlayPortal] inside a nested [Navigator]) never join or hoist into an
+  /// unrelated outer group.
+  final BackdropKey? backdropKey;
+
   @override
   RenderGlassBackdropGroupBoundary createRenderObject(BuildContext context) =>
-      RenderGlassBackdropGroupBoundary(startsGroup: startsGroup);
+      RenderGlassBackdropGroupBoundary(
+        startsGroup: startsGroup,
+        backdropKey: backdropKey,
+      );
 
   @override
   void updateRenderObject(
     BuildContext context,
     RenderGlassBackdropGroupBoundary renderObject,
   ) {
-    renderObject.startsGroup = startsGroup;
+    renderObject
+      ..startsGroup = startsGroup
+      ..backdropKey = backdropKey;
   }
 }
 
 /// The render object of a [GlassBackdropGroupBoundary].
 class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   /// Creates the boundary of a group, see [startsGroup].
-  RenderGlassBackdropGroupBoundary({bool startsGroup = true})
-      : _startsGroup = startsGroup;
+  RenderGlassBackdropGroupBoundary({
+    bool startsGroup = true,
+    BackdropKey? backdropKey,
+  })  : _startsGroup = startsGroup,
+        _backdropKey = backdropKey;
 
   final Set<RenderObject> _members = {};
   final Set<RenderObject> _membersWithPass1 = {};
@@ -74,12 +91,20 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
     _repaintMembers();
   }
 
+  /// The [BackdropKey] owned by this group, or null when disabled.
+  BackdropKey? get backdropKey => _backdropKey;
+  BackdropKey? _backdropKey;
+  set backdropKey(BackdropKey? value) {
+    if (identical(_backdropKey, value)) return;
+    _backdropKey = value;
+    if (_members.isNotEmpty) _repaintMembers();
+  }
+
   /// How many glass layers share the group's backdrop read right now.
   int get memberCount => _members.length;
 
   /// How many glass layers currently hoist their Pass-1 blur/frost into this
   /// group's [GlassBackdropHoistSlot].
-  @visibleForTesting
   int get hoistedCount => _hoistedLayers.length;
 
   /// Whether a [GlassBackdropHoistSlot] is attached inside this group and ready
@@ -144,6 +169,7 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   void setHoisted(RenderObject member, OffsetLayer layer, Rect rectInHost) {
     final slot = _hoistSlot;
     if (slot == null || !slot.attached) return;
+    final wasSharingPass2 = _hoistedLayers.length >= 2;
     final prev = _hoistedLayers[member];
     if (prev != null && !identical(prev, layer)) {
       prev.remove();
@@ -151,6 +177,9 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
     _hoistedLayers[member] = layer;
     _hoistedRects[member] = rectInHost;
     slot.attachHoistedLayer(layer);
+    if (!wasSharingPass2 && _hoistedLayers.length >= 2 && _members.isNotEmpty) {
+      _repaintMembers();
+    }
   }
 
   /// Updates the cached rect for an already-hoisted [member] during composite.
@@ -162,11 +191,15 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
 
   /// Removes [member]'s hoisted Pass-1 layer from the hoist container.
   void removeHoisted(RenderObject member) {
+    final wasSharingPass2 = _hoistedLayers.length >= 2;
     final prev = _hoistedLayers.remove(member);
     _hoistedRects.remove(member);
     if (prev != null) {
       prev.remove();
       _hoistSlot?.markHoistDirty();
+      if (wasSharingPass2 && _hoistedLayers.length < 2 && _members.isNotEmpty) {
+        _repaintMembers();
+      }
     }
   }
 
@@ -347,13 +380,22 @@ class GlassBackdropHoistOptOut extends InheritedWidget {
 }
 
 /// The group [member] belongs to, or null when there is none between it and
-/// the root, or when a render pass of its own opens between the two (see
-/// [opensRenderPassBelow]). Boundaries that join an enclosing group are
-/// passed on the way up.
-RenderGlassBackdropGroupBoundary? enclosingBackdropGroup(RenderObject member) {
+/// the root, when a render pass of its own opens between the two (see
+/// [opensRenderPassBelow]), when the nearest boundary is disabled, or when
+/// [expectedKey] does not match the boundary's [BackdropKey].
+///
+/// Boundaries that join an enclosing group are passed on the way up.
+RenderGlassBackdropGroupBoundary? enclosingBackdropGroup(
+  RenderObject member, {
+  BackdropKey? expectedKey,
+}) {
   RenderObject? node = member.parent;
   while (node != null) {
     if (node is RenderGlassBackdropGroupBoundary && node.startsGroup) {
+      if (node.backdropKey == null) return null;
+      if (expectedKey != null && !identical(node.backdropKey, expectedKey)) {
+        return null;
+      }
       return node;
     }
     if (opensRenderPassBelow(node)) return null;

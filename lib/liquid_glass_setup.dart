@@ -297,6 +297,7 @@ class LiquidGlassWidgets {
         warmupPremiumThresholdMs: config.warmupPremiumThresholdMs,
         warmupStandardThresholdMs: config.warmupStandardThresholdMs,
         frostStep: config.frostStep,
+        minimalOpacity: config.minimalOpacity,
         onQualityChanged: config.onQualityChanged,
         onDiagnostic: config.onDiagnostic,
         debugLogDiagnostics: config.debugLogDiagnostics,

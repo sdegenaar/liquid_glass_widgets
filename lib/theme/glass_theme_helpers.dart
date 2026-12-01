@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
@@ -266,6 +268,37 @@ class GlassThemeHelpers {
     }
   }
 
+  /// Default minimum frosted tint opacity for text-bearing overlay platters
+  /// rendered at [GlassQuality.minimal] in light mode.
+  static const double _minimalOverlayAlphaLight = 0.82;
+
+  /// Default minimum frosted tint opacity for text-bearing overlay platters
+  /// rendered at [GlassQuality.minimal] in dark mode.
+  static const double _minimalOverlayAlphaDark = 0.72;
+
+  /// Minimum Gaussian blur sigma for overlay platters rendered at
+  /// [GlassQuality.minimal], compensating for the absent shader frost cloud.
+  static const double _minimalOverlayMinBlur = 14.0;
+
+  /// Lifts [color] to at least [minAlpha] opacity for [GlassQuality.minimal]
+  /// legibility while preserving tint hue and preventing white-wash in dark
+  /// mode.
+  ///
+  /// When [color]'s alpha is already at or above [minAlpha], returns [color]
+  /// unchanged. Otherwise composites [color] over a brightness-matched neutral
+  /// surface (`#1C1C1E` in dark mode, `#F8F8F8` in light mode) and sets the
+  /// resulting alpha to [minAlpha].
+  static Color applyMinimalOpacityFloor(
+    Color color, {
+    required bool isDark,
+    required double minAlpha,
+  }) {
+    final clampedMin = minAlpha.clamp(0.0, 1.0);
+    if (color.a >= clampedMin) return color;
+    final base = isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF8F8F8);
+    return Color.alphaBlend(color, base).withValues(alpha: clampedMin);
+  }
+
   /// Resolves [LiquidGlassSettings] for a widget using the full priority chain.
   ///
   /// This is the theme-aware counterpart to [InheritedLiquidGlass.ofOrDefault].
@@ -288,9 +321,40 @@ class GlassThemeHelpers {
     LiquidGlassSettings? explicit,
     LiquidGlassSettings fallback = const LiquidGlassSettings(),
     bool isOverlayPlatter = false,
+    GlassQuality? quality,
   }) {
     // 1. Widget-level explicit setting wins unconditionally.
     if (explicit != null) return explicit;
+
+    LiquidGlassSettings applyMinimalOverlayFloor(
+      LiquidGlassSettings candidate, {
+      GlassThemeData? resolvedThemeData,
+      bool? resolvedIsDark,
+    }) {
+      if (!isOverlayPlatter || candidate.bodyMode == GlassBodyMode.clear) {
+        return candidate;
+      }
+      final theme = resolvedThemeData ?? GlassThemeData.of(context);
+      final effectiveQuality = quality ??
+          GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality ??
+          theme.qualityFor(context);
+      if (effectiveQuality != GlassQuality.minimal) return candidate;
+      final isDark =
+          resolvedIsDark ?? GlassTheme.brightnessOf(context) == Brightness.dark;
+      final minAlpha =
+          isDark ? _minimalOverlayAlphaDark : _minimalOverlayAlphaLight;
+      return candidate.copyWith(
+        glassColor: applyMinimalOpacityFloor(
+          candidate.glassColor,
+          isDark: isDark,
+          minAlpha: minAlpha,
+        ),
+        blur: math.max(
+          candidate.blur,
+          math.max(candidate.frost, _minimalOverlayMinBlur),
+        ),
+      );
+    }
 
     // 2. Inherited settings from the nearest AdaptiveLiquidGlassLayer.
     //    When the ancestor layer had no explicit `settings:` of its own and
@@ -301,12 +365,12 @@ class GlassThemeHelpers {
     if (inherited != null &&
         (InheritedLiquidGlass.hasExplicitSettingsOf(context) ||
             (fallback == const LiquidGlassSettings() && !isOverlayPlatter))) {
-      return inherited;
+      return applyMinimalOverlayFloor(inherited);
     }
 
     // 3. App-level global override (set via LiquidGlassWidgets.globalSettings).
     if (LiquidGlassWidgets.globalSettings != null) {
-      return LiquidGlassWidgets.globalSettings!;
+      return applyMinimalOverlayFloor(LiquidGlassWidgets.globalSettings!);
     }
 
     // 4. Theme fallback — ensures glass is visible even when no settings are
@@ -320,16 +384,22 @@ class GlassThemeHelpers {
     //    sheet `refractiveIndex: 0.15`) are preserved.
     final themeData = GlassThemeData.of(context);
     final themeOverride = themeData.settingsFor(context);
-    if (themeOverride == null) return fallback;
+    if (themeOverride == null) {
+      return applyMinimalOverlayFloor(fallback, resolvedThemeData: themeData);
+    }
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     if (themeData.style == GlassStyle.classic &&
         fallback != const LiquidGlassSettings()) {
       final classicBaseline = isDark
           ? GlassThemeSettings.classicDark
           : GlassThemeSettings.classicLight;
-      return themeOverride.applyDeltaTo(fallback, classicBaseline);
+      return applyMinimalOverlayFloor(
+        themeOverride.applyDeltaTo(fallback, classicBaseline),
+        resolvedThemeData: themeData,
+        resolvedIsDark: isDark,
+      );
     }
-    final resolved = themeOverride.applyTo(fallback);
+    LiquidGlassSettings resolved = themeOverride.applyTo(fallback);
     if (isOverlayPlatter &&
         themeData.style != GlassStyle.classic &&
         resolved.frost > 0) {
@@ -346,10 +416,14 @@ class GlassThemeHelpers {
       // behind dense menu or sheet text. Preserve any custom frostOpacity set
       // by the user on the active GlassThemeVariant.
       if (themeOverride.frostOpacity == surfaceBaseline.frostOpacity) {
-        return resolved.copyWith(frostOpacity: 1.0);
+        resolved = resolved.copyWith(frostOpacity: 1.0);
       }
     }
-    return resolved;
+    return applyMinimalOverlayFloor(
+      resolved,
+      resolvedThemeData: themeData,
+      resolvedIsDark: isDark,
+    );
   }
 
   /// Resolves an adaptive border radius based on the device's physical geometry.

@@ -1699,6 +1699,158 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+      '#543 clips sheet content and nested GlassAppBar blur to matching '
+      'ClipRSuperellipse contour without remounting child state across detents',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        int initCount = 0;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  topBorderRadius: 38,
+                  bottomBorderRadius: 24,
+                  fullTopBorderRadius: 20,
+                  fullBottomBorderRadius: 0,
+                  child: Column(
+                    children: [
+                      const GlassAppBar(
+                        title: Text('Sheet Bar'),
+                        surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+                        automaticSurfaceVisibility: false,
+                      ),
+                      Expanded(
+                        child: _CountingWidget(onInitState: () => initCount++),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(initCount, 1);
+
+        // Find the ClipRSuperellipse directly enclosing the sheet's fill and
+        // GlassAppBar content.
+        final clipFinder = find.ancestor(
+          of: find.byType(GlassAppBar),
+          matching: find.byType(ClipRSuperellipse),
+        );
+        expect(clipFinder, findsOneWidget);
+
+        final halfClip = tester.widget<ClipRSuperellipse>(clipFinder);
+        expect(halfClip.clipBehavior, Clip.antiAlias);
+        final halfRadii = halfClip.borderRadius as BorderRadius;
+        expect(halfRadii.topLeft.x, closeTo(38.0, 0.5));
+        expect(halfRadii.topRight.x, closeTo(38.0, 0.5));
+        expect(halfRadii.bottomLeft.x, closeTo(24.0, 0.5));
+
+        // Expand to full detent: clip radii update smoothly without tearing
+        // down child State.
+        controller.snapToState(GlassSheetState.full, animate: false);
+        await tester.pumpAndSettle();
+
+        expect(initCount, 1);
+        final fullClip = tester.widget<ClipRSuperellipse>(clipFinder);
+        final fullRadii = fullClip.borderRadius as BorderRadius;
+        expect(fullRadii.topLeft.x, closeTo(20.0, 0.5));
+        expect(fullRadii.topRight.x, closeTo(20.0, 0.5));
+        expect(fullRadii.bottomLeft.x, closeTo(0.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      '#543 clips GlassModalSheet.show content with ClipRSuperellipse in '
+      'solid mode too',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    GlassModalSheet.show<void>(
+                      context: context,
+                      topBorderRadius: 38,
+                      surfaceStyle: GlassSurfaceStyle.solid,
+                      builder: (context) => const GlassAppBar(
+                        title: Text('Solid Sheet'),
+                        surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+                        automaticSurfaceVisibility: false,
+                      ),
+                    );
+                  },
+                  child: const Text('Open Solid'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Solid'));
+        await tester.pumpAndSettle();
+
+        final clipFinder = find.ancestor(
+          of: find.byType(GlassAppBar),
+          matching: find.byType(ClipRSuperellipse),
+        );
+        expect(clipFinder, findsOneWidget);
+        final clip = tester.widget<ClipRSuperellipse>(clipFinder);
+        expect(clip.clipBehavior, Clip.antiAlias);
+        expect(
+            (clip.borderRadius as BorderRadius).topLeft.x, closeTo(38.0, 0.5));
+      },
+    );
+
+    testWidgets(
+      '#543 uses ClipRRect instead of ClipRSuperellipse when '
+      'platformViewBackdrop is true',
+      (tester) async {
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  initialState: GlassSheetState.half,
+                  topBorderRadius: 38,
+                  platformViewBackdrop: true,
+                  child: const GlassAppBar(title: Text('Over Map')),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.ancestor(
+            of: find.byType(GlassAppBar),
+            matching: find.byType(ClipRSuperellipse),
+          ),
+          findsNothing,
+        );
+        final rrectFinder = find.ancestor(
+          of: find.byType(GlassAppBar),
+          matching: find.byType(ClipRRect),
+        );
+        expect(rrectFinder, findsWidgets);
+        final innerClip = tester.widget<ClipRRect>(rrectFinder.first);
+        expect(innerClip.clipBehavior, Clip.antiAlias);
+        expect(
+          (innerClip.borderRadius as BorderRadius).topLeft.x,
+          closeTo(38.0, 0.5),
+        );
+      },
+    );
   });
 }
 

@@ -366,6 +366,115 @@ void main() {
         equals(const LiquidRoundedSuperellipse(borderRadius: 10)),
       );
     });
+
+    testWidgets('#561 solid honours an explicit color override',
+        (tester) async {
+      const customFill = Color(0xFF23252A);
+      await _pump(
+        tester,
+        GlassGroupedSection(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          color: customFill,
+          children: rows(),
+        ),
+      );
+
+      final decoration =
+          _solidDecoration(tester, find.byType(GlassGroupedSection))!;
+      expect(decoration.color!.toARGB32(), equals(customFill.toARGB32()));
+      // Automatic dividers and row content stay intact.
+      expect(find.byType(GlassDivider), findsOneWidget);
+      expect(find.text('One'), findsOneWidget);
+      expect(find.text('Two'), findsOneWidget);
+    });
+
+    testWidgets(
+        '#561 solid resolves CupertinoDynamicColor across brightness and '
+        'elevated interface levels', (tester) async {
+      const dynamicFill = CupertinoColors.secondarySystemGroupedBackground;
+
+      // Light mode
+      await _pump(
+        tester,
+        GlassGroupedSection(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          color: dynamicFill,
+          children: rows(),
+        ),
+        brightness: Brightness.light,
+      );
+      expect(
+        _solidDecoration(tester, find.byType(GlassGroupedSection))!
+            .color!
+            .toARGB32(),
+        equals(dynamicFill.color.toARGB32()),
+      );
+
+      // Base dark mode (settle MaterialApp's AnimatedTheme transition).
+      await _pump(
+        tester,
+        GlassGroupedSection(
+          surfaceStyle: GlassSurfaceStyle.solid,
+          color: dynamicFill,
+          children: rows(),
+        ),
+        brightness: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        _solidDecoration(tester, find.byType(GlassGroupedSection))!
+            .color!
+            .toARGB32(),
+        equals(dynamicFill.darkColor.toARGB32()),
+      );
+
+      // Elevated dark mode (e.g. inside GlassModalSheet)
+      await _pump(
+        tester,
+        CupertinoUserInterfaceLevel(
+          data: CupertinoUserInterfaceLevelData.elevated,
+          child: GlassGroupedSection(
+            surfaceStyle: GlassSurfaceStyle.solid,
+            color: dynamicFill,
+            children: rows(),
+          ),
+        ),
+        brightness: Brightness.dark,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        _solidDecoration(tester, find.byType(GlassGroupedSection))!
+            .color!
+            .toARGB32(),
+        equals(dynamicFill.darkElevatedColor.toARGB32()),
+      );
+    });
+
+    testWidgets(
+        '#561 color warns in debug mode and is ignored in glass surfaceStyle',
+        (tester) async {
+      final printed = <String>[];
+      final original = debugPrint;
+      debugPrint = (String? message, {int? wrapWidth}) {
+        if (message != null) printed.add(message);
+      };
+      try {
+        await _pump(
+          tester,
+          GlassGroupedSection(
+            color: const Color(0xFF123456),
+            children: rows(),
+          ),
+        );
+        expect(find.byType(AdaptiveGlass), findsOneWidget);
+        expect(
+          printed.where((m) => m.contains('`color` has no effect')),
+          isNotEmpty,
+        );
+      } finally {
+        debugPrint = original;
+      }
+    });
   });
 
   group('GlassReorderableList.grouped.surfaceStyle', () {

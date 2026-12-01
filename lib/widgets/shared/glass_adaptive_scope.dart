@@ -103,12 +103,29 @@ class GlassAdaptiveScopeData {
     required this.effectiveQuality,
     required this.phase,
     this.frostEnabled = true,
-  });
+    this.minimalOpacity,
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
 
   /// Whether premium glass may draw its frost; `false` while the scope has
   /// stepped down to premium without frost (see
   /// [GlassAdaptiveScope.frostStep]).
   final bool frostEnabled;
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface renders at [GlassQuality.minimal].
+  ///
+  /// When non-null, `_FrostedFallback` lifts any non-[GlassBodyMode.clear]
+  /// surface whose resolved `glassColor` alpha is below this floor (including
+  /// widgets with explicit `settings:`), blending against a brightness-matched
+  /// neutral base (`#1C1C1E` dark / `#F8F8F8` light) so dark-mode text never
+  /// white-washes. When null, non-overlay surfaces keep their existing
+  /// translucent default while text-bearing overlays apply a semantic
+  /// legibility floor automatically.
+  final double? minimalOpacity;
 
   /// The current quality ceiling enforced by the scope.
   ///
@@ -155,14 +172,17 @@ class GlassAdaptiveScopeData {
           runtimeType == other.runtimeType &&
           effectiveQuality == other.effectiveQuality &&
           phase == other.phase &&
-          frostEnabled == other.frostEnabled;
+          frostEnabled == other.frostEnabled &&
+          minimalOpacity == other.minimalOpacity;
 
   @override
-  int get hashCode => Object.hash(effectiveQuality, phase, frostEnabled);
+  int get hashCode =>
+      Object.hash(effectiveQuality, phase, frostEnabled, minimalOpacity);
 
   @override
   String toString() => 'GlassAdaptiveScopeData(quality: $effectiveQuality, '
-      'phase: $phase, frostEnabled: $frostEnabled)';
+      'phase: $phase, frostEnabled: $frostEnabled'
+      '${minimalOpacity != null ? ', minimalOpacity: $minimalOpacity' : ''})';
 }
 
 // ---------------------------------------------------------------------------
@@ -283,10 +303,25 @@ class GlassAdaptiveScopeConfig {
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
     this.frostStep = false,
+    this.minimalOpacity,
     this.onQualityChanged,
     this.onDiagnostic,
     this.debugLogDiagnostics = false,
-  });
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface degrades to [GlassQuality.minimal].
+  ///
+  /// Applies across all non-[GlassBodyMode.clear] surfaces in the scope
+  /// (including widgets with explicit per-widget `settings:`), using a
+  /// brightness-matched dark/light neutral base so dark-mode surfaces stay
+  /// dark and readable. Defaults to `null` (text-bearing overlays still apply
+  /// an automatic legibility floor at [GlassQuality.minimal]).
+  final double? minimalOpacity;
 
   /// Whether premium steps through premium without frost on its way to and
   /// from standard. Defaults to `false`.
@@ -382,6 +417,7 @@ class GlassAdaptiveScopeConfig {
           warmupPremiumThresholdMs == other.warmupPremiumThresholdMs &&
           warmupStandardThresholdMs == other.warmupStandardThresholdMs &&
           frostStep == other.frostStep &&
+          minimalOpacity == other.minimalOpacity &&
           debugLogDiagnostics == other.debugLogDiagnostics;
 
   @override
@@ -394,6 +430,7 @@ class GlassAdaptiveScopeConfig {
         warmupPremiumThresholdMs,
         warmupStandardThresholdMs,
         frostStep,
+        minimalOpacity,
         debugLogDiagnostics,
       );
 }
@@ -443,11 +480,22 @@ class GlassAdaptiveScope extends StatefulWidget {
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
     this.frostStep = false,
+    this.minimalOpacity,
     this.onQualityChanged,
     this.onDiagnostic,
     this.debugLogDiagnostics = false,
     super.key,
-  });
+  }) : assert(
+          minimalOpacity == null ||
+              (minimalOpacity >= 0.0 && minimalOpacity <= 1.0),
+          'minimalOpacity must be between 0.0 and 1.0.',
+        );
+
+  /// Optional minimum frosted tint opacity (`0.0`–`1.0`) enforced when a
+  /// non-clear surface renders at [GlassQuality.minimal].
+  ///
+  /// See [GlassAdaptiveScopeConfig.minimalOpacity].
+  final double? minimalOpacity;
 
   /// Whether premium steps through premium without frost on its way to and
   /// from standard. Defaults to `false`.
@@ -843,6 +891,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
         effectiveQuality: _effectiveQuality,
         phase: _adapter.phase,
         frostEnabled: _frostEnabled,
+        minimalOpacity: widget.minimalOpacity,
       ),
       child: GlassFrostBudget(
         frostEnabled: _frostEnabled,

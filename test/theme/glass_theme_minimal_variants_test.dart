@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/widgets/overlays/glass_alert_platter.dart';
 import 'package:liquid_glass_widgets/theme/glass_theme_helpers.dart';
 
 void main() {
@@ -135,6 +136,256 @@ void main() {
         expect(resolvedQuality, GlassQuality.minimal);
         expect(resolvedSettings, GlassThemeVariant.minimalDark.settings);
         expect(resolvedStyle, GlassStyle.classic);
+      },
+    );
+  });
+
+  group('#557 GlassQuality.minimal readability floor and minimalOpacity', () {
+    test(
+        'applyMinimalOpacityFloor keeps dark surfaces dark and light surfaces light',
+        () {
+      // Dark mode: translucent white ios27Dark tint must become dark charcoal,
+      // NOT opaque white (which would make white text illegible).
+      final darkLifted = GlassThemeHelpers.applyMinimalOpacityFloor(
+        LiquidGlassSettings.ios27Dark.glassColor,
+        isDark: true,
+        minAlpha: 0.72,
+      );
+      expect(darkLifted.a, closeTo(0.72, 0.01));
+      expect(
+        darkLifted.computeLuminance(),
+        lessThan(0.15),
+        reason: 'Dark-mode minimal floor must blend against dark charcoal so '
+            'white foreground text stays high-contrast.',
+      );
+
+      // Light mode: translucent light tint stays bright frosted white.
+      final lightLifted = GlassThemeHelpers.applyMinimalOpacityFloor(
+        LiquidGlassSettings.ios27Light.glassColor,
+        isDark: false,
+        minAlpha: 0.82,
+      );
+      expect(lightLifted.a, closeTo(0.82, 0.01));
+      expect(lightLifted.computeLuminance(), greaterThan(0.85));
+
+      // Colors already at or above the floor pass through unchanged.
+      const alreadyOpaque = Color(0xE0102030);
+      expect(
+        GlassThemeHelpers.applyMinimalOpacityFloor(
+          alreadyOpaque,
+          isDark: true,
+          minAlpha: 0.72,
+        ),
+        equals(alreadyOpaque),
+      );
+    });
+
+    testWidgets(
+      'resolveGlassAlertPlatterSettings and overlay platters enforce legible '
+      'contrast and blur at GlassQuality.minimal in light and dark mode',
+      (tester) async {
+        late LiquidGlassSettings darkAlert;
+        late LiquidGlassSettings lightAlert;
+        late LiquidGlassSettings darkMenu;
+        late LiquidGlassSettings darkNonOverlay;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.dark),
+            home: GlassTheme(
+              data: const GlassThemeData.ios27(),
+              child: GlassAdaptiveScope(
+                minQuality: GlassQuality.minimal,
+                maxQuality: GlassQuality.minimal,
+                initialQuality: GlassQuality.minimal,
+                child: Builder(
+                  builder: (context) {
+                    darkAlert = resolveGlassAlertPlatterSettings(
+                      context,
+                      effectiveQuality: GlassQuality.minimal,
+                    );
+                    darkMenu = GlassThemeHelpers.resolveSettings(
+                      context,
+                      isOverlayPlatter: true,
+                      quality: GlassQuality.minimal,
+                    );
+                    darkNonOverlay = GlassThemeHelpers.resolveSettings(
+                      context,
+                      isOverlayPlatter: false,
+                      quality: GlassQuality.minimal,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(darkAlert.glassColor.a, greaterThanOrEqualTo(0.71));
+        expect(darkAlert.glassColor.computeLuminance(), lessThan(0.15));
+        expect(darkAlert.blur, greaterThanOrEqualTo(18.0));
+
+        expect(darkMenu.glassColor.a, greaterThanOrEqualTo(0.71));
+        expect(darkMenu.glassColor.computeLuminance(), lessThan(0.15));
+        expect(darkMenu.blur, greaterThanOrEqualTo(14.0));
+
+        // Non-overlay surfaces retain their translucent tint when no
+        // minimalOpacity is configured on GlassAdaptiveScope.
+        expect(
+          darkNonOverlay.glassColor,
+          equals(LiquidGlassSettings.ios27Dark.glassColor),
+        );
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.light),
+            home: GlassTheme(
+              data: const GlassThemeData.ios27(),
+              child: GlassAdaptiveScope(
+                minQuality: GlassQuality.minimal,
+                maxQuality: GlassQuality.minimal,
+                initialQuality: GlassQuality.minimal,
+                child: Builder(
+                  builder: (context) {
+                    lightAlert = resolveGlassAlertPlatterSettings(
+                      context,
+                      effectiveQuality: GlassQuality.minimal,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(lightAlert.glassColor.a, greaterThanOrEqualTo(0.81));
+        expect(lightAlert.glassColor.computeLuminance(), greaterThan(0.85));
+        expect(lightAlert.blur, greaterThanOrEqualTo(18.0));
+      },
+    );
+
+    testWidgets(
+      'GlassAdaptiveScopeConfig.minimalOpacity enforces a floor in '
+      '_FrostedFallback even for explicit per-widget settings while '
+      'respecting GlassBodyMode.clear',
+      (tester) async {
+        late double? scopeOpacity;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.dark),
+            home: LiquidGlassWidgets.wrap(
+              adaptiveQuality: true,
+              adaptiveConfig: const GlassAdaptiveScopeConfig(
+                minQuality: GlassQuality.minimal,
+                maxQuality: GlassQuality.minimal,
+                initialQuality: GlassQuality.minimal,
+                minimalOpacity: 0.78,
+              ),
+              child: Builder(
+                builder: (context) {
+                  scopeOpacity =
+                      GlassAdaptiveScopeData.maybeOf(context)?.minimalOpacity;
+                  return const Column(
+                    children: [
+                      SizedBox(
+                        key: Key('adaptive-explicit'),
+                        width: 120,
+                        height: 48,
+                        child: AdaptiveGlass(
+                          shape: LiquidRoundedSuperellipse(borderRadius: 16),
+                          quality: GlassQuality.minimal,
+                          settings: LiquidGlassSettings(
+                            glassColor: Color(0x1FFFFFFF),
+                            blur: 0.6,
+                            frost: 8,
+                          ),
+                          child: Text('Explicit'),
+                        ),
+                      ),
+                      SizedBox(
+                        key: Key('clear-explicit'),
+                        width: 120,
+                        height: 48,
+                        child: AdaptiveGlass(
+                          shape: LiquidRoundedSuperellipse(borderRadius: 16),
+                          quality: GlassQuality.minimal,
+                          settings: LiquidGlassSettings(
+                            glassColor: Color(0x1FFFFFFF),
+                            bodyMode: GlassBodyMode.clear,
+                            blur: 8,
+                          ),
+                          child: Text('Clear'),
+                        ),
+                      ),
+                      SizedBox(
+                        key: Key('dormant-zero'),
+                        width: 120,
+                        height: 48,
+                        child: AdaptiveGlass(
+                          shape: LiquidRoundedSuperellipse(borderRadius: 16),
+                          quality: GlassQuality.minimal,
+                          settings: LiquidGlassSettings(
+                            glassColor: Color(0x00FFFFFF),
+                            blur: 0,
+                            frost: 0,
+                          ),
+                          child: Text('Dormant'),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(scopeOpacity, equals(0.78));
+
+        // Explicit non-clear surface gets lifted to minimalOpacity (0.78) on
+        // a dark charcoal base AND gets a BackdropFilter from frost -> blur.
+        final explicitBox = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: find.byKey(const Key('adaptive-explicit')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final explicitColor = (explicitBox.decoration as BoxDecoration).color!;
+        expect(explicitColor.a, closeTo(0.78, 0.01));
+        expect(explicitColor.computeLuminance(), lessThan(0.15));
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('adaptive-explicit')),
+            matching: find.byType(BackdropFilter),
+          ),
+          findsOneWidget,
+        );
+
+        // GlassBodyMode.clear preserves its exact alpha untouched.
+        final clearBox = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: find.byKey(const Key('clear-explicit')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final clearColor = (clearBox.decoration as BoxDecoration).color!;
+        expect(clearColor.a, closeTo(0x1F / 255.0, 0.01));
+
+        // Dormant / zero-blur + zero-alpha surfaces (such as clear indicator
+        // lenses or dormant morphing sheets) are not inflated by
+        // minimalOpacity.
+        final dormantBox = tester.widget<DecoratedBox>(
+          find.descendant(
+            of: find.byKey(const Key('dormant-zero')),
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        final dormantColor = (dormantBox.decoration as ShapeDecoration).color!;
+        expect(dormantColor.a, lessThanOrEqualTo(0.06));
       },
     );
   });

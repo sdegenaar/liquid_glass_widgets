@@ -295,16 +295,17 @@ class _GlassToastState extends State<GlassToast> {
             : CupertinoColors.white.withValues(alpha: 0.7))
         : null;
     final textColor = CupertinoColors.label.resolveFrom(context);
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
       fallback: _kDefaultToastSettings,
       isOverlayPlatter: true,
-    );
-    final effectiveQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: widget.quality,
-      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+      quality: effectiveQuality,
     );
 
     return AdaptiveLiquidGlassLayer(

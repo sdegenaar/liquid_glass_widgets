@@ -7,12 +7,14 @@ import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../theme/glass_theme.dart';
+import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
 import 'glass_accessibility_scope.dart';
+import 'glass_adaptive_scope.dart';
 import 'glass_isolation_scope.dart';
 import 'lightweight_liquid_glass.dart';
 import 'inherited_liquid_glass.dart';
@@ -234,12 +236,13 @@ class AdaptiveGlass extends StatelessWidget {
     // the "live BackdropFilter path" the canUsePremiumShader comment promises.
     // --------------------------------------------------------------------------
     if (quality == GlassQuality.minimal || platformViewBackdrop) {
+      final minimalSettings = _withoutNativeMaterial(baseSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
         _FrostedFallback(
           shape: shape,
-          settings: baseSettings,
+          settings: minimalSettings,
           clipBehavior: clipBehavior,
           glowIntensity: glowIntensity,
           isAccessibilityFallback: false,
@@ -293,12 +296,13 @@ class AdaptiveGlass extends StatelessWidget {
     // --------------------------------------------------------------------------
     final accessibilityData = GlassAccessibilityData.of(context);
     if (accessibilityData.reduceTransparency) {
+      final accessibilitySettings = _withoutNativeMaterial(baseSettings);
       return _wrapWithDecorations(
         context,
         baseSettings,
         _FrostedFallback(
           shape: shape,
-          settings: baseSettings,
+          settings: accessibilitySettings,
           clipBehavior: clipBehavior,
           glowIntensity: glowIntensity,
           isAccessibilityFallback: true,
@@ -877,18 +881,43 @@ class _FrostedFallback extends StatelessWidget {
         ? settings.glassColor
         : Color.lerp(settings.glassColor, const Color(0xFFFFFFFF), veil)!;
 
-    final double rawFrostedAlpha = isAccessibilityFallback
-        // Accessibility: boost opacity so content remains legible
-        // even when Reduce Transparency removes blur on older hardware.
-        ? (tint.a * 0.5 + 0.40).clamp(0.40, 0.80)
-        // Minimal (developer choice): honour the specified glass color alpha.
-        // In clear mode (GlassBodyMode.clear), allow exact alpha down to 0.0 without clamping.
-        : settings.bodyMode == GlassBodyMode.clear
-            ? tint.a.clamp(0.0, 1.0)
-            : tint.a.clamp(0.05, 1.0);
+    final double? scopeMinimalOpacity = (!isAccessibilityFallback &&
+            !platformViewBackdrop &&
+            settings.bodyMode != GlassBodyMode.clear &&
+            (tint.a > 0.0 || blur > 0.0))
+        ? GlassAdaptiveScopeData.maybeOf(context)?.minimalOpacity
+        : null;
+    final Color effectiveTint;
+    final double rawFrostedAlpha;
+    if (isAccessibilityFallback) {
+      // Accessibility: boost opacity so content remains legible
+      // even when Reduce Transparency removes blur on older hardware.
+      effectiveTint = tint;
+      rawFrostedAlpha = (tint.a * 0.5 + 0.40).clamp(0.40, 0.80);
+    } else if (settings.bodyMode == GlassBodyMode.clear) {
+      // In clear mode (GlassBodyMode.clear), allow exact alpha down to 0.0
+      // without clamping.
+      effectiveTint = tint;
+      rawFrostedAlpha = tint.a.clamp(0.0, 1.0);
+    } else if (scopeMinimalOpacity != null) {
+      // Scope-configured minimal opacity floor (e.g. GlassAdaptiveScopeConfig
+      // .minimalOpacity): applies across all non-clear minimal surfaces,
+      // including widgets with explicit settings, using a brightness-matched
+      // neutral base so dark mode never white-washes.
+      effectiveTint = GlassThemeHelpers.applyMinimalOpacityFloor(
+        tint,
+        isDark: GlassTheme.brightnessOf(context) == Brightness.dark,
+        minAlpha: math.max(0.05, scopeMinimalOpacity),
+      );
+      rawFrostedAlpha = effectiveTint.a.clamp(0.05, 1.0);
+    } else {
+      // Minimal (developer choice): honour the specified glass color alpha.
+      effectiveTint = tint;
+      rawFrostedAlpha = tint.a.clamp(0.05, 1.0);
+    }
     // Scale post-clamp alpha by visibility so minimal and accessibility floors
     // (0.05 / 0.40) dissolve smoothly to 0.0 without snapping or t² fading.
-    final frostedColor = tint.withValues(
+    final frostedColor = effectiveTint.withValues(
       alpha: (rawFrostedAlpha * visibility).clamp(0.0, 1.0),
     );
 

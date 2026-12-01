@@ -1245,6 +1245,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       explicit: widget.settings,
       fallback: kDefaultSheetSettings,
       isOverlayPlatter: true,
+      quality: effectiveQuality,
     );
 
     // Focus listener that snaps the sheet to full whenever a focusable

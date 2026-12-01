@@ -320,16 +320,17 @@ class _GlassActionSheetContent extends StatelessWidget {
     final dividerColor = isDark
         ? CupertinoColors.white.withValues(alpha: 0.2)
         : CupertinoColors.black.withValues(alpha: 0.1);
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: settings,
       fallback: _kDefaultActionSheetSettings,
       isOverlayPlatter: true,
-    );
-    final effectiveQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: quality,
-      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+      quality: effectiveQuality,
     );
 
     return AdaptiveLiquidGlassLayer(
@@ -414,16 +415,17 @@ class _GlassActionSheetContent extends StatelessWidget {
             ? CupertinoColors.black.withValues(alpha: 0.65)
             : CupertinoColors.white.withValues(alpha: 0.65))
         : null;
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: settings,
       fallback: _kDefaultActionSheetSettings,
       isOverlayPlatter: true,
-    );
-    final effectiveQuality = GlassThemeHelpers.resolveQuality(
-      context,
-      widgetQuality: quality,
-      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+      quality: effectiveQuality,
     );
 
     return AdaptiveLiquidGlassLayer(

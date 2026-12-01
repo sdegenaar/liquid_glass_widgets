@@ -474,7 +474,7 @@ class GlassContainer extends StatelessWidget {
 
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: color ?? resolveGlassSolidSurfaceColor(context),
+        color: resolveGlassSolidSurfaceColor(context, override: color),
         shape: shape,
       ),
       child: inner,
