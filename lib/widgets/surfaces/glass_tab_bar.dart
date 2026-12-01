@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
+import '../../src/renderer/glass_backdrop_group_boundary.dart'
+    show GlassBackdropHoistSlot;
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../theme/glass_theme_helpers.dart';
 
@@ -1448,11 +1450,29 @@ class _GlassTabBarState extends State<GlassTabBar> {
   }
 
   @override
-  Widget build(BuildContext context) => GlassBackdropGroup(
-        enabled: widget.groupBackdrop,
-        joinEnclosing: true,
-        child: Builder(builder: _buildPlacement),
-      );
+  Widget build(BuildContext context) {
+    final bool startsLocalGroup =
+        widget.groupBackdrop && GlassBackdropGroup.keyOf(context) == null;
+    return GlassBackdropGroup(
+      enabled: widget.groupBackdrop,
+      joinEnclosing: true,
+      child: Stack(
+        fit: StackFit.passthrough,
+        clipBehavior: Clip.none,
+        children: [
+          if (startsLocalGroup)
+            const Positioned.fill(
+              key: ValueKey('glass_tab_bar_backdrop_hoist'),
+              child: IgnorePointer(child: GlassBackdropHoistSlot()),
+            ),
+          KeyedSubtree(
+            key: const ValueKey('glass_tab_bar_content'),
+            child: Builder(builder: _buildPlacement),
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _buildPlacement(BuildContext context) {
     // In iPhone Duo's vertical bar strip the bottom placements become an

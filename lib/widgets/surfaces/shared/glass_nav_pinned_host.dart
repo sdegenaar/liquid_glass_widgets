@@ -6,6 +6,8 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../src/renderer/glass_backdrop_group.dart';
+import '../../../src/renderer/glass_backdrop_group_boundary.dart'
+    show GlassBackdropHoistSlot;
 import '../../../src/renderer/liquid_glass_renderer.dart';
 import '../../../src/widgets/surfaces/bar_item_style_resolver.dart';
 import '../../../src/widgets/surfaces/status_bar_row.dart';
@@ -464,6 +466,30 @@ class GlassNavPinnedHost extends StatelessWidget {
         state.flowFrom.horizontalInset ??
         GlassNavPinnedMetrics.horizontalPadding;
 
+    final bool startsLocalGroup = GlassBackdropGroup.keyOf(context) == null;
+    final Widget groupedChrome = GlassIsolationScope(
+      isolated: true,
+      defaultQuality: GlassQuality.premium,
+      child: GlassBackdropGroup(
+        joinEnclosing: true,
+        child: Stack(
+          fit: StackFit.passthrough,
+          clipBehavior: Clip.none,
+          children: [
+            if (startsLocalGroup)
+              const Positioned.fill(
+                key: ValueKey('glass_nav_pinned_backdrop_hoist'),
+                child: IgnorePointer(child: GlassBackdropHoistSlot()),
+              ),
+            KeyedSubtree(
+              key: const ValueKey('glass_nav_pinned_chrome_content'),
+              child: chrome,
+            ),
+          ],
+        ),
+      ),
+    );
+
     // On iPhone Duo's inner display held upright the chrome shares the status
     // bar's row, centred in it, as the route's own bar lays its row out.
     if (statusRow != null) {
@@ -473,14 +499,7 @@ class GlassNavPinnedHost extends StatelessWidget {
         left: statusRow.left,
         right: statusRow.right,
         height: GlassNavPinnedMetrics.toolbarHeight,
-        child: GlassIsolationScope(
-          isolated: true,
-          defaultQuality: GlassQuality.premium,
-          child: GlassBackdropGroup(
-            joinEnclosing: true,
-            child: chrome,
-          ),
-        ),
+        child: groupedChrome,
       );
     }
 
@@ -489,14 +508,7 @@ class GlassNavPinnedHost extends StatelessWidget {
       left: inset,
       right: inset,
       height: barHeight,
-      child: GlassIsolationScope(
-        isolated: true,
-        defaultQuality: GlassQuality.premium,
-        child: GlassBackdropGroup(
-          joinEnclosing: true,
-          child: chrome,
-        ),
-      ),
+      child: groupedChrome,
     );
   }
 

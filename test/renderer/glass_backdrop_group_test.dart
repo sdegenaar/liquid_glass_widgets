@@ -849,7 +849,253 @@ void main() {
         frostClipHandle.layer = null;
       },
     );
+
+    testWidgets(
+      'iOS 27 GlassAppBar joins GlassScaffold hoisting at scroll 0 and isolates into its own hoisted group while scrolled without remounting state',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        int actionInitCount = 0;
+        BackdropKey? appBarKey;
+        BackdropKey? tabBarKey;
+        bool? appBarOptedOut;
+
+        await tester.pumpWidget(
+          GlassTheme(
+            data: const GlassThemeData(style: GlassStyle.ios27),
+            child: CupertinoApp(
+              home: GlassScaffold(
+                appBar: GlassAppBar(
+                  title: const Text('Home'),
+                  actions: [
+                    _InitCounterProbe(
+                      onInit: () => actionInitCount++,
+                      builder: (context) {
+                        appBarKey = GlassBackdropGroup.keyOf(context);
+                        appBarOptedOut =
+                            GlassBackdropHoistOptOut.isOptedOut(context);
+                        return const SizedBox(width: 44, height: 44);
+                      },
+                    ),
+                  ],
+                ),
+                bottomBar: Builder(
+                  builder: (context) {
+                    tabBarKey = GlassBackdropGroup.keyOf(context);
+                    return const SizedBox(height: 62);
+                  },
+                ),
+                body: ListView.builder(
+                  controller: controller,
+                  itemCount: 40,
+                  itemBuilder: (_, i) => SizedBox(
+                    height: 60,
+                    child: Text('Row $i'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // At scroll offset 0: scroll-under blur is inactive, so GlassAppBar
+        // joins GlassScaffold's group and hoists into GlassScaffold's slot.
+        expect(appBarKey, isNotNull);
+        expect(identical(appBarKey, tabBarKey), isTrue);
+        expect(appBarOptedOut, isFalse);
+        expect(actionInitCount, 1);
+        expect(
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
+          findsNothing,
+        );
+        final scaffoldBoundary = tester
+            .renderObjectList<RenderGlassBackdropGroupBoundary>(
+              find.byType(GlassBackdropGroupBoundary),
+            )
+            .firstWhere((b) => b.startsGroup);
+        expect(scaffoldBoundary.hasHoistHost, isTrue);
+
+        // Scroll down past 0 so scroll-under blur becomes active.
+        controller.jumpTo(40);
+        await tester.pump();
+
+        // GlassAppBar isolates into its own distinct hoisted BackdropKey right
+        // above GlassAppBarScrollUnderSurface without remounting child State.
+        expect(appBarKey, isNotNull);
+        expect(identical(appBarKey, tabBarKey), isFalse);
+        expect(appBarOptedOut, isFalse);
+        expect(actionInitCount, 1);
+        expect(
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
+          findsOneWidget,
+        );
+        final startedBoundaries = tester
+            .renderObjectList<RenderGlassBackdropGroupBoundary>(
+              find.byType(GlassBackdropGroupBoundary),
+            )
+            .where((b) => b.startsGroup)
+            .toList();
+        expect(startedBoundaries.length, greaterThanOrEqualTo(2));
+        for (final boundary in startedBoundaries) {
+          expect(boundary.hasHoistHost, isTrue);
+        }
+
+        // Scroll back to 0: GlassAppBar rejoins GlassScaffold cleanly.
+        controller.jumpTo(0);
+        await tester.pump();
+        expect(identical(appBarKey, tabBarKey), isTrue);
+        expect(actionInitCount, 1);
+        expect(
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'standalone GlassAppBar and GlassTabBar provision local hoist slots',
+      (tester) async {
+        await tester.pumpWidget(
+          GlassTheme(
+            data: const GlassThemeData(style: GlassStyle.ios27),
+            child: CupertinoApp(
+              home: CupertinoPageScaffold(
+                child: Column(
+                  children: [
+                    GlassAppBar(
+                      title: const Text('Standalone'),
+                      actions: const [SizedBox(width: 44, height: 44)],
+                    ),
+                    const Spacer(),
+                    GlassTabBar.bottom(
+                      tabs: const [
+                        GlassTab(icon: Icon(CupertinoIcons.house), label: 'A'),
+                        GlassTab(icon: Icon(CupertinoIcons.star), label: 'B'),
+                      ],
+                      selectedIndex: 0,
+                      onTabSelected: (_) {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('glass_tab_bar_backdrop_hoist')),
+          findsOneWidget,
+        );
+        final startedBoundaries = tester
+            .renderObjectList<RenderGlassBackdropGroupBoundary>(
+              find.byType(GlassBackdropGroupBoundary),
+            )
+            .where((b) => b.startsGroup)
+            .toList();
+        expect(startedBoundaries.length, greaterThanOrEqualTo(2));
+        for (final boundary in startedBoundaries) {
+          expect(boundary.hasHoistHost, isTrue);
+        }
+      },
+    );
+
+    testWidgets(
+      'GlassAppBar with non-transparent backgroundColor opts out of Pass-1 hoisting',
+      (tester) async {
+        bool? optedOut;
+        await tester.pumpWidget(
+          GlassTheme(
+            data: const GlassThemeData(style: GlassStyle.ios27),
+            child: CupertinoApp(
+              home: GlassScaffold(
+                appBar: GlassAppBar(
+                  title: const Text('Opaque'),
+                  backgroundColor: const Color(0xCC000000),
+                  actions: [
+                    Builder(
+                      builder: (context) {
+                        optedOut = GlassBackdropHoistOptOut.isOptedOut(context);
+                        return const SizedBox(width: 44, height: 44);
+                      },
+                    ),
+                  ],
+                ),
+                body: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(optedOut, isTrue);
+        expect(
+          find.byKey(const ValueKey('glass_app_bar_backdrop_hoist')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets(
+      'members inside an enclosing BackdropFilter stay out of GlassBackdropGroup to avoid Impeller nested-subpass BackdropKey offset bugs',
+      (tester) async {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: BackdropFilter(
+              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+              child: const GlassBackdropGroup(
+                child: Row(
+                  children: [
+                    _Member(key: ValueKey('nested_a')),
+                    _Member(key: ValueKey('nested_b')),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final a = tester.renderObject<RenderLiquidGlassLayer>(
+          find.byKey(const ValueKey('nested_a')),
+        );
+        final b = tester.renderObject<RenderLiquidGlassLayer>(
+          find.byKey(const ValueKey('nested_b')),
+        );
+        expect(a.enclosingBackdropPassRect(), isNotNull);
+        expect(b.enclosingBackdropPassRect(), isNotNull);
+        expect(a.debugResolveSharing(), isFalse);
+        expect(b.debugResolveSharing(), isFalse);
+        expect(a.debugSharesBackdrop, isFalse);
+        expect(b.debugSharesBackdrop, isFalse);
+      },
+    );
   });
+}
+
+class _InitCounterProbe extends StatefulWidget {
+  const _InitCounterProbe({required this.onInit, required this.builder});
+
+  final VoidCallback onInit;
+  final WidgetBuilder builder;
+
+  @override
+  State<_InitCounterProbe> createState() => _InitCounterProbeState();
+}
+
+class _InitCounterProbeState extends State<_InitCounterProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context);
 }
 
 class _TestHoistPaintingContext extends PaintingContext {

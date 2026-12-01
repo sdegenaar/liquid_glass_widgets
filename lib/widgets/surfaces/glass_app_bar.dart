@@ -2,9 +2,6 @@ import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
 
-import '../../src/renderer/glass_backdrop_group.dart';
-import '../../src/renderer/glass_backdrop_group_boundary.dart'
-    show GlassBackdropHoistOptOut;
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import '../../src/widgets/surfaces/large_title_handover.dart';
@@ -12,11 +9,9 @@ import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../theme/glass_theme.dart' show GlassTheme;
 import '../../theme/glass_theme_data.dart';
-import '../../types/glass_quality.dart';
 import '../../types/glass_style.dart';
 import '../interactive/glass_button.dart';
 import '../shared/glass_accessibility_scope.dart';
-import '../shared/glass_isolation_scope.dart';
 import 'glass_bar_item.dart';
 import 'glass_large_title.dart' show GlassLargeTitleController;
 import 'glass_navigation_shell.dart';
@@ -639,22 +634,6 @@ class GlassAppBar extends StatelessWidget
       );
     }
 
-    // Isolate the app bar so that when used in a regular Flutter Scaffold,
-    // its glass buttons don't join the page-level blend group (which sits
-    // behind the scrolling body), ensuring correct Z-order painting.
-    // Premium is the default hint — individual buttons can still override
-    // with quality: GlassQuality.standard, and GlassAdaptiveScope will
-    // cap to the device ceiling regardless.
-    final Widget barChrome = GlassIsolationScope(
-      isolated: true,
-      defaultQuality: GlassQuality.premium,
-      child: GlassBackdropGroup(
-        enabled: groupBackdrop,
-        joinEnclosing: true,
-        child: content,
-      ),
-    );
-
     final bool usesFullBlur = resolveGlassAppBarUsesFullBlur(
       surfaceStyle: surfaceStyle,
       backgroundColor: backgroundColor,
@@ -664,35 +643,24 @@ class GlassAppBar extends StatelessWidget
           GlassScaffoldTopEdgePolicy.suppressesAutomaticFullBlurOf(context),
     );
 
-    // Paint the iOS 27 scroll-under blurred surface as a sibling behind
-    // `barChrome` (and outside its `GlassBackdropGroup`) so both in-route and
-    // hoisted pinned Liquid Glass buttons sit above and refract the blurred
-    // bar cleanly without nesting glass inside BackdropFilter. Keeping the
-    // `Stack` + keyed `barChrome` stable ensures live `GlassStyle` toggles or
-    // iPhone Duo posture changes never remount `barChrome` or `bottom`.
-    return Stack(
-      fit: StackFit.passthrough,
-      children: [
-        if (usesFullBlur)
-          Positioned.fill(
-            key: const ValueKey('glass_app_bar_scroll_under_surface'),
-            child: GlassAppBarScrollUnderSurface(
-              automaticVisibility: automaticSurfaceVisibility,
-              appearanceExtent: surfaceAppearanceExtent,
-              blurSigma: backdropBlurSigma,
-              tint: backdropTint,
-              bottomBorder: bottomBorder,
-              notificationPredicate: notificationPredicate,
-            ),
-          ),
-        KeyedSubtree(
-          key: const ValueKey('glass_app_bar_chrome'),
-          child: GlassBackdropHoistOptOut(
-            optedOut: usesFullBlur,
-            child: barChrome,
-          ),
-        ),
-      ],
+    // Coordinate the optional iOS 27 scroll-under blurred surface with the
+    // bar's GlassBackdropGroup and scoped Pass-1 hoisting: at scroll offset 0
+    // (or non-fullBlur styles) bar buttons join an enclosing GlassScaffold
+    // group and hoist into its single 2-copy slot; once the scroll-under blur
+    // becomes visible (or when standalone), GlassAppBar isolates into its own
+    // local hoisted GlassBackdropGroup above the blurred surface so buttons
+    // sample the live blur AND still share 1 Pass-1 + 1 Pass-2 copy.
+    return GlassAppBarBackdropHost(
+      usesFullBlur: usesFullBlur,
+      automaticSurfaceVisibility: automaticSurfaceVisibility,
+      surfaceAppearanceExtent: surfaceAppearanceExtent,
+      backdropBlurSigma: backdropBlurSigma,
+      backdropTint: backdropTint,
+      bottomBorder: bottomBorder,
+      notificationPredicate: notificationPredicate,
+      groupBackdrop: groupBackdrop,
+      hasOpaqueBackground: backgroundColor.a > 0,
+      content: content,
     );
   }
 

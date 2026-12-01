@@ -65,7 +65,11 @@ void main() {
     return tester.allRenderObjects.whereType<_Layer>().single;
   }
 
-  const frosted = LiquidGlassSettings(frost: 14, blur: 0.6);
+  const frosted = LiquidGlassSettings(
+    frost: 14,
+    blur: 0.6,
+    frostOpacity: 0.85,
+  );
 
   void expectOddRows(WidgetTester tester, _Layer layer) {
     final dpr = tester.view.devicePixelRatio;
@@ -130,6 +134,62 @@ void main() {
     final layer =
         await pump(tester, frosted, transform: Matrix4.rotationZ(0.1));
     expect(layer.frostRowsPath, isNull);
+    expect(layer.debugFrostActive, isFalse);
+  });
+
+  testWidgets('full frostOpacity (1.0) skips FrostRows stripe building',
+      (tester) async {
+    const fullFrost = LiquidGlassSettings(
+      frost: 14,
+      blur: 0.6,
+      frostOpacity: 1.0,
+    );
+    final layer = await pump(tester, fullFrost);
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.frostRowsPath, isNull);
+    expect(layer.debugFrostRowsBuilds, 0);
+  });
+
+  testWidgets(
+      'full frostOpacity (1.0) stays active under rotation without rows',
+      (tester) async {
+    const fullFrost = LiquidGlassSettings(
+      frost: 14,
+      blur: 0.6,
+      frostOpacity: 1.0,
+    );
+    final layer =
+        await pump(tester, fullFrost, transform: Matrix4.rotationZ(0.1));
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.frostRowsPath, isNull);
+    expect(layer.debugFrostRowsBuilds, 0);
+  });
+
+  testWidgets(
+      'full frostOpacity (1.0) during frost fade-in (< 2 pt) still builds rows',
+      (tester) async {
+    // Below 2 pt frost, effective opacity eases linearly (`frost / 2 < 1.0`),
+    // so the shader blends cloud with sharp even rows and requires FrostRows.
+    const fadingFrost = LiquidGlassSettings(
+      frost: 1.0,
+      blur: 0.6,
+      frostOpacity: 1.0,
+    );
+    final layer = await pump(tester, fadingFrost);
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.frostRowsPath, isNotNull);
+    expect(layer.debugFrostRowsBuilds, 1);
+  });
+
+  testWidgets('iOS 27 overlay platter (frostOpacity: 1.0) skips FrostRows',
+      (tester) async {
+    final overlayPlatter = LiquidGlassSettings.ios27Light.copyWith(
+      frostOpacity: 1.0,
+    );
+    final layer = await pump(tester, overlayPlatter);
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.frostRowsPath, isNull);
+    expect(layer.debugFrostRowsBuilds, 0);
   });
 }
 
