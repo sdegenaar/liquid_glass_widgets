@@ -1,21 +1,21 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-11-29 (v1.23.0 stable)
+> Last updated: 2026-12-01 (v1.24.0 stable)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
 
-For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.23.0` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
+For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.24.0` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
 
 ---
 
-## Current Status (1.23.0)
+## Current Status (1.24.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
 | No known P0/P1 bugs | ✅ Clear | No open crash reports |
 | Dartdoc complete on all public API | ✅ Done | `public_member_api_docs` enforced permanently |
-| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (4,809+ tests: 4,398 CI + 378 renderer + 33 goldens) |
+| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (4,852+ tests: 4,835 unit/widget + 17 goldens) |
 | No `Icons.*` (Material) in `lib/` | ✅ Done | Zero hits — fully `CupertinoIcons` |
 | No hardcoded `Colors.*` in `lib/` | ✅ Done | All replaced with `CupertinoColors` or explicit hex `Color` literals |
 | `material.dart` imports in `lib/` | ✅ Done | Zero files (`cupertino_ui` migration staged on `feat/flutter-3.50-migration` for 2.0) |
@@ -44,6 +44,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | CoreAnimation `glassFace`, directional `blurFill` & clear presets | ✅ Done (1.23.0) | `uFace`/`uFaceExtra` luma-range face optics (`glass_face_optics.dart`), size-adaptive frost/bevel/shadow scaling, directional `Lighten`/`Darken` `blurFill`, luma-bracketed tints, and `LiquidGlassSettings.ios26Clear`/`ios27Clear`/`clear(context)` ([spec](IOS26_27_OPTICS_SPEC.md)) |
 | Two-read hoisted backdrops & `O(N)` SDF metaballs | ✅ Done (1.23.0) | `GlassBackdropGroup.hoisted` (`N + 1` → `2` full-screen copies in `GlassScaffold`), cached order-independent `O(N)` normal-weighted metaball SDFs + `5/3 × r` platter gradients, and frame-driven `GlassContentAwareScope(sampleOnFrame: true)` ([spec](IOS26_27_OPTICS_SPEC.md)) |
 | Native iOS 26/27 control metrics, rim outline & prominent tinting | ✅ Done (1.23.0) | `GlassSwitch` `63×28`, `GlassTabBar` `62 pt` / `21 pt` + `primaryColor` active tint, `GlassMenu` `250 pt`, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim, iOS 27.2 light-mode rim outline contrast (`#562`), first-frame `LightweightLiquidGlass` shader uptake (`#572`), press-lift dispose guard (`#573`), untinted prominent `GlassButton`/`GlassIconButton` accent default, disabled `GlassSlider` dimming & `GlassSegmentedControl.enabled` |
+| SegmentedControl lifted lens, hoisting perf & overlay polish | ✅ Done (1.24.0) | Two-layer `IndicatorLensOptics.segmentedControl` + `GlassSwitch` pinch parity (`#579`), full-shape frost fast path (`frostOpacity >= 1.0`), iOS 27 `GlassAppBar` / `GlassNavigationShell` / standalone bar hoisting, zero-alloc render uniforms, nested-subpass `BackdropKey` fix (`#583`), nested-`Navigator` menu hoisting isolation (`#576`), `GlassModalSheet` corner clip (`#543`), `GlassGroupedSection.color` (`#561`), and `GlassQuality.minimal` overlay legibility + `minimalOpacity` (`#557`, `#582`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
