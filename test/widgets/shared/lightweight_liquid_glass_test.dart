@@ -142,6 +142,53 @@ void main() {
       expect(radius.topLeft.x.isFinite, isTrue);
       expect(radius.topLeft.x, greaterThan(0.0));
     });
+
+    testWidgets(
+        'LiquidRoundedSuperellipse uses ClipRSuperellipse off PlatformView '
+        'and ClipRRect when platformViewBackdrop is true', (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: LightweightLiquidGlass(
+            shape: const LiquidRoundedSuperellipse(
+              borderRadius: GlassDefaults.capsuleRadius,
+            ),
+            child: const SizedBox(width: 240, height: 60),
+          ),
+        ),
+      );
+      expect(find.byType(ClipRSuperellipse), findsOneWidget);
+      expect(find.byType(ClipRRect), findsNothing);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: LightweightLiquidGlass(
+            shape: const LiquidRoundedSuperellipse(
+              borderRadius: GlassDefaults.capsuleRadius,
+            ),
+            platformViewBackdrop: true,
+            child: const SizedBox(width: 240, height: 60),
+          ),
+        ),
+      );
+      expect(find.byType(ClipRRect), findsOneWidget);
+      expect(find.byType(ClipRSuperellipse), findsNothing);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: AdaptiveGlass(
+            shape: const LiquidRoundedSuperellipse(
+              borderRadius: GlassDefaults.capsuleRadius,
+            ),
+            settings: const LiquidGlassSettings(thickness: 20),
+            quality: GlassQuality.premium,
+            platformViewBackdrop: true,
+            child: const SizedBox(width: 240, height: 60),
+          ),
+        ),
+      );
+      expect(find.byType(ClipRRect), findsWidgets);
+      expect(find.byType(ClipRSuperellipse), findsNothing);
+    });
   });
 
   group('LightweightLiquidGlass platform brightness paths', () {

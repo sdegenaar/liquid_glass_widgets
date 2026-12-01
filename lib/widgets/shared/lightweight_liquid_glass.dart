@@ -63,6 +63,7 @@ class LightweightLiquidGlass extends StatefulWidget {
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
     this.backgroundKey,
+    this.platformViewBackdrop = false,
     super.key,
   });
 
@@ -75,6 +76,7 @@ class LightweightLiquidGlass extends StatefulWidget {
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
     this.backgroundKey,
+    this.platformViewBackdrop = false,
     super.key,
   }) : settings = null;
 
@@ -120,6 +122,13 @@ class LightweightLiquidGlass extends StatefulWidget {
 
   /// Optional background capture key.
   final GlobalKey? backgroundKey;
+
+  /// Whether this surface sits over an iOS `PlatformView`.
+  ///
+  /// When `true`, forces [ClipRRect] (and circular-arc shader geometry) so
+  /// Flutter PR #177551 forwards the clip to the iOS `PlatformView` mutator
+  /// stack and prevents rectangular blur halos.
+  final bool platformViewBackdrop;
 
   // Cache the FragmentProgram (compiled shader code) globally
   static ui.FragmentProgram? _cachedProgram;
@@ -512,10 +521,14 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
     // instead of the full glass effect — visually identical to the old fallback
     // but with a stable Element identity.
 
+    final bool useSuperellipse =
+        !widget.platformViewBackdrop && widget.shape.isSuperellipse;
+
     final Widget effect = _LightweightGlassEffect(
       shader: shader,
       settings: settings,
       shape: widget.shape,
+      useSuperellipse: useSuperellipse,
       skipBlur: skipBlur,
       glowIntensity: widget.glowIntensity,
       densityFactor: widget.densityFactor,
@@ -534,13 +547,21 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       ),
     );
 
-    // ClipRRect matches lightweight_glass.frag's circular-arc RRect SDF
-    // boundary identically (eliminating the corner-shoulder clip/shader
-    // mismatch that occurs when a superellipse clip slices into a circular-arc
-    // SDF rim), and Flutter PR #177551 (3.41+) forwards ClipRRect to the iOS
-    // PlatformView mutator stack so BackdropFilter clips over PlatformViews.
+    // Over an iOS PlatformView, Flutter PR #177551 (3.41+) only forwards
+    // ClipRRect to the PlatformView mutator stack; off a PlatformView,
+    // ClipRSuperellipse matches lightweight_glass.frag's exact RSuperellipse
+    // SDF boundary when useSuperellipse is active.
+    if (widget.platformViewBackdrop && widget.shape is LiquidOval) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(9999.0),
+        child: effect,
+      );
+    }
     final shapeRadius = widget.shape.toBorderRadius();
     if (shapeRadius != null) {
+      if (useSuperellipse) {
+        return ClipRSuperellipse(borderRadius: shapeRadius, child: effect);
+      }
       return ClipRRect(borderRadius: shapeRadius, child: effect);
     }
     return ClipPath(
@@ -555,6 +576,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
     required this.shader,
     required this.settings,
     required this.shape,
+    required this.useSuperellipse,
     required this.skipBlur,
     required this.glowIntensity,
     required this.densityFactor,
@@ -569,6 +591,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
   final ui.FragmentShader? shader;
   final LiquidGlassSettings settings;
   final LiquidShape shape;
+  final bool useSuperellipse;
   final bool skipBlur;
   final double glowIntensity;
   final double densityFactor;
@@ -584,6 +607,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       shader: shader,
       settings: settings,
       shape: shape,
+      useSuperellipse: useSuperellipse,
       skipBlur: skipBlur,
       glowIntensity: glowIntensity,
       densityFactor: densityFactor,
@@ -604,6 +628,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       ..shader = shader
       ..settings = settings
       ..shape = shape
+      ..useSuperellipse = useSuperellipse
       ..skipBlur = skipBlur
       ..glowIntensity = glowIntensity
       ..densityFactor = densityFactor
@@ -621,6 +646,7 @@ class _RenderLightweightGlass extends RenderProxyBox
     required ui.FragmentShader? shader,
     required LiquidGlassSettings settings,
     required LiquidShape shape,
+    required bool useSuperellipse,
     required bool skipBlur,
     required double glowIntensity,
     required double densityFactor,
@@ -632,6 +658,7 @@ class _RenderLightweightGlass extends RenderProxyBox
   })  : _shader = shader,
         _settings = settings,
         _shape = shape,
+        _useSuperellipse = useSuperellipse,
         _skipBlur = skipBlur,
         _glowIntensity = glowIntensity,
         _densityFactor = densityFactor,
@@ -759,6 +786,13 @@ class _RenderLightweightGlass extends RenderProxyBox
   set backdropKey(BackdropKey? value) {
     if (identical(_backdropKey, value)) return;
     _backdropKey = value;
+    markNeedsPaint();
+  }
+
+  bool _useSuperellipse;
+  set useSuperellipse(bool value) {
+    if (_useSuperellipse == value) return;
+    _useSuperellipse = value;
     markNeedsPaint();
   }
 
@@ -1160,5 +1194,8 @@ class _RenderLightweightGlass extends RenderProxyBox
     shader.setFloat(index++, face.faceWhite);
     shader.setFloat(index++, face.faceMaxLuma);
     shader.setFloat(index++, face.faceFillAlpha);
+
+    // 43: uIsSuperellipse — 1.0 when clipped to ClipRSuperellipse.
+    shader.setFloat(index++, _useSuperellipse ? 1.0 : 0.0);
   }
 }

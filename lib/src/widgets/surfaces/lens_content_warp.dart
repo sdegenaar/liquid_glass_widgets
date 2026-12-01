@@ -30,6 +30,7 @@ class LensContentWarp extends StatefulWidget {
     required this.child,
     this.backdrop = const Color(0xFFF5F5F7),
     this.clipBehavior = Clip.antiAlias,
+    this.isSuperellipse = false,
     super.key,
   });
 
@@ -48,6 +49,9 @@ class LensContentWarp extends StatefulWidget {
   final Color backdrop;
 
   final Clip clipBehavior;
+
+  /// Whether the resting lens mask uses a continuous superellipse curve.
+  final bool isSuperellipse;
 
   final Widget child;
 
@@ -144,7 +148,8 @@ class _LensContentWarpState extends State<LensContentWarp> {
       ..setFloat(19, m[13])
       ..setFloat(20, widget.backdrop.r)
       ..setFloat(21, widget.backdrop.g)
-      ..setFloat(22, widget.backdrop.b);
+      ..setFloat(22, widget.backdrop.b)
+      ..setFloat(23, widget.isSuperellipse ? 1.0 : 0.0);
     return ui.ImageFilter.shader(shader);
   }
 
@@ -161,7 +166,11 @@ class _LensContentWarpState extends State<LensContentWarp> {
         // shader pass every 120 Hz drag frame.
         return ClipPath(
           clipBehavior: warping ? Clip.none : widget.clipBehavior,
-          clipper: _LensClipper(widget.lensGeometry, clipToLens: !warping),
+          clipper: _LensClipper(
+            widget.lensGeometry,
+            clipToLens: !warping,
+            isSuperellipse: widget.isSuperellipse,
+          ),
           child: ImageFiltered(
             enabled: warping,
             imageFilter: warping ? _filterFor(size) : _identity,
@@ -191,15 +200,30 @@ class _LensContentWarpState extends State<LensContentWarp> {
 }
 
 class _LensClipper extends CustomClipper<Path> {
-  _LensClipper(this.lensGeometry, {required this.clipToLens});
+  _LensClipper(
+    this.lensGeometry, {
+    required this.clipToLens,
+    required this.isSuperellipse,
+  });
 
   final LensGeometryResolver lensGeometry;
   final bool clipToLens;
+  final bool isSuperellipse;
 
   @override
   Path getClip(Size size) {
     if (!clipToLens) return Path()..addRect(Offset.zero & size);
     final lens = lensGeometry(size);
+    if (isSuperellipse) {
+      return (Path()
+            ..addRSuperellipse(
+              RSuperellipse.fromRectAndRadius(
+                lens.rrect.outerRect,
+                lens.rrect.tlRadius,
+              ),
+            ))
+          .transform(lens.transform.storage);
+    }
     return (Path()..addRRect(lens.rrect)).transform(lens.transform.storage);
   }
 

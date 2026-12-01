@@ -80,7 +80,7 @@ void main() {
     final asym = _body(sdf, 'float sdfSquircleAsym(');
     final shortcut = asym.indexOf('if (rTop == rBottom)');
     expect(shortcut, isNonNegative);
-    expect(shortcut, lessThan(asym.indexOf('squircleShape(')));
+    expect(shortcut, lessThan(asym.indexOf('sdfSquircle(p, b, rBottom)')));
     expect(asym, contains('return sdfSquircle(p, b, rTop);'));
   });
 }

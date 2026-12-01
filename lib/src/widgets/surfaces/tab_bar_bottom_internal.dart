@@ -585,7 +585,9 @@ class TabIndicator extends StatefulWidget {
     this.backgroundQuality,
     required this.barHeight,
     required this.barBorderRadius,
+    this.barShape,
     this.indicatorBorderRadius,
+    this.indicatorShape,
     required this.tabPadding,
     required this.magnification,
     required this.innerBlur,
@@ -646,7 +648,9 @@ class TabIndicator extends StatefulWidget {
   final GlassQuality? backgroundQuality;
   final double barHeight;
   final double barBorderRadius;
+  final LiquidShape? barShape;
   final double? indicatorBorderRadius;
+  final LiquidShape? indicatorShape;
   final EdgeInsetsGeometry tabPadding;
   final double magnification;
   final double innerBlur;
@@ -729,17 +733,19 @@ class TabIndicatorState extends State<TabIndicator>
   final GlobalKey _unselectedTabsKey = GlobalKey();
 
   // Cached shape to avoid recreation on every animation frame
-  late LiquidRoundedRectangle _barShape =
-      LiquidRoundedRectangle(borderRadius: widget.barBorderRadius);
+  late LiquidShape _barShape = widget.barShape ??
+      LiquidRoundedSuperellipse(borderRadius: widget.barBorderRadius);
 
   @override
   void didUpdateWidget(covariant TabIndicator oldWidget) {
     super.didUpdateWidget(oldWidget);
     updateTabAlignIfNeeded(oldWidget.tabIndex, oldWidget.tabCount);
 
-    // Update cached shape if border radius changes
-    if (oldWidget.barBorderRadius != widget.barBorderRadius) {
-      _barShape = LiquidRoundedRectangle(borderRadius: widget.barBorderRadius);
+    // Update cached shape if shape or border radius changes
+    if (oldWidget.barShape != widget.barShape ||
+        oldWidget.barBorderRadius != widget.barBorderRadius) {
+      _barShape = widget.barShape ??
+          LiquidRoundedSuperellipse(borderRadius: widget.barBorderRadius);
     }
   }
 
@@ -769,6 +775,11 @@ class TabIndicatorState extends State<TabIndicator>
                 0.0,
                 GlassDefaults.capsuleRadius,
               ));
+    final indicatorShape = widget.indicatorShape ??
+        LiquidRoundedSuperellipse(borderRadius: indicatorRadius);
+    final effectiveIndicatorRadius = indicatorShape.effectiveRadius.isFinite
+        ? indicatorShape.effectiveRadius
+        : indicatorRadius;
 
     final enablePlatterMotion = enableBarPlatterMotion;
 
@@ -873,7 +884,9 @@ class TabIndicatorState extends State<TabIndicator>
                                 targetAlignment: Alignment(targetAlignment, 0),
                                 thickness: 0.0,
                                 velocity: 0.0,
-                                indicatorRadius: indicatorRadius,
+                                indicatorShape: indicatorShape,
+                                effectiveIndicatorRadius:
+                                    effectiveIndicatorRadius,
                                 indicatorColor: indicatorColor,
                                 effectiveVisible: false,
                               );
@@ -900,7 +913,9 @@ class TabIndicatorState extends State<TabIndicator>
                                   thickness: thickness,
                                   velocity: velocity,
                                   jelly: jelly,
-                                  indicatorRadius: indicatorRadius,
+                                  indicatorShape: indicatorShape,
+                                  effectiveIndicatorRadius:
+                                      effectiveIndicatorRadius,
                                   indicatorColor: indicatorColor,
                                   effectiveVisible: effectiveVisible,
                                 );
@@ -912,7 +927,9 @@ class TabIndicatorState extends State<TabIndicator>
                                   velocity: velocity,
                                   jelly: jelly,
                                   jellyTransform: jellyTransform,
-                                  indicatorRadius: indicatorRadius,
+                                  indicatorShape: indicatorShape,
+                                  effectiveIndicatorRadius:
+                                      effectiveIndicatorRadius,
                                   indicatorColor: indicatorColor,
                                   effectiveVisible: effectiveVisible,
                                   isResting: thickness < 0.01 &&
@@ -954,10 +971,9 @@ class TabIndicatorState extends State<TabIndicator>
         clipBehavior: Clip.antiAlias,
         clipper: _InverseBarClipper(_barShape),
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius:
-                GlassDefaults.safeBorderRadius(widget.barBorderRadius),
-            boxShadow: shadows,
+          decoration: ShapeDecoration(
+            shape: _barShape,
+            shadows: shadows,
           ),
         ),
       ),
@@ -992,7 +1008,8 @@ class TabIndicatorState extends State<TabIndicator>
     required double thickness,
     required double velocity,
     IndicatorJelly? jelly,
-    required double indicatorRadius,
+    required LiquidShape indicatorShape,
+    required double effectiveIndicatorRadius,
     required Color indicatorColor,
     required bool effectiveVisible,
   }) {
@@ -1049,7 +1066,8 @@ class TabIndicatorState extends State<TabIndicator>
               padding: const EdgeInsets.all(4),
               expansion: widget.indicatorExpansion,
               settings: widget.indicatorSettings,
-              borderRadius: indicatorRadius,
+              shape: indicatorShape,
+              borderRadius: effectiveIndicatorRadius,
               pinchStrength: widget.indicatorPinchStrength,
               backgroundKey: widget.platformViewBackdrop
                   ? _iconLayerKey
@@ -1089,7 +1107,8 @@ class TabIndicatorState extends State<TabIndicator>
     required double velocity,
     IndicatorJelly? jelly,
     required Matrix4 jellyTransform,
-    required double indicatorRadius,
+    required LiquidShape indicatorShape,
+    required double effectiveIndicatorRadius,
     required Color indicatorColor,
     required bool effectiveVisible,
     required bool isResting,
@@ -1111,7 +1130,8 @@ class TabIndicatorState extends State<TabIndicator>
       expansion: resolvedExpansion,
       transform: jellyTransform,
       jelly: jelly,
-      borderRadius: indicatorRadius * 2,
+      borderRadius: effectiveIndicatorRadius * 2,
+      isSuperellipse: indicatorShape.isSuperellipse,
     );
     final selectedContent = Container(
       padding: widget.tabPadding,
@@ -1137,7 +1157,8 @@ class TabIndicatorState extends State<TabIndicator>
             expansion: resolvedExpansion,
             transform: jellyTransform,
             jelly: jelly,
-            borderRadius: indicatorRadius * 2,
+            borderRadius: effectiveIndicatorRadius * 2,
+            isSuperellipse: indicatorShape.isSuperellipse,
             inverse: true,
           ),
           child: Container(
@@ -1198,7 +1219,8 @@ class TabIndicatorState extends State<TabIndicator>
                     padding: const EdgeInsets.all(4),
                     expansion: widget.indicatorExpansion,
                     settings: widget.indicatorSettings,
-                    borderRadius: indicatorRadius,
+                    shape: indicatorShape,
+                    borderRadius: effectiveIndicatorRadius,
                     backgroundKey: widget.platformViewBackdrop
                         ? _iconLayerKey
                         : widget.backgroundKey,
@@ -1243,7 +1265,8 @@ class TabIndicatorState extends State<TabIndicator>
             expansion:
                 widget.indicatorExpansion.resolve(Directionality.of(context)),
             settings: widget.indicatorSettings,
-            borderRadius: indicatorRadius,
+            shape: indicatorShape,
+            borderRadius: effectiveIndicatorRadius,
             pinchStrength: widget.indicatorPinchStrength,
             backgroundKey: widget.platformViewBackdrop
                 ? _iconLayerKey
@@ -1264,6 +1287,7 @@ class TabIndicatorState extends State<TabIndicator>
                   optics: nativeLens,
                   lift: thickness,
                   clipBehavior: clipBehavior,
+                  isSuperellipse: indicatorShape.isSuperellipse,
                   backdrop: GlassTheme.brightnessOf(context) == Brightness.dark
                       ? const Color(0xFF2A2A2C)
                       : const Color(0xFFF5F5F7),
@@ -1311,7 +1335,8 @@ class TabIndicatorState extends State<TabIndicator>
                 expansion: widget.indicatorExpansion
                     .resolve(Directionality.of(context)),
                 settings: widget.indicatorSettings,
-                borderRadius: indicatorRadius,
+                shape: indicatorShape,
+                borderRadius: effectiveIndicatorRadius,
               ),
           ],
         ],

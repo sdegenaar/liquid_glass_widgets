@@ -1238,5 +1238,8 @@ class _RenderInteractiveIndicator extends RenderProxyBox {
 
     // Slot 38: uFresnelStrength — grazing-angle Fresnel rim strength [0..∞].
     _shader.setFloat(index++, _settings.fresnelStrength.clamp(0.0, 10.0));
+
+    // Slot 39: uIsSuperellipse — 1.0 for continuous superellipse shapes.
+    _shader.setFloat(index++, _shape.isSuperellipse ? 1.0 : 0.0);
   }
 }

@@ -649,4 +649,274 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('AnimatedGlassIndicator — shape resolution and painters', () {
+    testWidgets(
+        'default AnimatedGlassIndicator resolves GlassEffect.shape and '
+        'resting ShapeDecoration.shape to LiquidRoundedSuperellipse',
+        (tester) async {
+      const configuredRadius = 24.0;
+      const expectedShape = LiquidRoundedSuperellipse(
+        borderRadius: configuredRadius,
+      );
+
+      // Resting state (thickness = 0.0): DecoratedBox carries expectedShape and
+      // innerBlur keeps ClipRRect with safeBorderRadius(configuredRadius).
+      await tester.pumpWidget(
+        _wrap(
+          const AnimatedGlassIndicator(
+            velocity: 0.0,
+            itemCount: 3,
+            alignment: Alignment.center,
+            thickness: 0.0,
+            quality: GlassQuality.standard,
+            indicatorColor: Colors.blue,
+            isBackgroundIndicator: false,
+            borderRadius: configuredRadius,
+            innerBlur: 4.0,
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final restingDecoratedBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(restingDecoratedBox.decoration, isA<ShapeDecoration>());
+      expect(
+        (restingDecoratedBox.decoration as ShapeDecoration).shape,
+        expectedShape,
+      );
+
+      final blurClip = tester.widget<ClipRRect>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(ClipRRect),
+        ),
+      );
+      expect(blurClip.borderRadius, BorderRadius.circular(configuredRadius));
+      expect(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(ClipRSuperellipse),
+        ),
+        findsNothing,
+      );
+
+      // Active state (thickness = 0.8 > 0.01) in light mode with explicit
+      // shadows + inner shadow: GlassEffect receives expectedShape and both
+      // superellipse shadow painters render cleanly.
+      await tester.pumpWidget(
+        createTestApp(
+          theme: ThemeData(brightness: Brightness.light),
+          child: const GlassTheme(
+            data: GlassThemeData(brightness: Brightness.light),
+            child: SizedBox(
+              width: 400,
+              height: 80,
+              child: Stack(
+                children: [
+                  AnimatedGlassIndicator(
+                    velocity: 0.0,
+                    itemCount: 3,
+                    alignment: Alignment.center,
+                    thickness: 0.8,
+                    quality: GlassQuality.standard,
+                    indicatorColor: Colors.blue,
+                    isBackgroundIndicator: false,
+                    borderRadius: configuredRadius,
+                    paintInnerShadow: true,
+                    settings: LiquidGlassSettings(
+                      shadow: [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 8,
+                          spreadRadius: 1,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final glass = tester.widget<GlassEffect>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(GlassEffect),
+        ),
+      );
+      expect(glass.shape, expectedShape);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'explicit LiquidRoundedRectangle overrides default shape and paints '
+        'cleanly in light and dark modes with shadows and inner shadow',
+        (tester) async {
+      const explicitShape = LiquidRoundedRectangle(borderRadius: 18);
+
+      Widget buildIndicator({
+        required Brightness brightness,
+        required double thickness,
+        LiquidShape? shape = explicitShape,
+        Color indicatorColor = Colors.blue,
+        GlassStyle style = GlassStyle.ios27,
+        Size containerSize = const Size(400, 80),
+      }) {
+        final themeData = style == GlassStyle.ios26
+            ? GlassThemeData.ios26(brightness: brightness)
+            : GlassThemeData.ios27(brightness: brightness);
+        return createTestApp(
+          theme: ThemeData(brightness: brightness),
+          child: GlassTheme(
+            data: themeData,
+            child: SizedBox(
+              width: containerSize.width,
+              height: containerSize.height,
+              child: Stack(
+                children: [
+                  AnimatedGlassIndicator(
+                    velocity: 0.0,
+                    itemCount: 3,
+                    alignment: Alignment.center,
+                    thickness: thickness,
+                    quality: GlassQuality.standard,
+                    indicatorColor: indicatorColor,
+                    isBackgroundIndicator: false,
+                    borderRadius: 30.0,
+                    shape: shape,
+                    innerBlur: 4.0,
+                    paintInnerShadow: true,
+                    shadows: const [
+                      BoxShadow(color: Colors.black12, blurRadius: 4),
+                    ],
+                    settings: const LiquidGlassSettings(
+                      shadow: [
+                        BoxShadow(
+                          color: Colors.black26,
+                          blurRadius: 8,
+                          spreadRadius: 1,
+                          offset: Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      }
+
+      // Transition state (thickness = 0.1): both resting DecoratedBox and
+      // active GlassEffect are mounted simultaneously.
+      await tester.pumpWidget(
+        buildIndicator(brightness: Brightness.light, thickness: 0.1),
+      );
+      await tester.pump();
+
+      final decoratedBox = tester.widget<DecoratedBox>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(DecoratedBox),
+        ),
+      );
+      expect(decoratedBox.decoration, isA<ShapeDecoration>());
+      expect(
+        (decoratedBox.decoration as ShapeDecoration).shape,
+        explicitShape,
+      );
+
+      final glassAtTransition = tester.widget<GlassEffect>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(GlassEffect),
+        ),
+      );
+      expect(glassAtTransition.shape, explicitShape);
+
+      final blurClip = tester.widget<ClipRRect>(
+        find.descendant(
+          of: find.byType(AnimatedGlassIndicator),
+          matching: find.byType(ClipRRect),
+        ),
+      );
+      expect(blurClip.borderRadius, BorderRadius.circular(18));
+      expect(tester.takeException(), isNull);
+
+      // Light mode at thickness = 0.8 with outer shadows + lens inner shadow.
+      await tester.pumpWidget(
+        buildIndicator(brightness: Brightness.light, thickness: 0.8),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<GlassEffect>(find.byType(GlassEffect)).shape,
+        explicitShape,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Toggle shape to default superellipse at thickness = 0.8 to exercise
+      // shouldRepaint(isSuperellipse) on outer and inner shadow painters,
+      // including tiny bounds guard.
+      await tester.pumpWidget(
+        buildIndicator(
+          brightness: Brightness.light,
+          thickness: 0.8,
+          shape: null,
+          containerSize: const Size(2, 2),
+        ),
+      );
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+
+      // Dark mode at thickness = 0.8 with explicit LiquidRoundedRectangle.
+      await tester.pumpWidget(
+        buildIndicator(brightness: Brightness.dark, thickness: 0.8),
+      );
+      await tester.pump();
+      expect(
+        tester.widget<GlassEffect>(find.byType(GlassEffect)).shape,
+        explicitShape,
+      );
+      expect(tester.takeException(), isNull);
+
+      // Default tab selection resting pill painter in light/dark/ios26 modes
+      // across both superellipse and rounded-rectangle shapes.
+      final defaultSelectionColor = CupertinoColors.white.withValues(alpha: .1);
+      for (final shape in <LiquidShape?>[null, explicitShape]) {
+        for (final brightness in Brightness.values) {
+          await tester.pumpWidget(
+            buildIndicator(
+              brightness: brightness,
+              thickness: 0.0,
+              shape: shape,
+              indicatorColor: defaultSelectionColor,
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+        await tester.pumpWidget(
+          buildIndicator(
+            brightness: Brightness.dark,
+            thickness: 0.0,
+            shape: shape,
+            style: GlassStyle.ios26,
+            indicatorColor: defaultSelectionColor,
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+    });
+  });
 }

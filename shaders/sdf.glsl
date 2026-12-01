@@ -49,6 +49,7 @@
 //   [base+6] bottomCornerRadius (bottom corners; equals [base+5] for symmetric)
 
 #include "gles_compat.glsl"
+#include "rsuperellipse_sdf.glsl"
 
 #ifndef MAX_SHAPES
 #define MAX_SHAPES 16
@@ -113,26 +114,16 @@ float squircleShape(vec2 p, vec2 b, float zone, float n) {
     return min(max(q.x, q.y), 0.0) + corner - zone;
 }
 
-// sdfSquircle: analytic squircle SDF with graceful degradation.
+// sdfSquircle: exact Flutter `RoundSuperellipseParam` SDF.
 //
-// CRITICAL: n (the Lamé exponent) is derived from the CLAMPED zone, not the
-// raw r*1.528 zone. This ensures the SDF's lighting and gradient match
-// Flutter's RoundedSuperellipseBorder path exactly:
-//
-//   Normal squircle  → zone = r*1.528 (unclamped) → n ≈ 3.26
-//   Partial clamp    → zone < r*1.528              → n smoothly decreases
-//   Full pill clamp  → zone = r (r ≥ half-height)  → n = 2.0 (pure circle)
-//
-// Without this, the shader draws a squarish SDF (n≈3.26) inside a clip that
-// Flutter already forced to a circle (n=2), causing the lighting/glow to
-// appear misaligned from the visual edge on pill-shaped squircles.
+// Evaluates Impeller's two-octant `RoundSuperellipseParam` curve (`top` and
+// `right` octants joined along the 45-degree corner bisector, with exact
+// superellipse-to-circular-arc tangent join `J`) blended into `sdfRRect`
+// beyond `0.65 * r` from the boundary so `sd == 0` matches `ClipRSuperellipse`
+// / `RoundedSuperellipseBorder` to machine precision across squares, rounded
+// rectangles, and wide/tall full pills (`r >= min(b.x, b.y)`).
 float sdfSquircle(in vec2 p, in vec2 b, in float r) {
-    float boxShort = min(b.x, b.y);
-    r    = min(r, boxShort);
-    float zone = min(r * 1.528, boxShort);
-    float base = 1.0 - 0.29289322 * (r / max(zone, 1e-4));
-    float n    = -1.0 / log2(clamp(base, 0.5, 0.9999));
-    return squircleShape(p, b, zone, n);
+    return rseSDF(p, b, r);
 }
 
 float sdfSquircleAsym(in vec2 p, in vec2 b, in float rTop, in float rBottom) {
@@ -141,20 +132,8 @@ float sdfSquircleAsym(in vec2 p, in vec2 b, in float rTop, in float rBottom) {
     if (rTop == rBottom) {
         return sdfSquircle(p, b, rTop);
     }
-    float boxShort = min(b.x, b.y);
-    rTop    = min(rTop,    boxShort);
-    rBottom = min(rBottom, boxShort);
-
-    float zoneT = min(rTop    * 1.528, boxShort);
-    float baseT = 1.0 - 0.29289322 * (rTop    / max(zoneT, 1e-4));
-    float nT    = -1.0 / log2(clamp(baseT, 0.5, 0.9999));
-    float dT    = squircleShape(p, b, zoneT, nT);
-
-    float zoneB = min(rBottom * 1.528, boxShort);
-    float baseB = 1.0 - 0.29289322 * (rBottom / max(zoneB, 1e-4));
-    float nB    = -1.0 / log2(clamp(baseB, 0.5, 0.9999));
-    float dB    = squircleShape(p, b, zoneB, nB);
-
+    float dT = sdfSquircle(p, b, rTop);
+    float dB = sdfSquircle(p, b, rBottom);
     float t = smoothstep(-2.0, 2.0, p.y);
     return mix(dT, dB, t);
 }
@@ -211,31 +190,7 @@ vec3 sdfRRectAsymGrad(in vec2 p, in vec2 b, in float rTop, in float rBottom) {
 }
 
 vec3 sdfSquircleGrad(in vec2 p, in vec2 b, in float r) {
-    float boxShort = min(b.x, b.y);
-    r = min(r, boxShort);
-    float zone = min(r * 1.528, boxShort);
-    float base = 1.0 - 0.29289322 * (r / max(zone, 1e-4));
-    float n = -1.0 / log2(clamp(base, 0.5, 0.9999));
-    vec2 q = abs(p) - b + zone;
-    vec2 m = max(q, 0.0);
-    float M = max(m.x, m.y);
-    float corner = 0.0;
-    vec2 gLocal;
-    if (M > 1e-4) {
-        vec2 mNorm = m / M;
-        float mx = fastPow(mNorm.x, n);
-        float my = fastPow(mNorm.y, n);
-        corner = M * fastPow(mx + my, 1.0 / n);
-        vec2 dg = vec2(
-            mNorm.x > 1e-4 ? fastPow(mNorm.x, n - 1.0) : 0.0,
-            mNorm.y > 1e-4 ? fastPow(mNorm.y, n - 1.0) : 0.0);
-        float dgLen = length(dg);
-        gLocal = dgLen > 1e-4 ? (dg / dgLen) : (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
-    } else {
-        gLocal = q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
-    }
-    float d = min(max(q.x, q.y), 0.0) + corner - zone;
-    return vec3(d, _safeSign(p) * gLocal);
+    return rseSDFGrad(p, b, r);
 }
 
 vec3 sdfSquircleAsymGrad(in vec2 p, in vec2 b, in float rTop, in float rBottom) {

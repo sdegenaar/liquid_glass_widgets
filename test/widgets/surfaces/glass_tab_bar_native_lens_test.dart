@@ -431,6 +431,20 @@ void main() {
       expect(uniforms[3], 1.0);
       expect(uniforms[4], closeTo(8.1, 1e-9));
       expect(uniforms[5], closeTo(42, 1e-9));
+      expect(uniforms[6], 0.0);
+
+      final seUniforms = LiquidGlassRenderObject.lensWarpUniforms(
+        (
+          displacement: 9.0,
+          bevel: 36.0,
+          ovalization: 0.5,
+          aberration: 2.7,
+          aberrationBand: 14.0,
+        ),
+        3,
+        isSuperellipse: true,
+      );
+      expect(seUniforms[6], 1.0);
     });
   });
 }

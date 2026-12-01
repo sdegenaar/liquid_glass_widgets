@@ -7,6 +7,7 @@
 
 #include <flutter/runtime_effect.glsl>
 #include "gles_compat.glsl"
+#include "rsuperellipse_sdf.glsl"
 
 precision highp float;
 
@@ -67,6 +68,9 @@ uniform vec4 uRimConfig;
 
 // 38: Grazing-angle Fresnel rim strength [0..∞].
 uniform float uFresnelStrength;
+
+// 39: 1.0 when the indicator uses Flutter's continuous `RSuperellipse` shape.
+uniform float uIsSuperellipse;
 
 out vec4 fragColor;
 
@@ -150,8 +154,14 @@ void main() {
   // Using a standard high-fidelity Rounded Rectangle SDF for lighting stability.
   
   vec2 halfSize = uSize * 0.5;
-  vec2 q = abs(localLogical - halfSize) - halfSize + uCornerRadius;
-  float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerRadius;
+  vec2 pShape = localLogical - halfSize;
+  vec3 rseInd = (uIsSuperellipse > 0.5)
+      ? rseSDFGrad(pShape, halfSize, uCornerRadius)
+      : vec3(0.0);
+  vec2 q = abs(pShape) - halfSize + uCornerRadius;
+  float dist = (uIsSuperellipse > 0.5)
+      ? rseInd.x
+      : (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerRadius);
 
   // Anti-aliasing: smooth transition at edge
   float smoothing = 1.0 / uScale.x;
@@ -167,14 +177,16 @@ void main() {
   // SURFACE NORMAL
   // ==========================================================================
   vec2 innerHalfSize = halfSize - uCornerRadius;
-  vec2 p = localLogical - halfSize;
+  vec2 p = pShape;
   vec2 closestOnSkeleton = clamp(p, -innerHalfSize, innerHalfSize);
   vec2 toEdge = p - closestOnSkeleton;
   float edgeLen = length(toEdge);
   // Reuse edgeLen for the division — normalize(toEdge) would recompute length()
   // internally. Dividing by the already-computed scalar saves one length() call
   // per fragment in the surface normal path.
-  vec2 surfaceNormal = (edgeLen > 0.001) ? (toEdge / edgeLen) : vec2(0.0);
+  vec2 surfaceNormal = (uIsSuperellipse > 0.5)
+      ? ((dist > -uCornerRadius + 0.001) ? rseInd.yz : vec2(0.0))
+      : ((edgeLen > 0.001) ? (toEdge / edgeLen) : vec2(0.0));
   
   // ==========================================================================
   // BACKGROUND REFRACTION (THE MAIN EFFECT)

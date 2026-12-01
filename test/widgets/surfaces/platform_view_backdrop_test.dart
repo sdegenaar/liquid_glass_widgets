@@ -105,6 +105,109 @@ void main() {
     });
 
     testWidgets(
+        'GlassTabBar.bottom(platformViewBackdrop: true) clips BackdropFilter with ClipRRect and not ClipRSuperellipse',
+        (tester) async {
+      await tester.pumpWidget(createTestApp(
+        child: SizedBox(
+          height: 90,
+          width: 400,
+          child: GlassTabBar.bottom(
+            tabs: _tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            quality: GlassQuality.premium,
+            platformViewBackdrop: true,
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      final adaptiveGlass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(GlassTabBar),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(adaptiveGlass.shape, isA<LiquidRoundedSuperellipse>());
+
+      final backdropFilter = find.descendant(
+        of: find.byType(GlassTabBar),
+        matching: find.byType(BackdropFilter),
+      );
+      expect(backdropFilter, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: backdropFilter,
+          matching: find.descendant(
+            of: find.byType(AdaptiveGlass),
+            matching: find.byType(ClipRRect),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(GlassTabBar),
+          matching: find.byType(ClipRSuperellipse),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
+        'GlassTabBar.bottom(platformViewBackdrop: false) clips frosted fallback with ClipRSuperellipse',
+        (tester) async {
+      await tester.pumpWidget(createTestApp(
+        child: SizedBox(
+          height: 90,
+          width: 400,
+          child: GlassTabBar.bottom(
+            tabs: _tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            quality: GlassQuality.minimal,
+            platformViewBackdrop: false,
+          ),
+        ),
+      ));
+      await tester.pump();
+
+      final adaptiveGlass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(GlassTabBar),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(adaptiveGlass.shape, isA<LiquidRoundedSuperellipse>());
+
+      final backdropFilter = find.descendant(
+        of: find.byType(GlassTabBar),
+        matching: find.byType(BackdropFilter),
+      );
+      expect(backdropFilter, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: backdropFilter,
+          matching: find.descendant(
+            of: find.byType(AdaptiveGlass),
+            matching: find.byType(ClipRSuperellipse),
+          ),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.ancestor(
+          of: backdropFilter,
+          matching: find.descendant(
+            of: find.byType(AdaptiveGlass),
+            matching: find.byType(ClipRRect),
+          ),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets(
         'GlassContainer(platformViewBackdrop) forwards to AdaptiveGlass',
         (tester) async {
       // The flag threads GlassContainer → AdaptiveGlass, forcing the

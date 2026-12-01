@@ -205,6 +205,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     double verticalPadding = 20,
     double barHeight = 62,
     double barBorderRadius = _kDefaultBottomBorderRadius,
+    LiquidShape? barShape,
     EdgeInsetsGeometry tabPadding = const EdgeInsets.symmetric(horizontal: 4),
     double iconLabelSpacing = 4,
     bool enableBlend = true,
@@ -238,6 +239,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     GlobalKey? backgroundKey,
     double? tabWidth,
     double? indicatorBorderRadius,
+    LiquidShape? indicatorShape,
     EdgeInsetsGeometry indicatorExpansion =
         const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
     Color? interactionGlowColor,
@@ -266,6 +268,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
           verticalPadding: verticalPadding,
           barHeight: barHeight,
           barBorderRadius: barBorderRadius,
+          barShape: barShape,
           tabPadding: tabPadding,
           iconLabelSpacing: iconLabelSpacing,
           enableBlend: enableBlend,
@@ -299,6 +302,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
           backgroundKey: backgroundKey,
           tabWidth: tabWidth,
           indicatorBorderRadius: indicatorBorderRadius,
+          indicatorShape: indicatorShape,
           indicatorExpansion: indicatorExpansion,
           interactionGlowColor: interactionGlowColor,
           interactionGlowRadius: interactionGlowRadius,
@@ -347,6 +351,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     double verticalPadding = 0,
     double barHeight = 40,
     double barBorderRadius = 100,
+    LiquidShape? barShape,
     double labelFontSize = 13,
     double? iconSize = 18,
     EdgeInsetsGeometry tabPadding = const EdgeInsets.symmetric(horizontal: 8),
@@ -355,7 +360,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     // No magnification for compact label-centric layout
     double? magnification = 1.0,
     double innerBlur = 0.0,
-    // Standard shared params
+    // Standard params
     double spacing = 4,
     double blendAmount = 10,
     bool enableBlend = true,
@@ -367,6 +372,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
     IndicatorJellyPhysics? indicatorJelly,
     IndicatorLensOptics? indicatorLens,
     double? indicatorBorderRadius,
+    LiquidShape? indicatorShape,
     Color? selectedIconColor,
     Color? unselectedIconColor,
     Color? selectedLabelColor,
@@ -409,6 +415,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
           verticalPadding: verticalPadding,
           barHeight: barHeight,
           barBorderRadius: barBorderRadius,
+          barShape: barShape,
           labelFontSize: labelFontSize,
           iconSize: iconSize,
           tabPadding: tabPadding,
@@ -426,6 +433,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
           indicatorJelly: indicatorJelly,
           indicatorLens: indicatorLens,
           indicatorBorderRadius: indicatorBorderRadius,
+          indicatorShape: indicatorShape,
           selectedIconColor: selectedIconColor,
           unselectedIconColor: unselectedIconColor,
           selectedLabelColor: selectedLabelColor,
@@ -849,6 +857,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
       this.verticalPadding = 20,
       this.barHeight = 62,
       this.barBorderRadius = _kDefaultBottomBorderRadius,
+      this.barShape,
       this.tabPadding = const EdgeInsets.symmetric(horizontal: 4),
       this.iconLabelSpacing = 4,
       this.enableBlend = true,
@@ -865,6 +874,7 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
       this.textStyle,
       this.tabWidth,
       this.indicatorBorderRadius,
+      this.indicatorShape,
       this.extraButton,
       this.interactionBehavior = GlassInteractionBehavior.full,
       this.pressScale,
@@ -1065,6 +1075,14 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
   /// Corner radius of the pill (bottom/searchable). Defaults to 32.
   final double barBorderRadius;
 
+  /// Optional custom shape for the tab bar pill surface (`bottom` and `inline`
+  /// placements).
+  ///
+  /// When null, defaults to [LiquidRoundedSuperellipse] using
+  /// [barBorderRadius]. Pass [LiquidRoundedRectangle] when circular capsule or
+  /// rounded-rectangle corners are desired.
+  final LiquidShape? barShape;
+
   /// Internal padding within the tab pill. Defaults to 4 px horizontal.
   final EdgeInsetsGeometry tabPadding;
 
@@ -1126,6 +1144,14 @@ class GlassTabBar extends StatefulWidget with GlassDynamicPreferredSize {
 
   /// Override border radius for the indicator. Null = inherits from barBorderRadius.
   final double? indicatorBorderRadius;
+
+  /// Optional custom shape for the sliding selection indicator pill (`bottom`
+  /// and `inline` placements).
+  ///
+  /// When null, defaults to [LiquidRoundedSuperellipse] using the resolved
+  /// indicator corner radius. Pass [LiquidRoundedRectangle] when circular
+  /// capsule or rounded-rectangle corners are desired.
+  final LiquidShape? indicatorShape;
 
   /// Optional extra action button (bottom/searchable only).
   final GlassTabBarExtraButton? extraButton;
@@ -1519,6 +1545,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       verticalPadding: widget.verticalPadding,
       barHeight: widget.barHeight,
       barBorderRadius: widget.barBorderRadius,
+      barShape: widget.barShape,
       tabPadding: widget.tabPadding,
       iconLabelSpacing: _resolveIconLabelSpacing(context),
       enableBlend: widget.enableBlend,
@@ -1551,6 +1578,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       backgroundKey: widget.backgroundKey,
       tabWidth: widget.tabWidth,
       indicatorBorderRadius: widget.indicatorBorderRadius,
+      indicatorShape: widget.indicatorShape,
       indicatorExpansion: _resolveIndicatorExpansion(context),
       interactionGlowColor: widget.interactionGlowColor,
       interactionGlowRadius: widget.interactionGlowRadius,
@@ -1580,6 +1608,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       verticalPadding: widget.verticalPadding,
       barHeight: widget.barHeight,
       barBorderRadius: widget.barBorderRadius,
+      barShape: widget.barShape,
       tabPadding: widget.tabPadding,
       iconLabelSpacing: _resolveIconLabelSpacing(context),
       enableBlend: widget.enableBlend,
@@ -1612,6 +1641,7 @@ class _GlassTabBarState extends State<GlassTabBar> {
       backgroundKey: widget.backgroundKey,
       tabWidth: widget.tabWidth,
       indicatorBorderRadius: widget.indicatorBorderRadius,
+      indicatorShape: widget.indicatorShape,
       indicatorExpansion: _resolveIndicatorExpansion(context),
       interactionGlowColor: widget.interactionGlowColor,
       interactionGlowRadius: widget.interactionGlowRadius,

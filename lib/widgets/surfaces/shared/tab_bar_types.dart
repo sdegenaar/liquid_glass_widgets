@@ -81,6 +81,7 @@ class JellyClipper extends CustomClipper<Path> {
     required this.transform,
     required this.borderRadius,
     this.inverse = false,
+    this.isSuperellipse = false,
     this.jelly,
     this.clampExpansionToTrack = false,
     this.indicatorPadding = const EdgeInsets.all(4.0),
@@ -109,6 +110,10 @@ class JellyClipper extends CustomClipper<Path> {
 
   /// Whether the clipper is inverted.
   final bool inverse;
+
+  /// Whether the clipped indicator silhouette uses a continuous superellipse
+  /// curve ([RSuperellipse]) rather than a circular [RRect].
+  final bool isSuperellipse;
 
   /// Native-style jelly deformation. When non-null it replaces [transform]
   /// so the mask matches the lens exactly.
@@ -147,8 +152,16 @@ class JellyClipper extends CustomClipper<Path> {
   @override
   Path getClip(Size size) {
     final lens = lensGeometry(size);
-    final indicatorPath =
-        (Path()..addRRect(lens.rrect)).transform(lens.transform.storage);
+    final indicatorPath = isSuperellipse
+        ? (Path()
+              ..addRSuperellipse(
+                RSuperellipse.fromRectAndRadius(
+                  lens.rrect.outerRect,
+                  lens.rrect.tlRadius,
+                ),
+              ))
+            .transform(lens.transform.storage)
+        : (Path()..addRRect(lens.rrect)).transform(lens.transform.storage);
 
     if (inverse) {
       // The inverse mask only has to cut the lens out. Its outer rectangle is
@@ -286,6 +299,7 @@ class JellyClipper extends CustomClipper<Path> {
         exactOffset == oldClipper.exactOffset;
     if (itemCount == oldClipper.itemCount &&
         inverse == oldClipper.inverse &&
+        isSuperellipse == oldClipper.isSuperellipse &&
         borderRadius == oldClipper.borderRadius &&
         expansion == oldClipper.expansion &&
         transform == oldClipper.transform &&
@@ -311,6 +325,7 @@ class JellyClipper extends CustomClipper<Path> {
         direction != oldClipper.direction ||
         !exactMatch ||
         borderRadius != oldClipper.borderRadius ||
+        isSuperellipse != oldClipper.isSuperellipse ||
         inverse != oldClipper.inverse;
   }
 }

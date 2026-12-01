@@ -84,7 +84,7 @@ void main() {
     // rimDist == uThickness) and far exterior (> 2 px outside AA rim).
     bool unitGradBound = (numShapes == 1) && (uShapeData[0] != 2.0) &&
                          (uShapeData[5] == uShapeData[6]);
-    if (unitGradBound && uThickness > 0.0 && sd < -(uThickness + edgePad + smoothing)) {
+    if (unitGradBound && uThickness > 0.0 && sd < -(uThickness + edgePad + smoothing + 2.0)) {
         fragColor = encodeGeometryData(vec2(0.0), uThickness, uThickness, 1.0);
     } else if (unitGradBound && sd > (smoothing + edgePad + 2.0)) {
         fragColor = encodeGeometryData(vec2(0.0), 0.0, uThickness, 0.0);
@@ -145,9 +145,11 @@ void main() {
         float n_sin = sqrt(max(0.0, 1.0 - n_cos * n_cos));
 
         // True surface normal from the SDF gradient — this is what we store.
-        // In blend-group neck zones the displacement vector diverges from this
-        // normal, which is why storing the normal (not displacement) fixes lighting.
-        vec2 normalXY = useNativePlatterGrad
+        // Single shapes use unit `surfaceDir` so pseudo-SDFs with |∇sd| < 1
+        // (e.g. anisotropic full-pill squircles at pill tips) keep full 3D rim
+        // tilt; multi-shape blend-group saddle zones keep raw `(dx, dy)` so
+        // `gradMag -> 0` smoothly relaxes the saddle normal toward +Z.
+        vec2 normalXY = (useNativePlatterGrad || numShapes == 1)
             ? (surfaceDir * n_cos)
             : vec2(dx * n_cos, dy * n_cos);
         vec3 normal = normalize(vec3(normalXY, n_sin));

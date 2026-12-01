@@ -657,7 +657,14 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
               // Slot 45: uBodyShade.
               settings.effectiveBodyShade.clamp(0.0, 1.0),
               // Slots 46-53: uNativeLens + uNativeAberration.
-              ...lensWarpUniforms(settings.lensWarp, dpr),
+              ...lensWarpUniforms(
+                settings.lensWarp,
+                dpr,
+                isSuperellipse: _shapesWithGeometry.length == 1 &&
+                    _shapesWithGeometry.first.$2.shapes.length == 1 &&
+                    _shapesWithGeometry
+                        .first.$2.shapes.first.shape.isSuperellipse,
+              ),
               // Slots 54-61: uFace + uFaceExtra.
               ...resolvedFaceOptics.uFace,
               ...resolvedFaceOptics.uFaceExtra,
@@ -777,7 +784,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// (`uNativeLens`: displacement, bevel, ovalization, on) and its channel
   /// split (`uNativeAberration`: amount, band), in physical pixels.
   @visibleForTesting
-  static List<double> lensWarpUniforms(GlassLensWarp? warp, double dpr) {
+  static List<double> lensWarpUniforms(
+    GlassLensWarp? warp,
+    double dpr, {
+    bool isSuperellipse = false,
+  }) {
     if (warp == null) return const [0, 0, 0, 0, 0, 0, 0, 0];
     return [
       warp.displacement * dpr,
@@ -786,7 +797,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       1.0,
       warp.aberration * dpr,
       warp.aberrationBand * dpr,
-      0.0,
+      isSuperellipse ? 1.0 : 0.0,
       0.0,
     ];
   }
@@ -948,7 +959,13 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           // Slot 45: uBodyShade.
           settings.effectiveBodyShade.clamp(0.0, 1.0),
           // Slots 46-53: uNativeLens + uNativeAberration.
-          ...lensWarpUniforms(settings.lensWarp, dpr),
+          ...lensWarpUniforms(
+            settings.lensWarp,
+            dpr,
+            isSuperellipse: shapes.length == 1 &&
+                shapes.first.$2.shapes.length == 1 &&
+                shapes.first.$2.shapes.first.shape.isSuperellipse,
+          ),
           // Slots 54-61: uFace + uFaceExtra.
           ...resolvedFaceOptics.uFace,
           ...resolvedFaceOptics.uFaceExtra,

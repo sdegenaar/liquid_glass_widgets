@@ -29,6 +29,7 @@
 precision highp float;
 
 #include <flutter/runtime_effect.glsl>
+#include "rsuperellipse_sdf.glsl"
 
 // Slots 0-1: uSize — size of the filtered texture in physical pixels. Set by
 // the engine.
@@ -52,6 +53,9 @@ uniform vec2 uJellyT;
 // light lens fringes blue and orange; splitting the content alone, over
 // nothing, would leave it grey.
 uniform vec3 uBackdrop;
+// Slot 23: uIsSuperellipse — 1.0 when the lifted lens uses Flutter's continuous
+// `RSuperellipse` silhouette, 0.0 for circular `RRect`.
+uniform float uIsSuperellipse;
 
 uniform sampler2D uTexture;
 
@@ -63,6 +67,9 @@ float lensSd(vec2 local) {
     vec2 p = local - uLens.xy;
     vec2 halfSize = max(uLens.zw, vec2(0.5));
     float radius = min(uWarp.x, min(halfSize.x, halfSize.y));
+    if (uIsSuperellipse > 0.5) {
+        return rseSDF(p, halfSize, radius);
+    }
     vec2 q = abs(p) - halfSize + vec2(radius);
     return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
 }
@@ -74,16 +81,23 @@ float lensDistance(vec2 local, out vec2 normal) {
     vec2 p = local - uLens.xy;
     vec2 halfSize = max(uLens.zw, vec2(0.5));
     float radius = min(uWarp.x, min(halfSize.x, halfSize.y));
-    vec2 q = abs(p) - halfSize + vec2(radius);
-    float sd = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
-    vec2 s = vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    float sd;
     vec2 rimNormal;
-    if (q.x > 0.0 && q.y > 0.0) {
-        rimNormal = normalize(q) * s;
-    } else if (q.x > q.y) {
-        rimNormal = vec2(s.x, 0.0);
+    if (uIsSuperellipse > 0.5) {
+        vec3 rse = rseSDFGrad(p, halfSize, radius);
+        sd = rse.x;
+        rimNormal = rse.yz;
     } else {
-        rimNormal = vec2(0.0, s.y);
+        vec2 q = abs(p) - halfSize + vec2(radius);
+        sd = length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+        vec2 s = vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+        if (q.x > 0.0 && q.y > 0.0) {
+            rimNormal = normalize(q) * s;
+        } else if (q.x > q.y) {
+            rimNormal = vec2(s.x, 0.0);
+        } else {
+            rimNormal = vec2(0.0, s.y);
+        }
     }
     vec2 ellipseNormal = p / (halfSize * halfSize);
     float ellipseLength = length(ellipseNormal);

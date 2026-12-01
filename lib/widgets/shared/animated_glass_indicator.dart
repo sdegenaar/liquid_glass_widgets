@@ -75,6 +75,21 @@ class AnimatedGlassIndicator extends StatelessWidget {
   /// ```
   final double borderRadius;
 
+  /// Optional shape override for the indicator pill.
+  ///
+  /// When `null` (default), resolves to
+  /// `LiquidRoundedSuperellipse(borderRadius: borderRadius)` so the indicator
+  /// renders with continuous superellipse corners.
+  ///
+  /// Callers wanting circular capsule or rounded-rectangle corners can pass
+  /// [LiquidRoundedRectangle] explicitly:
+  /// ```dart
+  /// shape: const LiquidRoundedRectangle(
+  ///   borderRadius: GlassDefaults.capsuleRadius,
+  /// ),
+  /// ```
+  final LiquidShape? shape;
+
   /// Optional glass settings override.
   ///
   /// When non-null, fields in [settings] that differ from the
@@ -178,6 +193,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
     required this.indicatorColor,
     required this.isBackgroundIndicator,
     this.borderRadius = GlassDefaults.capsuleRadius,
+    this.shape,
     this.settings,
     this.padding = EdgeInsets.zero,
     this.expansion = const EdgeInsets.all(8.0),
@@ -389,15 +405,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
     final bool isStdPath =
         quality == GlassQuality.standard || quality == GlassQuality.minimal;
 
-    // The indicator defaults to a perfect capsule: borderRadius=9999.0 is
-    // reduced by the shader's own `r = min(r, shortest)` clamp to
-    // min(half_width, half_height) at any indicator size — including during
-    // drag expansion where a finite value such as 32 would be smaller than
-    // the expanded half-height, leaving visible squarish corners.
-    //
-    // Callers that need visible corner geometry (e.g. GlassSegmentedControl)
-    // can pass a smaller borderRadius explicitly.
-    final shape = LiquidRoundedRectangle(borderRadius: borderRadius);
+    final resolvedShape =
+        shape ?? LiquidRoundedSuperellipse(borderRadius: borderRadius);
+    final effectiveBorderRadius = shape?.effectiveRadius ?? borderRadius;
 
     // Resolve indicator lens settings cascade:
     // 1. Style preset (classicIndicator vs ios26Indicator vs ios27Indicator)
@@ -450,7 +460,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
       child: (isDefaultTabSelection && useIos27PillMaterials)
           ? DecoratedBox(
               decoration: ShapeDecoration(
-                shape: shape,
+                shape: resolvedShape,
                 shadows: shadows,
               ),
               child: CustomPaint(
@@ -458,7 +468,8 @@ class AnimatedGlassIndicator extends StatelessWidget {
                   isDark: isDark,
                   isIos26: style == GlassStyle.ios26 || base.rimShade == 0.0,
                   opacity: backgroundOpacity,
-                  borderRadius: borderRadius,
+                  borderRadius: effectiveBorderRadius,
+                  isSuperellipse: resolvedShape.isSuperellipse,
                 ),
                 child: const SizedBox.expand(),
               ),
@@ -468,7 +479,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
               child: DecoratedBox(
                 decoration: ShapeDecoration(
                   color: indicatorColor,
-                  shape: shape,
+                  shape: resolvedShape,
                   shadows: shadows,
                 ),
                 child: const SizedBox.expand(),
@@ -511,7 +522,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
         );
 
     final glassWidget = GlassEffect(
-      shape: shape,
+      shape: resolvedShape,
       settings: effectiveSettings,
       quality: quality,
       interactionIntensity: thickness,
@@ -572,9 +583,10 @@ class AnimatedGlassIndicator extends StatelessWidget {
         ? glassWidget
         : CustomPaint(
             painter: _OuterShadowPainter(
-              borderRadius: borderRadius,
+              borderRadius: effectiveBorderRadius,
               shadows: explicitJellyShadows,
               opacity: fade,
+              isSuperellipse: resolvedShape.isSuperellipse,
             ),
             child: glassWidget,
           );
@@ -610,11 +622,12 @@ class AnimatedGlassIndicator extends StatelessWidget {
           IgnorePointer(
             child: CustomPaint(
               painter: LensInnerShadowPainter(
-                borderRadius: borderRadius,
+                borderRadius: effectiveBorderRadius,
                 opacity: fade,
                 shadowOpacity: base.rimShade > 0.0
                     ? LensInnerShadowPainter.defaultShadowOpacity
                     : LensInnerShadowPainter.classicShadowOpacity,
+                isSuperellipse: resolvedShape.isSuperellipse,
               ),
               child: const SizedBox.expand(),
             ),
@@ -643,7 +656,8 @@ class AnimatedGlassIndicator extends StatelessWidget {
               Positioned.fromRelativeRect(
                 rect: rect,
                 child: ClipRRect(
-                  borderRadius: GlassDefaults.safeBorderRadius(borderRadius),
+                  borderRadius:
+                      GlassDefaults.safeBorderRadius(effectiveBorderRadius),
                   child: BackdropFilter(
                     filter: ImageFilter.blur(
                       sigmaX: (innerBlur * backgroundOpacity)
@@ -786,18 +800,16 @@ class _OuterShadowPainter extends CustomPainter {
     required this.borderRadius,
     required this.shadows,
     required this.opacity,
+    this.isSuperellipse = false,
   });
 
   final double borderRadius;
   final List<BoxShadow> shadows;
   final double opacity;
+  final bool isSuperellipse;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      GlassDefaults.safeCircularRadius(borderRadius),
-    );
     var slack = 0.0;
     for (final s in shadows) {
       slack = math.max(
@@ -805,6 +817,46 @@ class _OuterShadowPainter extends CustomPainter {
         s.blurRadius + s.spreadRadius + s.offset.distance,
       );
     }
+    if (isSuperellipse) {
+      final rse = RSuperellipse.fromRectAndRadius(
+        Offset.zero & size,
+        GlassDefaults.safeCircularRadius(borderRadius),
+      );
+      final clip = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(slack + 16))
+        ..addRSuperellipse(rse);
+      canvas.save();
+      canvas.clipPath(clip);
+      for (final s in shadows) {
+        final paint = Paint()
+          ..color = s.color.withValues(alpha: s.color.a * opacity)
+          ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma);
+        final rawRect =
+            (Offset.zero & size).shift(s.offset).inflate(s.spreadRadius);
+        final targetRect = (rawRect.width >= 0.0 && rawRect.height >= 0.0)
+            ? rawRect
+            : Rect.fromCenter(
+                center: rawRect.center,
+                width: math.max(0.0, rawRect.width),
+                height: math.max(0.0, rawRect.height),
+              );
+        final targetRadius = GlassDefaults.safeCircularRadius(
+          math.max(0.0, borderRadius + s.spreadRadius),
+        );
+        canvas.drawRSuperellipse(
+          RSuperellipse.fromRectAndRadius(targetRect, targetRadius),
+          paint,
+        );
+      }
+      canvas.restore();
+      return;
+    }
+
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      GlassDefaults.safeCircularRadius(borderRadius),
+    );
     final clip = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect((Offset.zero & size).inflate(slack + 16))
@@ -827,6 +879,7 @@ class _OuterShadowPainter extends CustomPainter {
   bool shouldRepaint(_OuterShadowPainter oldDelegate) =>
       oldDelegate.borderRadius != borderRadius ||
       oldDelegate.opacity != opacity ||
+      oldDelegate.isSuperellipse != isSuperellipse ||
       !listEquals(oldDelegate.shadows, shadows);
 }
 
@@ -846,26 +899,39 @@ class _RestingSelectionPillPainter extends CustomPainter {
     required this.opacity,
     required this.borderRadius,
     this.isIos26 = false,
+    this.isSuperellipse = false,
   });
 
   final bool isDark;
   final bool isIos26;
   final double opacity;
   final double borderRadius;
+  final bool isSuperellipse;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (opacity <= 0.0) return;
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      GlassDefaults.safeCircularRadius(borderRadius),
-    );
+    final radius = GlassDefaults.safeCircularRadius(borderRadius);
+    final rse = isSuperellipse
+        ? RSuperellipse.fromRectAndRadius(Offset.zero & size, radius)
+        : null;
+    final rrect = isSuperellipse
+        ? null
+        : RRect.fromRectAndRadius(Offset.zero & size, radius);
+
+    void drawShape(Paint paint) {
+      if (rse != null) {
+        canvas.drawRSuperellipse(rse, paint);
+      } else {
+        canvas.drawRRect(rrect!, paint);
+      }
+    }
+
     if (isDark) {
       if (isIos26) {
         // iOS 26.0 dark mode: native _UITabSelectionView uses `plusL`
         // lifting the resting selection pill from rgb(25) to rgb(58).
-        canvas.drawRRect(
-          rrect,
+        drawShape(
           Paint()
             ..color =
                 Color.from(alpha: 0.13 * opacity, red: 1, green: 1, blue: 1)
@@ -876,8 +942,7 @@ class _RestingSelectionPillPainter extends CustomPainter {
       // iOS 27.0 dark mode: single colorBurn pass (C_s = 0.70, alpha = 0.70) matches
       // native _UITabSelectionView across black (32 -> 10), mid-gray
       // (134 -> 98), and saturated vivid backdrops (255 -> 250).
-      canvas.drawRRect(
-        rrect,
+      drawShape(
         Paint()
           ..color = const Color(0xFFB3B3B3).withValues(alpha: 0.70 * opacity)
           ..blendMode = BlendMode.colorBurn,
@@ -885,14 +950,12 @@ class _RestingSelectionPillPainter extends CustomPainter {
       return;
     }
     // Light mode: m = 1.13, b = 0.20 -> burn gray 0xD2D2D2 + 0.07 black srcOver
-    canvas.drawRRect(
-      rrect,
+    drawShape(
       Paint()
         ..color = const Color(0xFFD2D2D2).withValues(alpha: opacity)
         ..blendMode = BlendMode.colorBurn,
     );
-    canvas.drawRRect(
-      rrect,
+    drawShape(
       Paint()
         ..color = Color.from(alpha: 0.07 * opacity, red: 0, green: 0, blue: 0)
         ..blendMode = BlendMode.srcOver,
@@ -904,5 +967,6 @@ class _RestingSelectionPillPainter extends CustomPainter {
       oldDelegate.isDark != isDark ||
       oldDelegate.isIos26 != isIos26 ||
       oldDelegate.opacity != opacity ||
-      oldDelegate.borderRadius != borderRadius;
+      oldDelegate.borderRadius != borderRadius ||
+      oldDelegate.isSuperellipse != isSuperellipse;
 }

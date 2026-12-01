@@ -4,6 +4,8 @@
 // NOT part of the public API — do not export from liquid_glass_widgets.dart.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/widgets.dart';
 
 import '../../../constants/glass_defaults.dart';
@@ -21,6 +23,7 @@ class LensInnerShadowPainter extends CustomPainter {
     required this.borderRadius,
     required this.opacity,
     this.shadowOpacity = defaultShadowOpacity,
+    this.isSuperellipse = false,
   });
 
   /// `innerShadowOffsetY` of the native lens spec, in logical points.
@@ -39,13 +42,10 @@ class LensInnerShadowPainter extends CustomPainter {
   final double borderRadius;
   final double opacity;
   final double shadowOpacity;
+  final bool isSuperellipse;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      GlassDefaults.safeCircularRadius(borderRadius),
-    );
     final shadowPaint = Paint()
       ..color = Color.from(
         alpha: shadowOpacity * opacity,
@@ -54,6 +54,55 @@ class LensInnerShadowPainter extends CustomPainter {
         blue: 0,
       )
       ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius * 1.5);
+
+    if (isSuperellipse) {
+      final safeRadius = GlassDefaults.safeCircularRadius(borderRadius);
+      final rse = RSuperellipse.fromRectAndRadius(
+        Offset.zero & size,
+        safeRadius,
+      );
+      final shiftedRse = RSuperellipse.fromRectAndRadius(
+        (Offset.zero & size).shift(const Offset(0, offsetY)),
+        safeRadius,
+      );
+      final insetX = math.min(1.25, math.max(0.0, size.width / 2.0));
+      final insetY = math.min(1.25, math.max(0.0, size.height / 2.0));
+      final deflatedRect = Rect.fromLTRB(
+        insetX,
+        insetY,
+        math.max(insetX, size.width - insetX),
+        math.max(insetY, size.height - insetY),
+      );
+      final deflatedRse = RSuperellipse.fromRectAndRadius(
+        deflatedRect,
+        GlassDefaults.safeCircularRadius(math.max(0.0, borderRadius - 1.25)),
+      );
+
+      final outerClip = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(radius * 6 + offsetY))
+        ..addRSuperellipse(rse);
+      canvas.save();
+      canvas.clipPath(outerClip);
+      canvas.drawRSuperellipse(shiftedRse, shadowPaint);
+      canvas.restore();
+
+      final hole = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(radius * 6 + offsetY))
+        ..addRSuperellipse(shiftedRse);
+      canvas.save();
+      canvas.clipRSuperellipse(deflatedRse);
+      canvas.drawPath(hole, shadowPaint);
+      canvas.restore();
+
+      return;
+    }
+
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      GlassDefaults.safeCircularRadius(borderRadius),
+    );
 
     // Outer drop shadow of the lifted lens (`shadowOffsetY = 7`, `radius = 3`,
     // `opacity = 0.06`), clipped to the exterior of the lens silhouette so the
@@ -84,5 +133,6 @@ class LensInnerShadowPainter extends CustomPainter {
   bool shouldRepaint(LensInnerShadowPainter oldDelegate) =>
       oldDelegate.borderRadius != borderRadius ||
       oldDelegate.opacity != opacity ||
-      oldDelegate.shadowOpacity != shadowOpacity;
+      oldDelegate.shadowOpacity != shadowOpacity ||
+      oldDelegate.isSuperellipse != isSuperellipse;
 }

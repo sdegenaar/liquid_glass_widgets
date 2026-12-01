@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/engine/liquid_glass_layer.dart';
+import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/tab_bar_bottom_internal.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
@@ -1491,6 +1492,378 @@ void main() {
             reason:
                 'RenderLiquidGlassLayer in GlassTabBar must not leak backdrop pass to tab indicator');
       });
+    });
+  });
+
+  group('GlassTabBar.bottom barShape and indicatorShape', () {
+    const tabs = [
+      GlassTab(label: 'Home', icon: Icon(CupertinoIcons.home)),
+      GlassTab(label: 'Search', icon: Icon(CupertinoIcons.search)),
+      GlassTab(label: 'Profile', icon: Icon(CupertinoIcons.person)),
+    ];
+
+    testWidgets(
+        'defaults AdaptiveGlass bar shape and AnimatedGlassIndicator shape to LiquidRoundedSuperellipse',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+          ),
+        ),
+      );
+
+      final bar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+      expect(bar.barShape, isNull);
+      expect(bar.indicatorShape, isNull);
+
+      final barGlass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(TabIndicator),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(
+        barGlass.shape,
+        equals(
+          const LiquidRoundedSuperellipse(
+            borderRadius: GlassDefaults.capsuleRadius,
+          ),
+        ),
+      );
+
+      final indicators = tester
+          .widgetList<AnimatedGlassIndicator>(
+            find.byType(AnimatedGlassIndicator),
+          )
+          .toList();
+      expect(indicators, isNotEmpty);
+      for (final indicator in indicators) {
+        expect(
+          indicator.shape,
+          equals(
+            const LiquidRoundedSuperellipse(
+              borderRadius: GlassDefaults.capsuleRadius,
+            ),
+          ),
+        );
+        expect(indicator.borderRadius, equals(GlassDefaults.capsuleRadius));
+      }
+
+      final jellyClippers = tester
+          .widgetList<ClipPath>(
+            find.descendant(
+              of: find.byType(TabIndicator),
+              matching: find.byType(ClipPath),
+            ),
+          )
+          .map((clipPath) => clipPath.clipper)
+          .whereType<JellyClipper>()
+          .toList();
+      expect(jellyClippers, isNotEmpty);
+      for (final clipper in jellyClippers) {
+        expect(clipper.isSuperellipse, isTrue);
+      }
+    });
+
+    testWidgets(
+        'supports custom barShape and indicatorShape overrides in high and simple modes',
+        (tester) async {
+      const customBarShape = LiquidRoundedRectangle(borderRadius: 20);
+      const customIndicatorShape = LiquidRoundedRectangle(borderRadius: 14);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            barShape: customBarShape,
+            indicatorShape: customIndicatorShape,
+          ),
+        ),
+      );
+
+      final barGlass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(TabIndicator),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(barGlass.shape, equals(customBarShape));
+
+      final glow = tester.widget<GlassGlow>(
+        find.descendant(
+          of: find.byType(TabIndicator),
+          matching: find.byType(GlassGlow),
+        ),
+      );
+      expect(glow.clipper, isA<ShapeBorderClipper>());
+      final glowClipper = glow.clipper as ShapeBorderClipper;
+      expect(glowClipper.shape, equals(customBarShape));
+
+      final indicators = tester
+          .widgetList<AnimatedGlassIndicator>(
+            find.byType(AnimatedGlassIndicator),
+          )
+          .toList();
+      expect(indicators, isNotEmpty);
+      for (final indicator in indicators) {
+        expect(indicator.shape, equals(customIndicatorShape));
+        expect(indicator.borderRadius, equals(14.0));
+      }
+
+      final jellyClippers = tester
+          .widgetList<ClipPath>(
+            find.descendant(
+              of: find.byType(TabIndicator),
+              matching: find.byType(ClipPath),
+            ),
+          )
+          .map((clipPath) => clipPath.clipper)
+          .whereType<JellyClipper>()
+          .toList();
+      expect(jellyClippers, isNotEmpty);
+      for (final clipper in jellyClippers) {
+        expect(clipper.isSuperellipse, isFalse);
+      }
+
+      // Also verify MaskingQuality.off (_buildSimpleMode) while pressed
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            maskingQuality: MaskingQuality.off,
+            barShape: customBarShape,
+            indicatorShape: customIndicatorShape,
+          ),
+        ),
+      );
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Home').first));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      final simpleIndicator = tester.widget<AnimatedGlassIndicator>(
+        find.byType(AnimatedGlassIndicator),
+      );
+      expect(simpleIndicator.shape, equals(customIndicatorShape));
+      expect(simpleIndicator.borderRadius, equals(14.0));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'GlassTabBar.inline forwards barShape and indicatorShape and handles non-finite effectiveRadius',
+        (tester) async {
+      const inlineBarShape = LiquidRoundedRectangle(borderRadius: 16);
+      const inlineIndicatorShape = LiquidOval();
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.inline(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            quality: GlassQuality.standard,
+            barBorderRadius: 24,
+            barShape: inlineBarShape,
+            indicatorShape: inlineIndicatorShape,
+          ),
+        ),
+      );
+
+      final barGlass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(TabIndicator),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(barGlass.shape, equals(inlineBarShape));
+
+      final indicator = tester.widget<AnimatedGlassIndicator>(
+        find.byType(AnimatedGlassIndicator).first,
+      );
+      expect(indicator.shape, equals(inlineIndicatorShape));
+      expect(indicator.borderRadius, equals(20.0));
+    });
+
+    testWidgets(
+        'updates _barShape across didUpdateWidget and uses ShapeDecoration in buildShadowOverlay',
+        (tester) async {
+      LiquidShape? barShape;
+      double barBorderRadius = 24.0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          theme: ThemeData.light(),
+          child: StatefulBuilder(
+            builder: (context, setState) => Column(
+              children: [
+                GlassTabBar.bottom(
+                  tabs: tabs,
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                  barBorderRadius: barBorderRadius,
+                  barShape: barShape,
+                ),
+                GestureDetector(
+                  onTap: () => setState(() {
+                    barBorderRadius = 30.0;
+                  }),
+                  child: const Text('update-radius'),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() {
+                    barShape = const LiquidRoundedRectangle(borderRadius: 18.0);
+                  }),
+                  child: const Text('update-shape'),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() {
+                    barShape = null;
+                  }),
+                  child: const Text('clear-shape'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      AdaptiveGlass readBarGlass() => tester.widget<AdaptiveGlass>(
+            find.descendant(
+              of: find.byType(TabIndicator),
+              matching: find.byType(AdaptiveGlass),
+            ),
+          );
+
+      expect(
+        readBarGlass().shape,
+        equals(const LiquidRoundedSuperellipse(borderRadius: 24.0)),
+      );
+
+      await tester.tap(find.text('update-radius'));
+      await tester.pump();
+      expect(
+        readBarGlass().shape,
+        equals(const LiquidRoundedSuperellipse(borderRadius: 30.0)),
+      );
+
+      await tester.tap(find.text('update-shape'));
+      await tester.pump();
+      expect(
+        readBarGlass().shape,
+        equals(const LiquidRoundedRectangle(borderRadius: 18.0)),
+      );
+
+      final indicatorFinder = find.byType(TabIndicator);
+      final indicatorState = tester.state<TabIndicatorState>(indicatorFinder);
+      final shadowOverlay = indicatorState.buildShadowOverlay(
+        tester.element(indicatorFinder),
+      );
+      expect(shadowOverlay, isA<IgnorePointer>());
+      final clipPath = (shadowOverlay as IgnorePointer).child;
+      expect(clipPath, isA<ClipPath>());
+      final decoratedBox = (clipPath as ClipPath).child;
+      expect(decoratedBox, isA<DecoratedBox>());
+      final decoration = (decoratedBox as DecoratedBox).decoration;
+      expect(decoration, isA<ShapeDecoration>());
+      expect(
+        (decoration as ShapeDecoration).shape,
+        equals(const LiquidRoundedRectangle(borderRadius: 18.0)),
+      );
+
+      await tester.tap(find.text('clear-shape'));
+      await tester.pump();
+      expect(
+        readBarGlass().shape,
+        equals(const LiquidRoundedSuperellipse(borderRadius: 30.0)),
+      );
+    });
+
+    testWidgets(
+        'forwards isSuperellipse to LensContentWarp when native lens is active',
+        (tester) async {
+      TabIndicator.debugNativeLensSupported = true;
+      addTearDown(() => TabIndicator.debugNativeLensSupported = null);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            quality: GlassQuality.premium,
+          ),
+        ),
+      );
+
+      final defaultWarp = tester.widget<LensContentWarp>(
+        find.byType(LensContentWarp),
+      );
+      expect(defaultWarp.isSuperellipse, isTrue);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: tabs,
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            quality: GlassQuality.premium,
+            indicatorShape: const LiquidRoundedRectangle(borderRadius: 20),
+          ),
+        ),
+      );
+
+      final rectWarp = tester.widget<LensContentWarp>(
+        find.byType(LensContentWarp),
+      );
+      expect(rectWarp.isSuperellipse, isFalse);
+    });
+
+    test('JellyClipper builds continuous superellipse path and tracks reclip',
+        () {
+      final superClipper = JellyClipper(
+        itemCount: 2,
+        alignment: const Alignment(-1, 0),
+        thickness: 0.0,
+        expansion: EdgeInsets.zero,
+        transform: Matrix4.identity(),
+        borderRadius: GlassDefaults.capsuleRadius,
+        indicatorPadding: EdgeInsets.zero,
+        isSuperellipse: true,
+      );
+      final rrectClipper = JellyClipper(
+        itemCount: 2,
+        alignment: const Alignment(-1, 0),
+        thickness: 0.0,
+        expansion: EdgeInsets.zero,
+        transform: Matrix4.identity(),
+        borderRadius: GlassDefaults.capsuleRadius,
+        indicatorPadding: EdgeInsets.zero,
+        isSuperellipse: false,
+      );
+
+      const size = Size(240, 48);
+      final superPath = superClipper.getClip(size);
+      final rrectPath = rrectClipper.getClip(size);
+
+      expect(superPath.getBounds(), equals(const Rect.fromLTWH(0, 0, 120, 48)));
+      expect(superPath.contains(const Offset(60, 24)), isTrue);
+      // At the circular tangent x = 120 - 23.9 = 96.1, RRect is still flush
+      // with y = 0 while RSuperellipse has already retracted ~0.35 px inward.
+      expect(rrectPath.contains(const Offset(96.1, 0.18)), isTrue);
+      expect(superPath.contains(const Offset(96.1, 0.18)), isFalse);
+
+      expect(superClipper.shouldReclip(superClipper), isFalse);
+      expect(superClipper.shouldReclip(rrectClipper), isTrue);
     });
   });
 }

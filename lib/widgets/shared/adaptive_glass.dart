@@ -403,6 +403,7 @@ class AdaptiveGlass extends StatelessWidget {
         final Widget container = LightweightLiquidGlass(
           shape: shape,
           settings: effectiveSettings,
+          platformViewBackdrop: platformViewBackdrop,
           densityFactor: 0.0, // Containers are never elevated
           glowIntensity: 0.0, // Containers don't glow
           child: InheritedLiquidGlass(
@@ -422,6 +423,7 @@ class AdaptiveGlass extends StatelessWidget {
       final Widget lightweightWidget = LightweightLiquidGlass(
         shape: shape,
         settings: effectiveSettings,
+        platformViewBackdrop: platformViewBackdrop,
         densityFactor: densityFactor, // 0.0 or 1.0 based on elevation
         glowIntensity:
             glowIntensity * 0.35, // Normalise additive glow to match Impeller

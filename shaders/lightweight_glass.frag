@@ -8,6 +8,7 @@
 
 #include <flutter/runtime_effect.glsl>
 #include "gles_compat.glsl"
+#include "rsuperellipse_sdf.glsl"
 
 precision highp float;
 
@@ -43,6 +44,8 @@ uniform vec4 uRimConfig;
 // 39..42: uFace — CoreAnimation glassFace tone transform:
 //   x: faceBlack, y: faceWhite (y <= x disables), z: faceMaxLuma, w: faceFillAlpha
 uniform vec4 uFace;
+// 43: uIsSuperellipse — 1.0 when clipped to Flutter's `ClipRSuperellipse`.
+uniform float uIsSuperellipse;
 
 uniform sampler2D uBackground; // The captured background texture
 // Slot 22 (uData5.z): specular sharpness level — passed as float 0.0/1.0/2.0, cast to int.
@@ -223,6 +226,22 @@ void main() {
   vec2 maxQ = max(q, 0.0);
   float maxQLen = length(maxQ);
   float dist = maxQLen + min(max(q.x, q.y), 0.0) - r;
+  vec2 rseNorm = vec2(0.0);
+  if (uIsSuperellipse > 0.5) {
+    if (uCornerRadius < 0.0 && uData6.x != uData6.z) {
+      vec3 gT = rseSDFGrad(p, halfSize, uData6.x);
+      vec3 gB = rseSDFGrad(p, halfSize, uData6.z);
+      float tAsym = smoothstep(-2.0, 2.0, p.y);
+      dist = mix(gT.x, gB.x, tAsym);
+      vec2 gMix = mix(gT.yz, gB.yz, tAsym);
+      float gMixLen = length(gMix);
+      rseNorm = gMixLen > 1e-4 ? (gMix / gMixLen) : gT.yz;
+    } else {
+      vec3 rse = rseSDFGrad(p, halfSize, r);
+      dist = rse.x;
+      rseNorm = rse.yz;
+    }
+  }
   float smoothing = 1.0 / uScale.x;
   // Under the light iOS 27 outline (rimShade) the edge ramps over one physical
   // pixel instead of two, as on the Premium path: the widget's clip already
@@ -242,8 +261,12 @@ void main() {
   // ---- STAGE 2: SURFACE NORMALS ----
   // Since gradient is analytically derived from maximum positive divergence,
   // we do not need to re-clamp and calculate vector magnitudes.
-  bool isEdge = maxQLen > kNormalThreshold;
-  vec2 surfaceNormal = isEdge ? (sign(p) * maxQ / maxQLen) : vec2(0.0);
+  bool isEdge = (uIsSuperellipse > 0.5)
+      ? (dist > -r + kNormalThreshold)
+      : (maxQLen > kNormalThreshold);
+  vec2 surfaceNormal = isEdge
+      ? ((uIsSuperellipse > 0.5) ? rseNorm : (sign(p) * maxQ / maxQLen))
+      : vec2(0.0);
 
   // normalZ: the Z component of the 3D surface normal (view-facing component).
   // normalZ → 0 at the rim (surface nearly perpendicular to view ray)

@@ -54,6 +54,8 @@ class TabBarBottomLayout extends StatefulWidget {
     this.verticalPadding = 20,
     this.barHeight = 62,
     this.barBorderRadius = _kDefaultBorderRadius,
+    this.barShape,
+    this.indicatorShape,
     this.tabPadding = const EdgeInsets.symmetric(horizontal: 4),
     this.iconLabelSpacing = 4,
     this.enableBlend = true,
@@ -114,6 +116,8 @@ class TabBarBottomLayout extends StatefulWidget {
   final double verticalPadding;
   final double barHeight;
   final double barBorderRadius;
+  final LiquidShape? barShape;
+  final LiquidShape? indicatorShape;
   final EdgeInsetsGeometry tabPadding;
   final double iconLabelSpacing;
   final bool enableBlend;
@@ -405,7 +409,9 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
                         onTabChanged: onTabSelected,
                         barHeight: widget.barHeight,
                         barBorderRadius: widget.barBorderRadius,
+                        barShape: widget.barShape,
                         indicatorBorderRadius: widget.indicatorBorderRadius,
+                        indicatorShape: widget.indicatorShape,
                         tabPadding: widget.tabPadding,
                         backgroundKey: widget.backgroundKey,
                         maskingQuality: widget.maskingQuality,
