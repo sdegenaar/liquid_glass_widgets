@@ -544,7 +544,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
   /// Runs the group check [paintLiquidGlass] runs; see there.
   @visibleForTesting
-  bool debugResolveSharing() => _resolveSharing();
+  bool debugResolveSharing() =>
+      _resolveSharing(inNestedPass: enclosingBackdropPassRect() != null);
 
   /// Whether Pass 2 should bind the group's shared `glassKey` for a layer with
   /// [hasPass1], given the current sharing and hoisting state.
@@ -558,6 +559,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }) =>
       shared &&
       _group != null &&
+      _uniformsPassRect == null &&
       ((_isHoisted && _group!.hoistedCount >= 2) ||
           (!hasPass1 && _group!.allMembersWithoutPass1));
 
@@ -607,10 +609,16 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   /// in it, only while no render pass of its own opens between this layer
   /// and the group (see [opensRenderPassBelow]), and never with a backer of
   /// its own to read back.
-  bool _resolveSharing() {
-    final group = sharedBackdrop && backdropKey != null && !_hasBacker
-        ? enclosingBackdropGroup(this, expectedKey: backdropKey)
-        : null;
+  bool _resolveSharing({required bool inNestedPass}) {
+    // Impeller double-applies the enclosing subpass's origin when a
+    // BackdropFilterLayer carries a BackdropKey inside a nested
+    // BackdropFilter / LiquidGlassLayer offscreen pass (e.g. GlassAppBar
+    // buttons inside a GlassModalSheet). Stay unkeyed inside nested passes
+    // so sampling stays aligned with the enclosing subpass coordinates.
+    final group =
+        sharedBackdrop && backdropKey != null && !_hasBacker && !inNestedPass
+            ? enclosingBackdropGroup(this, expectedKey: backdropKey)
+            : null;
     if (!identical(group, _group)) {
       _group?.leave(this);
       _group = group;
@@ -652,6 +660,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   final _frostRowsOffsetHandle = LayerHandle<OffsetLayer>();
   final _frostRowsLayerHandle = LayerHandle<ClipPathLayer>();
   final _hoistedPass1Handle = LayerHandle<OffsetLayer>();
+  bool _lastFrostUsedRows = false;
 
   Path? _cachedShapePath;
   final List<GeometryCache> _cachedShapePathGeometries = [];
@@ -881,6 +890,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     _uniformsTransform = null;
     _uniformsPassRect = null;
+    final prevFrostActive = frostActive;
     final prevFrostBase = frostRowsBasePath;
     final prevFrostPhaseY = frostRowsPhaseOffsetY;
     _updateScaleState(transform, super.captureOriginInScreenSpace);
@@ -888,8 +898,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       screenTransform: transform,
       passLogical: passRect,
     );
-    // uFrost.x switches on frostRowsBasePath; that needs the full paint.
-    if ((frostRowsBasePath != null) != (prevFrostBase != null)) {
+    // uFrost.x or interleaved-row mode changed; that needs a full paint.
+    if (frostActive != prevFrostActive ||
+        (frostRowsBasePath != null) != (prevFrostBase != null)) {
       return needsFullPaint();
     }
     // Re-add the clips around changed layers instead of their retained copy.
@@ -934,10 +945,16 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!attached) return;
-    // Refresh before the base paint reads matteTransform to build geometry.
-    // This also records the resting baseline when geometry is not ready yet.
-    _updateScaleState(getTransformTo(null), super.captureOriginInScreenSpace);
-    super.paint(context, offset);
+    // Compute screenTransform ONCE for this paint pass and reuse it across
+    // _updateScaleState, writeScreenUniformsWith, and paintLiquidGlass.
+    final screenTransform = getTransformTo(null);
+    _updateScaleState(screenTransform, super.captureOriginInScreenSpace);
+    paintScreenTransformHint = screenTransform;
+    try {
+      super.paint(context, offset);
+    } finally {
+      paintScreenTransformHint = null;
+    }
   }
 
   @override
@@ -949,9 +966,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   ) {
     if (!attached) return;
     _paintOffset = offset;
-    _uniformsTransform = getTransformTo(null);
-    _uniformsPassRect = enclosingBackdropPassRect();
-    final shared = _resolveSharing();
+    _uniformsTransform = lastPaintScreenTransform ?? getTransformTo(null);
+    _uniformsPassRect = lastPaintPassRect;
+    final shared = _resolveSharing(inNestedPass: _uniformsPassRect != null);
 
     // ── Pass 0: SDF Shadows ──────────────────────────────────────────────────
     if (shadows.isNotEmpty && geometryImage != null) {
@@ -973,11 +990,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // unless the blur is wider than the shader takes.
     final frostBase = frostRowsBasePath;
     final frostPhaseY = frostRowsPhaseOffsetY;
+    final bool needsFrostPass = frostActive;
+    final bool needsFrostRows = frostBase != null;
     final bool needsBlurPass = settings.effectiveBlur > 0 &&
-        (frostBase == null ||
+        (!needsFrostPass ||
             settings.effectiveBlur * devicePixelRatio >
                 LiquidGlassRenderObject.frostGhostMaxSigma);
-    final bool needsFrostPass = frostBase != null;
     final bool hasPass1 = needsBlurPass || needsFrostPass;
     _group?.setMemberHasPass1(this, hasPass1);
 
@@ -1000,6 +1018,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     bool willHoist = false;
     if (shared &&
         _hoistAllowed &&
+        _uniformsPassRect == null &&
         _group != null &&
         _group!.hasHoistHost &&
         hasPass1 &&
@@ -1021,6 +1040,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     }
 
     final bool hoistModeChanged = _isHoisted != willHoist;
+    final bool frostRowModeChanged =
+        needsFrostPass && _lastFrostUsedRows != needsFrostRows;
     if (hoistModeChanged) {
       // Detach leaf backdrop layers and clear cached clip/offset handles so
       // no child Layer is reparented across inline and hoisted containers in
@@ -1030,6 +1051,14 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       _weightLayerHandle.layer?.remove();
       _clipPathLayerHandle.layer = null;
       _frostClipLayerHandle.layer = null;
+      _frostRowsOffsetHandle.layer = null;
+      _frostRowsLayerHandle.layer = null;
+    } else if (frostRowModeChanged) {
+      // Detach frost leaf layers before switching between interleaved
+      // FrostRows clip layers and direct full-shape frost inside
+      // _frostClipLayerHandle.
+      _frostLayerHandle.layer?.remove();
+      _weightLayerHandle.layer?.remove();
       _frostRowsOffsetHandle.layer = null;
       _frostRowsLayerHandle.layer = null;
     }
@@ -1067,8 +1096,11 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       final blurLayer = (_blurLayerHandle.layer ??= BackdropFilterLayer())
         // Outside a group the key is this layer's own BackdropGroup. A group
         // member that does not share this frame (alone, or in a render pass
-        // of its own) must not use the group's key.
-        ..backdropKey = shared || !sharedBackdrop ? backdropKey : null
+        // of its own) — or any layer inside an enclosing BackdropFilter pass —
+        // must not bind a BackdropKey.
+        ..backdropKey = _uniformsPassRect == null && (shared || !sharedBackdrop)
+            ? backdropKey
+            : null
         ..filter = _cachedBlur!;
 
       _clipPathLayerHandle.layer = pass1Context.pushClipPath(
@@ -1175,30 +1207,38 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           if (_weightLayerHandle.layer case final weightLayer?) {
             context.pushLayer(weightLayer, (context, offset) {}, offset);
           }
-          final rowsOffsetLayer = (_frostRowsOffsetHandle.layer ??=
-              _OffsetLayer())
-            ..offset = offset + Offset(0, frostPhaseY);
-          context.pushLayer(
-            rowsOffsetLayer,
-            (context, offset) {
-              _frostRowsLayerHandle.layer = context.pushClipPath(
-                needsCompositing,
-                offset,
-                boundingBox,
-                frostBase,
-                (context, offset) {
-                  context.pushLayer(frostLayer, (context, offset) {}, offset);
-                },
-                clipBehavior: Clip.hardEdge,
-                oldLayer: _frostRowsLayerHandle.layer,
-              );
-            },
-            Offset.zero,
-          );
+          if (frostBase != null) {
+            final rowsOffsetLayer = (_frostRowsOffsetHandle.layer ??=
+                _OffsetLayer())
+              ..offset = offset + Offset(0, frostPhaseY);
+            context.pushLayer(
+              rowsOffsetLayer,
+              (context, offset) {
+                _frostRowsLayerHandle.layer = context.pushClipPath(
+                  needsCompositing,
+                  offset,
+                  boundingBox,
+                  frostBase,
+                  (context, offset) {
+                    context.pushLayer(frostLayer, (context, offset) {}, offset);
+                  },
+                  clipBehavior: Clip.hardEdge,
+                  oldLayer: _frostRowsLayerHandle.layer,
+                );
+              },
+              Offset.zero,
+            );
+          } else {
+            _frostRowsOffsetHandle.layer = null;
+            _frostRowsLayerHandle.layer = null;
+            context.pushLayer(frostLayer, (context, offset) {}, offset);
+          }
         },
         oldLayer: _frostClipLayerHandle.layer ?? _ClipPathLayer(),
       );
+      _lastFrostUsedRows = needsFrostRows;
     } else {
+      _lastFrostUsedRows = false;
       _frostLayerHandle.layer = null;
       _weightLayerHandle.layer = null;
       _frostClipLayerHandle.layer = null;
@@ -1473,6 +1513,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _frostClipLayerHandle.layer = null;
     _frostRowsOffsetHandle.layer = null;
     _frostRowsLayerHandle.layer = null;
+    _lastFrostUsedRows = false;
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShapePath = null;

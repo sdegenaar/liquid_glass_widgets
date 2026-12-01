@@ -17,10 +17,16 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/scheduler.dart';
 
+import '../../renderer/glass_backdrop_group.dart';
+import '../../renderer/glass_backdrop_group_boundary.dart'
+    show GlassBackdropHoistOptOut, GlassBackdropHoistSlot;
 import '../../../theme/glass_theme.dart';
+import '../../../types/glass_quality.dart';
 import '../../../types/glass_style.dart';
 import '../../../widgets/shared/glass_accessibility_scope.dart';
+import '../../../widgets/shared/glass_isolation_scope.dart';
 import '../../../widgets/surfaces/glass_app_bar.dart'
     show GlassAppBarSurfaceStyle;
 
@@ -153,6 +159,7 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
     required this.tint,
     required this.bottomBorder,
     required this.notificationPredicate,
+    this.onSurfaceActiveChanged,
   });
 
   final bool automaticVisibility;
@@ -161,6 +168,12 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
   final Color? tint;
   final BorderSide? bottomBorder;
   final ScrollNotificationPredicate notificationPredicate;
+
+  /// Fired strictly when the surface crosses `visibility == 0.0 ↔ > 0.0` so
+  /// [GlassAppBarBackdropHost] can hoist bar chrome into the enclosing
+  /// [GlassScaffold] at rest (scroll offset 0) and isolate it into a local
+  /// hoisted [GlassBackdropGroup] above this surface while scrolled.
+  final ValueChanged<bool>? onSurfaceActiveChanged;
 
   @override
   State<GlassAppBarScrollUnderSurface> createState() =>
@@ -173,6 +186,7 @@ class _GlassAppBarScrollUnderSurfaceState
   late final ValueNotifier<double> _visibility = ValueNotifier<double>(
     widget.automaticVisibility ? 0.0 : 1.0,
   );
+  late bool _lastReportedActive = !widget.automaticVisibility;
   double _lastExtentUnderBar = 0.0;
 
   @override
@@ -189,7 +203,8 @@ class _GlassAppBarScrollUnderSurfaceState
     }
     if (widget.automaticVisibility != oldWidget.automaticVisibility ||
         widget.appearanceExtent != oldWidget.appearanceExtent) {
-      _recomputeVisibility();
+      _recomputeVisibility(notifyActive: false);
+      _lastReportedActive = _visibility.value > 0.0;
     }
   }
 
@@ -223,7 +238,7 @@ class _GlassAppBarScrollUnderSurfaceState
     _recomputeVisibility();
   }
 
-  void _recomputeVisibility() {
+  void _recomputeVisibility({bool notifyActive = true}) {
     final double next;
     if (!widget.automaticVisibility) {
       next = 1.0;
@@ -237,6 +252,24 @@ class _GlassAppBarScrollUnderSurfaceState
         (next == 0.0 && current != 0.0) ||
         (next == 1.0 && current != 1.0)) {
       _visibility.value = next;
+    }
+    if (!notifyActive) return;
+    final bool nextActive = next > 0.0;
+    if (nextActive != _lastReportedActive) {
+      _lastReportedActive = nextActive;
+      final callback = widget.onSurfaceActiveChanged;
+      if (callback != null) {
+        if (SchedulerBinding.instance.schedulerPhase ==
+            SchedulerPhase.persistentCallbacks) {
+          SchedulerBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              widget.onSurfaceActiveChanged?.call(_lastReportedActive);
+            }
+          });
+        } else {
+          callback(nextActive);
+        }
+      }
     }
   }
 
@@ -351,6 +384,129 @@ class _GlassAppBarScrollUnderSurfaceState
           );
         },
       ),
+    );
+  }
+}
+
+/// Coordinates [GlassAppBar]'s optional scroll-under blur surface with its
+/// [GlassBackdropGroup] and scoped Pass-1 hoisting without remounting
+/// [content]:
+///
+/// - When the scroll-under surface is inactive (scroll offset 0 under
+///   `automaticSurfaceVisibility: true`, or non-fullBlur styles) and an
+///   enclosing [GlassBackdropGroup] exists (such as [GlassScaffold]), bar
+///   buttons join the enclosing group and hoist into its slot — sharing 2
+///   full-screen copies across both top and bottom chrome.
+/// - While the scroll-under blur is visible (or when standalone with no
+///   enclosing group), [GlassAppBar] starts its own local [GlassBackdropGroup]
+///   with a local [GlassBackdropHoistSlot] positioned *above*
+///   [GlassAppBarScrollUnderSurface] so all bar buttons sample the live
+///   blurred surface AND still hoist Pass 1 + share Pass 2 `glassKey`.
+class GlassAppBarBackdropHost extends StatefulWidget {
+  const GlassAppBarBackdropHost({
+    super.key,
+    required this.usesFullBlur,
+    required this.automaticSurfaceVisibility,
+    required this.surfaceAppearanceExtent,
+    required this.backdropBlurSigma,
+    required this.backdropTint,
+    required this.bottomBorder,
+    required this.notificationPredicate,
+    required this.groupBackdrop,
+    required this.hasOpaqueBackground,
+    required this.content,
+  });
+
+  final bool usesFullBlur;
+  final bool automaticSurfaceVisibility;
+  final double surfaceAppearanceExtent;
+  final double backdropBlurSigma;
+  final Color? backdropTint;
+  final BorderSide? bottomBorder;
+  final ScrollNotificationPredicate notificationPredicate;
+  final bool groupBackdrop;
+  final bool hasOpaqueBackground;
+  final Widget content;
+
+  @override
+  State<GlassAppBarBackdropHost> createState() =>
+      _GlassAppBarBackdropHostState();
+}
+
+class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
+  bool _scrolledUnder = false;
+
+  @override
+  void didUpdateWidget(GlassAppBarBackdropHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!widget.usesFullBlur ||
+        (widget.automaticSurfaceVisibility &&
+            !oldWidget.automaticSurfaceVisibility)) {
+      _scrolledUnder = false;
+    }
+  }
+
+  void _handleSurfaceActiveChanged(bool active) {
+    if (!mounted || _scrolledUnder == active) return;
+    setState(() => _scrolledUnder = active);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isolateForBlur = widget.usesFullBlur &&
+        (!widget.automaticSurfaceVisibility || _scrolledUnder);
+    final bool hasEnclosing = GlassBackdropGroup.keyOf(context) != null;
+    final bool startsLocalGroup =
+        widget.groupBackdrop && (isolateForBlur || !hasEnclosing);
+    final bool hoistOptedOut = widget.hasOpaqueBackground;
+
+    return Stack(
+      fit: StackFit.passthrough,
+      clipBehavior: Clip.none,
+      children: [
+        if (widget.usesFullBlur)
+          Positioned.fill(
+            key: const ValueKey('glass_app_bar_scroll_under_surface'),
+            child: GlassAppBarScrollUnderSurface(
+              automaticVisibility: widget.automaticSurfaceVisibility,
+              appearanceExtent: widget.surfaceAppearanceExtent,
+              blurSigma: widget.backdropBlurSigma,
+              tint: widget.backdropTint,
+              bottomBorder: widget.bottomBorder,
+              notificationPredicate: widget.notificationPredicate,
+              onSurfaceActiveChanged: _handleSurfaceActiveChanged,
+            ),
+          ),
+        KeyedSubtree(
+          key: const ValueKey('glass_app_bar_chrome'),
+          child: GlassBackdropHoistOptOut(
+            optedOut: hoistOptedOut,
+            child: GlassIsolationScope(
+              isolated: true,
+              defaultQuality: GlassQuality.premium,
+              child: GlassBackdropGroup(
+                enabled: widget.groupBackdrop,
+                joinEnclosing: !isolateForBlur,
+                child: Stack(
+                  fit: StackFit.passthrough,
+                  clipBehavior: Clip.none,
+                  children: [
+                    if (startsLocalGroup && !hoistOptedOut)
+                      const Positioned.fill(
+                        key: ValueKey('glass_app_bar_backdrop_hoist'),
+                        child: IgnorePointer(child: GlassBackdropHoistSlot()),
+                      ),
+                    KeyedSubtree(
+                      key: const ValueKey('glass_app_bar_chrome_content'),
+                      child: widget.content,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

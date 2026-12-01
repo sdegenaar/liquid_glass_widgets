@@ -60,13 +60,17 @@ void main() {
 
   const shape = LiquidRoundedSuperellipse(borderRadius: 24);
 
-  for (final settings in [
-    LiquidGlassSettings.ios27Dark, // frost rows
-    const LiquidGlassSettings(blur: 8), // no frost
+  for (final (label, settings) in [
+    ('interleaved frost', LiquidGlassSettings.ios27Dark),
+    (
+      'full-opacity frost',
+      LiquidGlassSettings.ios27Dark.copyWith(frostOpacity: 1.0),
+    ),
+    ('no frost', const LiquidGlassSettings(blur: 8)),
   ]) {
     testWidgets(
         'glass that layout only moves schedules no frame and keeps its matte '
-        '(frost ${settings.frost})',
+        '($label)',
         skip: skip, (tester) async {
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
@@ -97,13 +101,62 @@ void main() {
       expect(identical(layer.geometryImage, matte), isTrue,
           reason: 'the matte is in local space and did not change');
       if (settings.frost > 0) {
-        expect(layer.debugFrostRowsBuilds, 1,
-            reason: 'moving must not rebuild the frost-row base path');
+        if (settings.frostOpacity >= 1.0) {
+          expect(layer.debugFrostActive, isTrue);
+          expect(layer.debugFrostRowsBuilds, 0,
+              reason: 'full-opacity frost bypasses FrostRows stripe building');
+        } else {
+          expect(layer.debugFrostRowsBuilds, 1,
+              reason: 'moving must not rebuild the frost-row base path');
+        }
         expect(layer.debugFrostRowsShifts, 0,
             reason: 'phase shift uses OffsetLayer, never Path.shift()');
       }
     });
   }
+
+  testWidgets(
+      'transitioning between full-opacity frost and interleaved frost rows '
+      'preserves clean layer ownership on Impeller',
+      skip: skip, (tester) async {
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await initialize(tester);
+    final frostOpacity = ValueNotifier<double>(1.0);
+    await tester.pumpWidget(
+      host(
+        ValueListenableBuilder<double>(
+          valueListenable: frostOpacity,
+          builder: (_, opacity, __) => GlassContainer(
+            useOwnLayer: true,
+            quality: GlassQuality.premium,
+            settings: LiquidGlassSettings.ios27Dark.copyWith(
+              frostOpacity: opacity,
+            ),
+            width: 120,
+            height: 48,
+            shape: shape,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final layer = glassLayerIn(tester, find.byType(GlassContainer));
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.debugFrostRowsBuilds, 0);
+
+    // Switch to interleaved frost rows (< 1.0).
+    frostOpacity.value = 0.65;
+    await tester.pumpAndSettle();
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.debugFrostRowsBuilds, 1);
+
+    // Switch back to full-opacity frost (1.0).
+    frostOpacity.value = 1.0;
+    await tester.pumpAndSettle();
+    expect(layer.debugFrostActive, isTrue);
+    expect(layer.debugFrostRowsBuilds, 1);
+  });
 
   for (final boundaryBetween in [false, true]) {
     final suffix = boundaryBetween ? ' across a RepaintBoundary' : '';

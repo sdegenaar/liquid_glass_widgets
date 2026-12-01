@@ -16,7 +16,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
-import '../../renderer/fragment_shader_extensions.dart';
 import '../../renderer/liquid_glass_renderer.dart'
     show debugPaintLiquidGlassGeometry;
 import '../glass_face_optics.dart';
@@ -49,8 +48,27 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   final FragmentShader? renderShader;
 
+  /// Whether Pass-1b frost is active on the current paint/composite pass.
+  ///
+  /// When `true` and [frostRowsBasePath] is non-null, Pass 1b clips its blur
+  /// to odd pass-relative physical rows so the render shader can blend the
+  /// blurred cloud with the sharp even-row ghost.
+  ///
+  /// When `true` and [frostRowsBasePath] is `null`, the effective frost
+  /// opacity is `1.0` (`uFrost.x >= 1.0`, e.g. overlay platters such as
+  /// `GlassModalSheet`, `GlassDialog`, `GlassMenu`, `GlassPopover`) so the
+  /// shader returns the cloud directly without reading even rows and Pass 1b
+  /// skips building and tessellating hundreds of 1-px [FrostRows] clip rects.
+  @protected
+  bool frostActive = false;
+
+  /// Whether Pass-1b frost is currently active, for tests.
+  @visibleForTesting
+  bool get debugFrostActive => frostActive;
+
   /// Unshifted phase-0 frost row path in local coordinates, or null when
-  /// frost is inactive, on the capture path, or rotated/skewed.
+  /// frost is inactive, full-opacity (`uFrost.x >= 1.0`), on the capture path,
+  /// or rotated/skewed.
   ///
   /// Translated by [frostRowsPhaseOffsetY] in compositing via an [OffsetLayer]
   /// so scrolling never clones/shifts the row [Path] or re-tessellates the
@@ -319,9 +337,35 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   ui.Image? get geometryImage => _geometryImage;
 
+  double _resolveFrostOpacity() => max(
+        resolvedFaceOptics.effectiveFrostOpacity.clamp(0.0, 1.0) *
+            (settings.effectiveFrost / 2).clamp(0.0, 1.0),
+        1e-3,
+      );
+
   /// Resolved CoreAnimation face optics for the current paint pass.
   @protected
   ResolvedGlassFaceOptics resolvedFaceOptics = ResolvedGlassFaceOptics.disabled;
+
+  LiquidGlassSettings? _cachedFaceOpticsSettings;
+  double _cachedFaceOpticsShortestSide = -1.0;
+
+  /// Optional screen transform precomputed by a subclass's [paint] override
+  /// (e.g. `RenderLiquidGlassLayer.paint`), reused across [writeScreenUniformsWith]
+  /// and `paintLiquidGlass` to avoid duplicate `getTransformTo(null)` tree walks.
+  @protected
+  Matrix4? paintScreenTransformHint;
+
+  /// Screen transform resolved during the current [paint] pass, exposed to
+  /// subclasses' `paintLiquidGlass` to avoid a third `getTransformTo(null)` walk.
+  @protected
+  Matrix4? lastPaintScreenTransform;
+
+  /// Enclosing backdrop pass rect resolved during the current [paint] pass,
+  /// exposed to subclasses' `paintLiquidGlass` to avoid a second full render-tree
+  /// walk in `enclosingBackdropPassRect`.
+  @protected
+  Rect? lastPaintPassRect;
 
   double _resolveShortestSideLogical() {
     double maxShortest = 0.0;
@@ -566,108 +610,39 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       if (_geometryImage case final geometryImage?) {
         // Scale physical thickness to maintain identical logical rim width across DPRs.
         // The baseline visual thickness was tuned on a 3x Retina display.
-        final scale = devicePixelRatio / 3.0;
-
         final dpr = devicePixelRatio;
+        final scale = dpr / 3.0;
 
-        resolvedFaceOptics =
-            resolveGlassFaceOptics(settings, _resolveShortestSideLogical());
+        final shortestSide = _resolveShortestSideLogical();
+        if (!identical(_cachedFaceOpticsSettings, settings) ||
+            _cachedFaceOpticsShortestSide != shortestSide) {
+          resolvedFaceOptics = resolveGlassFaceOptics(settings, shortestSide);
+          _cachedFaceOpticsSettings = settings;
+          _cachedFaceOpticsShortestSide = shortestSide;
+        }
 
-        writeScreenUniforms();
-        // The frost's opacity, eased in over its first 2 pt so a frost that
-        // animates up from 0 doesn't start as a sharp, opaque cloud, and kept
-        // above zero so uFrost.x doubles as the frost's on switch.
-        final frostOpacity = max(
-          resolvedFaceOptics.effectiveFrostOpacity.clamp(0.0, 1.0) *
-              (settings.effectiveFrost / 2).clamp(0.0, 1.0),
-          1e-3,
+        final screenTransform =
+            paintScreenTransformHint ?? getTransformTo(null);
+        final passRect = enclosingBackdropPassRect();
+        lastPaintScreenTransform = screenTransform;
+        lastPaintPassRect = passRect;
+        writeScreenUniformsWith(
+          screenTransform: screenTransform,
+          passLogical: passRect,
         );
-        // A blur wider than the shader's ghost runs as a pass of its own
-        // (see RenderLiquidGlassLayer), leaving the shader nothing to add.
-        final ghostSigma = settings.effectiveBlur * dpr;
 
-        renderShader!
-          ..setFloatUniforms(initialIndex: 6, (value) {
-            value
-              ..setColor(settings.effectiveGlassColor)
-              ..setFloats([
-                settings.effectiveRefractiveIndex,
-                settings.effectiveChromaticAberration,
-                resolvedFaceOptics.effectiveThickness * scale,
-                1.0, // uRefractScale (slot 13) - normalization handled by physical geometry curve scaling
-                settings.effectiveLightIntensity,
-                settings.effectiveAmbientStrength,
-                settings.effectiveSaturation,
-              ])
-              ..setOffset(_cachedLightDir); // slots 17-18
-          })
-          // Slot 19: uWhiten (whitening amount); slot 20: uWhitenGated
-          // Slot 21: uPinchStrength
-          ..setFloatUniforms(initialIndex: 19, (value) {
-            value
-              ..setFloat(settings.effectiveWhitenStrength)
-              ..setFloat(settings.whitenGated ? 1.0 : 0.0)
-              ..setFloat(settings.pinchStrength);
-          })
-          // Slots 22-25: uBackgroundFallback (straight RGBA).
-          ..setFloatUniforms(initialIndex: 22, (value) {
-            final b = settings.platformViewFallbackColor ??
-                settings.effectiveBackerColor ??
-                const Color(0x00000000);
-            value.setFloats(<double>[b.r, b.g, b.b, b.a]);
-          })
-          // Slots 26-27: uCaptureOffset
-          ..setFloatUniforms(initialIndex: 26, (value) {
-            value.setOffset(Offset.zero);
-          })
-          // Slots 28-31: uEdgeConfig (ambientRim, fresnelStrength, dprScale, edgeAbsorption)
-          ..setFloatUniforms(initialIndex: 28, (value) {
-            value.setFloats([
-              settings.effectiveAmbientRim * scale,
-              settings.effectiveFresnelStrength,
-              scale,
-              settings.effectiveEdgeAbsorption,
-            ]);
-          })
-          // Slot 32: uPlatformViewMode; Slot 33: uBodyMode.
-          ..setFloatUniforms(initialIndex: 32, (value) {
-            value
-              ..setFloat(
-                settings.platformViewMode == PlatformViewGlassMode.passthrough
-                    ? 1.0
-                    : 0.0,
-              )
-              ..setFloat(
-                settings.bodyMode == GlassBodyMode.clear ? 1.0 : 0.0,
-              );
-          })
-          // Slots 37-39: uRimConfig (rimShade, rimLight, rimShadeEnds);
-          // slot 40: uLensModel; slot 45: uBodyShade.
-          ..setFloatUniforms(initialIndex: 37, (value) {
-            value.setFloats([
-              settings.effectiveRimShade,
-              settings.effectiveRimLight,
-              settings.rimShadeEnds,
-              settings.lensModel == GlassLensModel.paraxial ? 1.0 : 0.0,
-              // Slots 41-44: uFrost.
-              if (frostRowsBasePath == null) 0.0 else frostOpacity,
-              settings.frostClamp.clamp(-1.0, 1.0),
-              ghostSigma > frostGhostMaxSigma ? 0.0 : ghostSigma,
-              max(settings.blurWeight, 0.0),
-              // Slot 45: uBodyShade.
-              settings.effectiveBodyShade.clamp(0.0, 1.0),
-              // Slots 46-53: uNativeLens + uNativeAberration.
-              ...lensWarpUniforms(settings.lensWarp, dpr),
-              // Slots 54-61: uFace + uFaceExtra.
-              ...resolvedFaceOptics.uFace,
-              ...resolvedFaceOptics.uFaceExtra,
-            ]);
-          })
-          ..setImageSampler(
-            1,
-            geometryImage,
-            filterQuality: FilterQuality.medium,
-          );
+        _writeMaterialUniforms(
+          renderShader!,
+          dpr: dpr,
+          scale: scale,
+          captureOffset: Offset.zero,
+          isCapture: false,
+        );
+        renderShader!.setImageSampler(
+          1,
+          geometryImage,
+          filterQuality: FilterQuality.medium,
+        );
         paintLiquidGlass(
           context,
           offset,
@@ -739,38 +714,155 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
     // The capture path draws without a live backdrop, so no frost.
     if (settings.effectiveFrost > 0 && _captureImage == null) {
-      final resolved = _resolveFrostRows(screenTransform, passPhysical, dpr);
-      frostRowsBasePath = resolved?.base;
-      frostRowsPhaseOffsetY = resolved?.phaseOffsetY ?? 0.0;
+      if (_resolveFrostOpacity() >= 1.0) {
+        // Full cloud opacity (uFrost.x == 1.0): liquid_glass_render.frag skips
+        // the sharp even-row ghost taps completely, so Pass 1b can blur the
+        // full shape directly without building or tessellating hundreds of
+        // 1-px FrostRows clip rectangles per frame.
+        frostActive = true;
+        frostRowsBasePath = null;
+        frostRowsPhaseOffsetY = 0.0;
+      } else {
+        final resolved = _resolveFrostRows(screenTransform, passPhysical, dpr);
+        frostActive = resolved != null;
+        frostRowsBasePath = resolved?.base;
+        frostRowsPhaseOffsetY = resolved?.phaseOffsetY ?? 0.0;
+      }
     } else {
+      frostActive = false;
       frostRowsBasePath = null;
       frostRowsPhaseOffsetY = 0.0;
     }
 
-    renderShader!
-      // Slot 0-1: uSize — physical-pixel size of the enclosing compositor
-      // pass (root surface when no backdrop ancestor exists).
-      ..setFloatUniforms(initialIndex: 0, (value) {
-        value.setSize(passPhysical.size);
-      })
-      // Slots 2-5: uGeometryOffset + uGeometrySize, pass-relative.
-      // Subtracting passPhysical.topLeft converts screen-space activeBounds
-      // into coordinates relative to the pass texture's origin (0,0).
-      ..setFloatUniforms(initialIndex: 2, (value) {
-        value
-          ..setOffset(activeBounds.topLeft * dpr - passPhysical.topLeft)
-          ..setSize(activeBounds.size * dpr);
-      })
-      // Slots 34-35: uTouchPosition (physical px); Slot 36: uTouchIntensity.
-      // Multiply by DPR here so the shader receives physical-pixel coords
-      // matching FlutterFragCoord() — GlassGlowLayerState delivers logical px.
-      // Subtract passPhysical.topLeft for the same reason as uGeometryOffset:
-      // touch position must be relative to the enclosing pass, not the screen.
-      ..setFloatUniforms(initialIndex: 34, (value) {
-        value
-          ..setOffset(_touchPosition * dpr - passPhysical.topLeft)
-          ..setFloat(_touchIntensity.clamp(0.0, 1.0));
-      });
+    final shader = renderShader!;
+    // Slot 0-1: uSize — physical-pixel size of the enclosing compositor
+    // pass (root surface when no backdrop ancestor exists).
+    shader.setFloat(0, passPhysical.width);
+    shader.setFloat(1, passPhysical.height);
+    // Slots 2-5: uGeometryOffset + uGeometrySize, pass-relative.
+    // Subtracting passPhysical.topLeft converts screen-space activeBounds
+    // into coordinates relative to the pass texture's origin (0,0).
+    shader.setFloat(2, activeBounds.left * dpr - passPhysical.left);
+    shader.setFloat(3, activeBounds.top * dpr - passPhysical.top);
+    shader.setFloat(4, activeBounds.width * dpr);
+    shader.setFloat(5, activeBounds.height * dpr);
+    // Slots 34-35: uTouchPosition (physical px); Slot 36: uTouchIntensity.
+    // Multiply by DPR here so the shader receives physical-pixel coords
+    // matching FlutterFragCoord() — GlassGlowLayerState delivers logical px.
+    // Subtract passPhysical.topLeft for the same reason as uGeometryOffset:
+    // touch position must be relative to the enclosing pass, not the screen.
+    shader.setFloat(34, _touchPosition.dx * dpr - passPhysical.left);
+    shader.setFloat(35, _touchPosition.dy * dpr - passPhysical.top);
+    shader.setFloat(36, _touchIntensity.clamp(0.0, 1.0));
+  }
+
+  /// Writes slots 6..33 and 37..61 directly onto [shader] with zero
+  /// intermediate `List<double>` or closure allocations per paint frame.
+  void _writeMaterialUniforms(
+    FragmentShader shader, {
+    required double dpr,
+    required double scale,
+    required Offset captureOffset,
+    required bool isCapture,
+  }) {
+    final s = settings;
+    final face = resolvedFaceOptics;
+    final gc = s.effectiveGlassColor;
+    final b = s.platformViewFallbackColor ??
+        s.effectiveBackerColor ??
+        const Color(0x00000000);
+    final warp = s.lensWarp;
+
+    // Slots 6-9: uGlassColor (straight RGBA).
+    shader.setFloat(6, gc.r);
+    shader.setFloat(7, gc.g);
+    shader.setFloat(8, gc.b);
+    shader.setFloat(9, gc.a);
+    // Slots 10-16: uOpticalProps + uLightConfig.
+    shader.setFloat(10, s.effectiveRefractiveIndex);
+    shader.setFloat(11, s.effectiveChromaticAberration);
+    shader.setFloat(12, face.effectiveThickness * scale);
+    shader.setFloat(13, 1.0); // uRefractScale
+    shader.setFloat(14, s.effectiveLightIntensity);
+    shader.setFloat(15, s.effectiveAmbientStrength);
+    shader.setFloat(16, s.effectiveSaturation);
+    // Slots 17-18: uLightDirection.
+    shader.setFloat(17, _cachedLightDir.dx);
+    shader.setFloat(18, _cachedLightDir.dy);
+    // Slots 19-21: uWhiten, uWhitenGated, uPinchStrength.
+    shader.setFloat(19, s.effectiveWhitenStrength);
+    shader.setFloat(20, s.whitenGated ? 1.0 : 0.0);
+    shader.setFloat(21, s.pinchStrength);
+    // Slots 22-25: uBackgroundFallback (straight RGBA).
+    shader.setFloat(22, b.r);
+    shader.setFloat(23, b.g);
+    shader.setFloat(24, b.b);
+    shader.setFloat(25, b.a);
+    // Slots 26-27: uCaptureOffset.
+    shader.setFloat(26, captureOffset.dx);
+    shader.setFloat(27, captureOffset.dy);
+    // Slots 28-31: uEdgeConfig (ambientRim, fresnelStrength, dprScale, edgeAbsorption).
+    shader.setFloat(28, s.effectiveAmbientRim * scale);
+    shader.setFloat(29, s.effectiveFresnelStrength);
+    shader.setFloat(30, scale);
+    shader.setFloat(31, s.effectiveEdgeAbsorption);
+    // Slots 32-33: uPlatformViewMode, uBodyMode.
+    shader.setFloat(
+      32,
+      s.platformViewMode == PlatformViewGlassMode.passthrough ? 1.0 : 0.0,
+    );
+    shader.setFloat(33, s.bodyMode == GlassBodyMode.clear ? 1.0 : 0.0);
+    // Slots 37-40: uRimConfig + uLensModel.
+    shader.setFloat(37, s.effectiveRimShade);
+    shader.setFloat(38, s.effectiveRimLight);
+    shader.setFloat(39, s.rimShadeEnds);
+    shader.setFloat(40, s.lensModel == GlassLensModel.paraxial ? 1.0 : 0.0);
+    // Slots 41-44: uFrost.
+    if (isCapture) {
+      shader.setFloat(41, 0.0);
+      shader.setFloat(42, 0.0);
+      shader.setFloat(43, 0.0);
+      shader.setFloat(44, 1.0);
+    } else {
+      final frostOpacity = _resolveFrostOpacity();
+      final ghostSigma = s.effectiveBlur * dpr;
+      shader.setFloat(41, frostActive ? frostOpacity : 0.0);
+      shader.setFloat(42, s.frostClamp.clamp(-1.0, 1.0));
+      shader.setFloat(43, ghostSigma > frostGhostMaxSigma ? 0.0 : ghostSigma);
+      shader.setFloat(44, max(s.blurWeight, 0.0));
+    }
+    // Slot 45: uBodyShade.
+    shader.setFloat(45, s.effectiveBodyShade.clamp(0.0, 1.0));
+    // Slots 46-53: uNativeLens + uNativeAberration.
+    if (warp == null) {
+      shader.setFloat(46, 0.0);
+      shader.setFloat(47, 0.0);
+      shader.setFloat(48, 0.0);
+      shader.setFloat(49, 0.0);
+      shader.setFloat(50, 0.0);
+      shader.setFloat(51, 0.0);
+      shader.setFloat(52, 0.0);
+      shader.setFloat(53, 0.0);
+    } else {
+      shader.setFloat(46, warp.displacement * dpr);
+      shader.setFloat(47, warp.bevel * dpr);
+      shader.setFloat(48, warp.ovalization);
+      shader.setFloat(49, 1.0);
+      shader.setFloat(50, warp.aberration * dpr);
+      shader.setFloat(51, warp.aberrationBand * dpr);
+      shader.setFloat(52, 0.0);
+      shader.setFloat(53, 0.0);
+    }
+    // Slots 54-57: uFace.
+    shader.setFloat(54, face.faceBlack);
+    shader.setFloat(55, face.faceWhite);
+    shader.setFloat(56, face.faceMaxLuma);
+    shader.setFloat(57, face.faceFillAlpha);
+    // Slots 58-61: uFaceExtra.
+    shader.setFloat(58, face.faceChroma);
+    shader.setFloat(59, face.bleedStrength);
+    shader.setFloat(60, face.bleedSign);
+    shader.setFloat(61, face.lumaBracketTint);
   }
 
   /// Slots 46-53 of the render shader: the native tab-bar lens backdrop warp
@@ -864,97 +956,28 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     final geometrySizePhysical = activeBounds.size * dpr;
     final scale = dpr / 3.0;
 
-    renderShader!
-      // Slot 0-1: uSize — physical size of the capture image.
-      ..setFloatUniforms(initialIndex: 0, (value) {
-        value.setSize(captureSize);
-      })
-      // Slots 2-5: uGeometryOffset + uGeometrySize, relative to capture origin.
-      ..setFloatUniforms(initialIndex: 2, (value) {
-        value
-          ..setOffset(geometryOffsetInCapture)
-          ..setSize(geometrySizePhysical);
-      })
-      ..setFloatUniforms(initialIndex: 6, (value) {
-        value
-          ..setColor(settings.effectiveGlassColor)
-          ..setFloats([
-            settings.effectiveRefractiveIndex,
-            settings.effectiveChromaticAberration,
-            resolvedFaceOptics.effectiveThickness * scale,
-            1.0, // uRefractScale (slot 13) - normalization handled by physical geometry curve scaling
-            settings.effectiveLightIntensity,
-            settings.effectiveAmbientStrength,
-            settings.effectiveSaturation,
-          ])
-          ..setOffset(_cachedLightDir); // slots 17-18
-      })
-      ..setFloatUniforms(initialIndex: 19, (value) {
-        value
-          ..setFloat(settings.effectiveWhitenStrength)
-          ..setFloat(settings.whitenGated ? 1.0 : 0.0)
-          ..setFloat(settings.pinchStrength);
-      })
-      ..setFloatUniforms(initialIndex: 22, (value) {
-        final b = settings.platformViewFallbackColor ??
-            settings.effectiveBackerColor ??
-            const Color(0x00000000);
-        value.setFloats(<double>[b.r, b.g, b.b, b.a]);
-      })
-      // Slot 26-27: uCaptureOffset
-      ..setFloatUniforms(initialIndex: 26, (value) {
-        value.setOffset(captureOffset);
-      })
-      // Slots 28-31: uEdgeConfig (ambientRim, fresnelStrength, dprScale, edgeAbsorption)
-      ..setFloatUniforms(initialIndex: 28, (value) {
-        value.setFloats([
-          settings.effectiveAmbientRim * scale,
-          settings.effectiveFresnelStrength,
-          scale,
-          settings.effectiveEdgeAbsorption,
-        ]);
-      })
-      // Slot 32: uPlatformViewMode; Slot 33: uBodyMode.
-      ..setFloatUniforms(initialIndex: 32, (value) {
-        value
-          ..setFloat(
-            settings.platformViewMode == PlatformViewGlassMode.passthrough
-                ? 1.0
-                : 0.0,
-          )
-          ..setFloat(
-            settings.bodyMode == GlassBodyMode.clear ? 1.0 : 0.0,
-          );
-      })
-      // Slots 34-35: uTouchPosition (physical px); Slot 36: uTouchIntensity.
-      // Multiply by DPR here so the shader receives physical-pixel coords
-      // matching FlutterFragCoord() — GlassGlowLayerState delivers logical px.
-      ..setFloatUniforms(initialIndex: 34, (value) {
-        value
-          ..setOffset(_touchPosition * dpr)
-          ..setFloat(_touchIntensity.clamp(0.0, 1.0));
-      })
-      // Slots 37-39: uRimConfig (rimShade, rimLight, rimShadeEnds);
-      // slot 40: uLensModel; slot 45: uBodyShade.
-      ..setFloatUniforms(initialIndex: 37, (value) {
-        value.setFloats([
-          settings.effectiveRimShade,
-          settings.effectiveRimLight,
-          settings.rimShadeEnds,
-          settings.lensModel == GlassLensModel.paraxial ? 1.0 : 0.0,
-          // Slots 41-44: uFrost. No frost on the capture path (no cloud
-          // rows); every component is set so none is left stale.
-          0.0, 0.0, 0.0, 1.0,
-          // Slot 45: uBodyShade.
-          settings.effectiveBodyShade.clamp(0.0, 1.0),
-          // Slots 46-53: uNativeLens + uNativeAberration.
-          ...lensWarpUniforms(settings.lensWarp, dpr),
-          // Slots 54-61: uFace + uFaceExtra.
-          ...resolvedFaceOptics.uFace,
-          ...resolvedFaceOptics.uFaceExtra,
-        ]);
-      })
-      // Slot 0: captured background image (replaces the BackdropFilter read).
+    final shader = renderShader!;
+    // Slot 0-1: uSize — physical size of the capture image.
+    shader.setFloat(0, captureSize.width);
+    shader.setFloat(1, captureSize.height);
+    // Slots 2-5: uGeometryOffset + uGeometrySize, relative to capture origin.
+    shader.setFloat(2, geometryOffsetInCapture.dx);
+    shader.setFloat(3, geometryOffsetInCapture.dy);
+    shader.setFloat(4, geometrySizePhysical.width);
+    shader.setFloat(5, geometrySizePhysical.height);
+    // Slots 34-36: uTouchPosition (physical px) + uTouchIntensity.
+    shader.setFloat(34, _touchPosition.dx * dpr);
+    shader.setFloat(35, _touchPosition.dy * dpr);
+    shader.setFloat(36, _touchIntensity.clamp(0.0, 1.0));
+    _writeMaterialUniforms(
+      shader,
+      dpr: dpr,
+      scale: scale,
+      captureOffset: captureOffset,
+      isCapture: true,
+    );
+    // Slot 0: captured background image (replaces the BackdropFilter read).
+    shader
       ..setImageSampler(0, capture)
       ..setImageSampler(1, geometryImage!, filterQuality: FilterQuality.medium);
 
@@ -1112,6 +1135,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // retains a path back to the shader's GPU resources past the Vulkan
     // context lifetime (Crash 2 in Mali GPU crash analysis).
     _settings = null;
+    _cachedFaceOpticsSettings = null;
+    paintScreenTransformHint = null;
+    lastPaintScreenTransform = null;
+    lastPaintPassRect = null;
     super.dispose();
   }
 

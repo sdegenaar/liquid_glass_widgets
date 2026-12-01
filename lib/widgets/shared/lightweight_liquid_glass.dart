@@ -769,6 +769,7 @@ class _RenderLightweightGlass extends RenderProxyBox
   void dispose() {
     _backdropLayerHandle.layer = null;
     _cachedBlurFilter = null;
+    _cachedFaceOpticsSettings = null;
     super.dispose();
   }
 
@@ -777,6 +778,12 @@ class _RenderLightweightGlass extends RenderProxyBox
   // Avoids recomputing cos/sin on every _updateShaderUniforms call.
   double _cachedLightCos;
   double _cachedLightSin;
+
+  // Cached CoreAnimation face optics — recomputed only when settings or
+  // shortest side changes, avoiding per-paint allocations at 120 Hz.
+  ResolvedGlassFaceOptics _cachedFaceOptics = ResolvedGlassFaceOptics.disabled;
+  LiquidGlassSettings? _cachedFaceOpticsSettings;
+  double _cachedFaceOpticsShortestSide = -1.0;
 
   // ── Cached backdrop filter (Task 1.2) ─────────────────────────────────────
   // The composed blur+saturation ImageFilter is rebuilt only when blur sigma
@@ -1152,13 +1159,16 @@ class _RenderLightweightGlass extends RenderProxyBox
     shader.setFloat(index++, _settings.visibility.clamp(0.0, 1.0));
 
     // 39..42 (uFace): CoreAnimation glassFace tone transform
-    final face = resolveGlassFaceOptics(
-      _settings,
-      math.min(size.width, size.height),
-    );
-    shader.setFloat(index++, face.faceBlack);
-    shader.setFloat(index++, face.faceWhite);
-    shader.setFloat(index++, face.faceMaxLuma);
-    shader.setFloat(index++, face.faceFillAlpha);
+    final shortestSide = math.min(size.width, size.height);
+    if (!identical(_cachedFaceOpticsSettings, _settings) ||
+        _cachedFaceOpticsShortestSide != shortestSide) {
+      _cachedFaceOptics = resolveGlassFaceOptics(_settings, shortestSide);
+      _cachedFaceOpticsSettings = _settings;
+      _cachedFaceOpticsShortestSide = shortestSide;
+    }
+    shader.setFloat(index++, _cachedFaceOptics.faceBlack);
+    shader.setFloat(index++, _cachedFaceOptics.faceWhite);
+    shader.setFloat(index++, _cachedFaceOptics.faceMaxLuma);
+    shader.setFloat(index++, _cachedFaceOptics.faceFillAlpha);
   }
 }
