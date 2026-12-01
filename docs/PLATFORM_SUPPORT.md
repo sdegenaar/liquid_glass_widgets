@@ -1,6 +1,6 @@
 # Platform Support
 
-> Last updated: 2026-11-26 · Tracks `v1.21+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
+> Last updated: 2026-11-30 · Tracks `v1.23+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
 
 This document describes the rendering behaviour, shader pipeline, known
 limitations, and developer guidance for every platform targeted by
@@ -38,16 +38,21 @@ both **iOS 27** (`GlassStyle.ios27`, default) and **iOS 26**
 
 Full custom GLSL multi-pass pipeline (`liquid_glass_geometry_blended.frag` +
 `liquid_glass_render.frag`, plus `lens_content_warp.frag` for native iOS 26/27
-tab-bar lens optics via `IndicatorLensOptics`):
+tab-bar and segmented-control lifted lens optics via `IndicatorLensOptics`):
 
-- Two-pass GPU render: blended SDF geometry precompute → lighting & refraction
+- Two-pass GPU render: `O(N)` normal-weighted blended SDF geometry precompute →
+  CoreAnimation `glassFace` lighting, directional `Lighten`/`Darken` frost, and
+  refraction
 - True per-pixel `refract()` (`GlassLensModel.paraxial` on `ios27`, Snell bevel
-  on `ios26`), luminance-weighted `frost`, directional `rimShade` / `rimLight`,
-  chromatic dispersion, native lifted tab-bar content-fold + spectral-fringe
-  optics (`IndicatorLensOptics`), shader-level touch specular (`uTouchPosition`
-  / `uTouchIntensity`), and SDF metaball blending (`LiquidGlassBlendGroup`)
-- Shared backdrop reads via `GlassBackdropGroup` across top/bottom bar chrome
-  and progressive blur strips (`v1.9.0+`, `v1.20.0+`)
+  on `ios26`), luma-bracketed chromatic tinting, directional `rimShade` /
+  `rimLight`, chromatic dispersion, native lifted content-fold + spectral-fringe
+  optics (`IndicatorLensOptics` on `GlassTabBar` and `GlassSegmentedControl`),
+  shader-level touch specular (`uTouchPosition` / `uTouchIntensity`), and SDF
+  metaball blending (`LiquidGlassBlendGroup`)
+- Shared 2-read hoisted backdrop grouping via `GlassBackdropGroup.hoisted`
+  (wired automatically in `GlassScaffold`, collapsing `N` floating bars from
+  `N + 1` Impeller copies down to `2`) and `GlassBackdropGroup` across bar
+  chrome and progressive blur strips (`v1.9.0+`, `v1.20.0+`, `v1.23.0+`)
 - **Requires Impeller.** Automatically capped to `GlassQuality.standard` when
   `kIsWeb` is `true` or `ui.ImageFilter.isShaderFilterSupported` returns
   `false`

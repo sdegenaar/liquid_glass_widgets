@@ -1,11 +1,12 @@
 import 'package:flutter/foundation.dart';
 
-/// Optics of the lifted iOS 26/27 tab-bar selection lens.
+/// Optics of the lifted iOS 26/27 selection lens.
 ///
 /// Pass it as `indicatorLens` on [GlassTabBar.bottom], [GlassTabBar.inline],
-/// [GlassTabBar.searchable], or [GlassTabBar.minimizable] to change how the
-/// lens bends what is under it, or use [IndicatorLensOptics.disabled] to keep
-/// the single-pass glass refraction.
+/// [GlassTabBar.searchable], [GlassTabBar.minimizable],
+/// [GlassSegmentedControl], or [GlassSegmentedControl.scrollable] to change
+/// how the lens bends what is under it, or use [IndicatorLensOptics.disabled]
+/// to keep the single-pass glass refraction.
 ///
 /// The defaults were read from UIKit: a native `UITabBar` on the iOS 27.2
 /// simulator, held lifted through XCUITest while its `_UILiquidLensView`
@@ -57,8 +58,23 @@ class IndicatorLensOptics {
         assert(aberration >= 0.0, 'aberration must be non-negative'),
         assert(aberrationBand > 0, 'aberrationBand must be positive');
 
-  /// The measured native lens (the default).
+  /// The measured native `UITabBar` lens (the default for [GlassTabBar]).
   static const IndicatorLensOptics native = IndicatorLensOptics();
+
+  /// The measured native `UISegmentedControl` lens (the default for
+  /// [GlassSegmentedControl]).
+  ///
+  /// Read from a live iOS 27.0 `UISegmentedControl` (`132 × 44 pt` lifted
+  /// `_UILiquidLensViewLargeVariantSpec`): UIKit keeps the same content warp
+  /// (`-17.5 / 11.2 pt`), backdrop warp (`+9.0 / 36.0 pt`), and `0.5`
+  /// ovalization as `UITabBar`, while scaling the outer `ClearGlassView`
+  /// chromatic rim band proportionally to the shallower `44 pt` capsule height
+  /// (`aberration: 1.7`, `aberrationBand: 8.8`, i.e. `44 / 70` of `UITabBar`)
+  /// so colour fringes hug the rim without bleeding into centred text labels.
+  static const IndicatorLensOptics segmentedControl = IndicatorLensOptics(
+    aberration: 1.7,
+    aberrationBand: 8.8,
+  );
 
   /// No native lens: the indicator keeps its single-pass refraction.
   static const IndicatorLensOptics disabled =

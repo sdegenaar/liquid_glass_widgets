@@ -6,7 +6,7 @@ This directory ships inside the `liquid_glass_widgets` pub package and is the ca
 
 ## What is this?
 
-When vibecoding or pair-programming with AI, coding models may hallucinate non-existent APIs, recreate widgets unnecessarily with raw `BackdropFilter`s, or violate iOS 26 liquid glass rules (such as nesting refractive glass controls inside glass cards).
+When vibecoding or pair-programming with AI, coding models may hallucinate non-existent APIs, recreate widgets unnecessarily with raw `BackdropFilter`s, or violate iOS 26/27 liquid glass rules (such as nesting refractive glass controls inside glass cards).
 
 The **`liquid-glass-widgets`** skill provides AI agents with complete context on:
 - Golden architectural rules (e.g. "Glass is a platter, not a wrapper", no nesting of refractive controls)

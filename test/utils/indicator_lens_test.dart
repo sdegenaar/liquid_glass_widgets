@@ -16,6 +16,20 @@ void main() {
       expect(const IndicatorLensOptics(), native);
     });
 
+    test('segmentedControl scales chromatic rim band for 44 pt capsule height',
+        () {
+      const seg = IndicatorLensOptics.segmentedControl;
+      expect(seg.enabled, isTrue);
+      expect(seg.contentDisplacement, -17.5);
+      expect(seg.contentBevel, 11.2);
+      expect(seg.backdropDisplacement, 9.0);
+      expect(seg.backdropBevel, 36.0);
+      expect(seg.ovalization, 0.5);
+      expect(seg.aberration, 1.7);
+      expect(seg.aberrationBand, 8.8);
+      expect(seg, isNot(IndicatorLensOptics.native));
+    });
+
     test('disabled only switches the lens off', () {
       const disabled = IndicatorLensOptics.disabled;
       expect(disabled.enabled, isFalse);

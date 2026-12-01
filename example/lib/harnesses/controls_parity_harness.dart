@@ -45,6 +45,7 @@ class ControlsParityHarnessApp extends StatefulWidget {
 class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
   bool _isDark = const bool.fromEnvironment('DARK');
   bool _lensesLifted = const bool.fromEnvironment('LIFT_LENSES');
+  bool _heroMode = const bool.fromEnvironment('HERO_MODE');
   GlassStyle _style = switch (const String.fromEnvironment('STYLE')) {
     'classic' => GlassStyle.classic,
     'ios26' => GlassStyle.ios26,
@@ -184,6 +185,21 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
       case 'dark':
         setState(() => _isDark = args.length > 1 && args[1] == 'on');
         _refreshLiftedIfNeeded();
+      case 'hero':
+        setState(() => _heroMode = args.length > 1 && args[1] == 'on');
+      case 'reset_controls':
+        _setLensesLifted(false);
+        setState(() {
+          _lensesLifted = false;
+          _segmentIndex = 0;
+          _switchOn = true;
+          _switchOff = false;
+          _sliderContinuous = 0.50;
+          _sliderDiscrete = 0.75;
+          _selectedTab = 0;
+        });
+      case 'hero_demo':
+        _runHeroDemo();
       case 'bg':
         setState(() => _bgMode = args.length > 1 ? args[1] : 'solid');
       case 'tab':
@@ -194,6 +210,32 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
         // releases them.
         setState(() => _lensesLifted = args.length > 1 && args[1] == 'on');
         _setLensesLifted(_lensesLifted);
+      case 'drag_seg':
+        final segBox = _segKey.currentContext?.findRenderObject() as RenderBox?;
+        if (segBox != null && segBox.hasSize) {
+          final binding = WidgetsBinding.instance;
+          final targetLocalX = args.length > 1
+              ? double.parse(args[1])
+              : segBox.size.width * 0.42;
+          final start = segBox.localToGlobal(const Offset(56, 16));
+          final totalDx = targetLocalX - 56.0;
+          const steps = 20;
+          final stepDx = totalDx / steps;
+          final segPtr = _ptrEpoch + 1;
+          for (var i = 1; i <= steps; i++) {
+            Future<void>.delayed(Duration(milliseconds: 14 * i), () {
+              if (!mounted) return;
+              final next = Offset(start.dx + i * stepDx, start.dy);
+              binding.handlePointerEvent(
+                PointerMoveEvent(
+                  pointer: segPtr,
+                  position: next,
+                  delta: Offset(stepDx, 0),
+                ),
+              );
+            });
+          }
+        }
       case 'drag_tab':
         final box = _tabBarKey.currentContext?.findRenderObject() as RenderBox?;
         if (box != null && box.hasSize) {
@@ -549,6 +591,129 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
     }
   }
 
+  /// Runs a smooth synthetic pointer down → waypoint drags → pointer up
+  /// sequence in [key]'s local coordinate space (normalized `0..1` fractions).
+  Future<void> _animateControlGesture(
+    GlobalKey key,
+    List<({double fx, double fy, int holdMs, int moveMs})> waypoints,
+  ) async {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize || waypoints.isEmpty) return;
+    final binding = WidgetsBinding.instance;
+    _ptrEpoch += 1;
+    final ptr = _ptrEpoch;
+    final first = waypoints.first;
+    var current = box.localToGlobal(
+      Offset(box.size.width * first.fx, box.size.height * first.fy),
+    );
+    binding
+        .handlePointerEvent(PointerDownEvent(pointer: ptr, position: current));
+    if (first.holdMs > 0) {
+      await Future<void>.delayed(Duration(milliseconds: first.holdMs));
+      if (!mounted) return;
+    }
+    for (var w = 1; w < waypoints.length; w++) {
+      final wp = waypoints[w];
+      final target = box.localToGlobal(
+        Offset(box.size.width * wp.fx, box.size.height * wp.fy),
+      );
+      final start = current;
+      final sw = Stopwatch()..start();
+      while (sw.elapsedMilliseconds < wp.moveMs) {
+        await Future<void>.delayed(const Duration(milliseconds: 12));
+        if (!mounted) return;
+        final t = (sw.elapsedMilliseconds / wp.moveMs).clamp(0.0, 1.0);
+        // Smoothstep ease-in-out for natural finger acceleration/deceleration.
+        final eased = t * t * (3.0 - 2.0 * t);
+        final next = Offset.lerp(start, target, eased)!;
+        binding.handlePointerEvent(
+          PointerMoveEvent(
+            pointer: ptr,
+            position: next,
+            delta: next - current,
+          ),
+        );
+        current = next;
+      }
+      if (current != target) {
+        binding.handlePointerEvent(
+          PointerMoveEvent(
+            pointer: ptr,
+            position: target,
+            delta: target - current,
+          ),
+        );
+        current = target;
+      }
+      if (wp.holdMs > 0) {
+        await Future<void>.delayed(Duration(milliseconds: wp.holdMs));
+        if (!mounted) return;
+      }
+    }
+    binding.handlePointerEvent(PointerUpEvent(pointer: ptr, position: current));
+  }
+
+  /// Choreographed ~8.4 s seamless-loop showcase with deliberate slow drags
+  /// and straddle pauses so viewers clearly see live iOS 27 optical refraction
+  /// on GlassSegmentedControl, GlassSwitch, GlassSlider, and GlassTabBar.
+  Future<void> _runHeroDemo() async {
+    _setLensesLifted(false);
+    if (mounted) {
+      setState(() {
+        _lensesLifted = false;
+        _segmentIndex = 0;
+        _switchOn = true;
+        _switchOff = false;
+        _sliderContinuous = 0.50;
+        _selectedTab = 0;
+      });
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 140));
+    if (!mounted) return;
+
+    // 1. GlassSegmentedControl (0.14s -> 1.94s): lift on Day, creep onto the
+    //    Day<->Week boundary (hold so text refraction is unmistakable), then Month -> Day.
+    await _animateControlGesture(_segKey, const [
+      (fx: 0.16, fy: 0.50, holdMs: 160, moveMs: 0),
+      (fx: 0.36, fy: 0.50, holdMs: 360, moveMs: 380),
+      (fx: 0.84, fy: 0.50, holdMs: 140, moveMs: 420),
+      (fx: 0.16, fy: 0.50, holdMs: 80, moveMs: 360),
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+
+    // 2. GlassSwitch (2.04s -> 3.44s): lift OFF switch, slide ON (green!) and
+    //    hold 480ms so the pinched crystal green pill is unmistakably clear.
+    await _animateControlGesture(_switchOffKey, const [
+      (fx: 0.18, fy: 0.50, holdMs: 220, moveMs: 0),
+      (fx: 1.08, fy: 0.50, holdMs: 480, moveMs: 340),
+      (fx: 0.15, fy: 0.50, holdMs: 100, moveMs: 300),
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+
+    // 3. GlassSlider (3.54s -> 4.94s): lift magnifying dome, slow drag 50 -> 88 -> 24 -> 50.
+    await _animateControlGesture(_sliderContKey, const [
+      (fx: 0.50, fy: 0.50, holdMs: 160, moveMs: 0),
+      (fx: 0.88, fy: 0.50, holdMs: 140, moveMs: 380),
+      (fx: 0.24, fy: 0.50, holdMs: 140, moveMs: 420),
+      (fx: 0.50, fy: 0.50, holdMs: 80, moveMs: 260),
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
+
+    // 4. GlassTabBar.bottom (5.04s -> 8.35s): ultra-smooth 3.3 s creep across
+    //    Surfaces & Lenses with brief straddle pauses so icon/label bending
+    //    and chromatic edge dispersion are clearly visible.
+    await _animateControlGesture(_tabBarKey, const [
+      (fx: 0.125, fy: 0.50, holdMs: 180, moveMs: 0),
+      (fx: 0.34, fy: 0.50, holdMs: 260, moveMs: 650),
+      (fx: 0.60, fy: 0.50, holdMs: 300, moveMs: 680),
+      (fx: 0.875, fy: 0.50, holdMs: 180, moveMs: 560),
+      (fx: 0.125, fy: 0.50, holdMs: 100, moveMs: 680),
+    ]);
+  }
+
   static const _segments = [
     GlassSegment(label: 'Day'),
     GlassSegment(label: 'Week'),
@@ -646,144 +811,184 @@ class _ControlsParityHarnessAppState extends State<ControlsParityHarnessApp> {
         data: themeData,
         child: GlassScaffold(
           background: _buildBackdrop(),
-          appBar: GlassAppBar(
-            centerTitle: false,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            leading: GlassIconButton(
-              icon: Icon(
-                _lensesLifted ? CupertinoIcons.eye_fill : CupertinoIcons.eye,
-                color: labelColor,
-                size: 20,
-              ),
-              size: 44,
-              useOwnLayer: true,
-              quality: effectiveButtonQuality,
-              onPressed: () {
-                setState(() => _lensesLifted = !_lensesLifted);
-                _setLensesLifted(_lensesLifted);
-              },
-            ),
-            title: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  GlassButton.custom(
-                    width: 68,
-                    height: 36,
-                    shape: const LiquidRoundedSuperellipse(borderRadius: 18),
-                    useOwnLayer: true,
-                    quality: effectiveButtonQuality,
-                    onTap: () {
-                      setState(() {
-                        _style = switch (_style) {
-                          GlassStyle.ios27 => GlassStyle.ios26,
-                          GlassStyle.ios26 => GlassStyle.classic,
-                          GlassStyle.classic => GlassStyle.ios27,
-                        };
-                      });
-                      _refreshLiftedIfNeeded();
-                    },
-                    child: Text(
-                      switch (_style) {
-                        GlassStyle.ios27 => 'iOS 27',
-                        GlassStyle.ios26 => 'iOS 26',
-                        GlassStyle.classic => 'Classic',
+          appBar: _heroMode
+              ? GlassAppBar(
+                  centerTitle: true,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  title: Text(
+                    'iOS 27 Controls',
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      letterSpacing: -0.3,
+                      color: labelColor,
+                    ),
+                  ),
+                  actions: [
+                    GlassIconButton(
+                      icon: Icon(
+                        _isDark
+                            ? CupertinoIcons.sun_max_fill
+                            : CupertinoIcons.moon_fill,
+                        color: _isDark
+                            ? CupertinoColors.systemYellow
+                            : CupertinoColors.systemIndigo,
+                        size: 20,
+                      ),
+                      size: 44,
+                      useOwnLayer: true,
+                      quality: effectiveButtonQuality,
+                      onPressed: () {
+                        setState(() => _isDark = !_isDark);
+                        _refreshLiftedIfNeeded();
                       },
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: labelColor,
-                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  GlassButton.custom(
-                    width: 54,
-                    height: 36,
-                    shape: const LiquidRoundedSuperellipse(borderRadius: 18),
+                  ],
+                )
+              : GlassAppBar(
+                  centerTitle: false,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  leading: GlassIconButton(
+                    icon: Icon(
+                      _lensesLifted
+                          ? CupertinoIcons.eye_fill
+                          : CupertinoIcons.eye,
+                      color: labelColor,
+                      size: 20,
+                    ),
+                    size: 44,
                     useOwnLayer: true,
                     quality: effectiveButtonQuality,
-                    onTap: () {
-                      setState(() {
-                        _quality = _quality == GlassQuality.standard
-                            ? GlassQuality.premium
-                            : GlassQuality.standard;
-                      });
-                      _refreshLiftedIfNeeded();
+                    onPressed: () {
+                      setState(() => _lensesLifted = !_lensesLifted);
+                      _setLensesLifted(_lensesLifted);
                     },
-                    child: Text(
-                      _quality == GlassQuality.standard ? 'Std' : 'Prem',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: _quality == GlassQuality.standard
-                            ? CupertinoColors.systemOrange.resolveFrom(context)
-                            : labelColor,
-                      ),
+                  ),
+                  title: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GlassButton.custom(
+                          width: 68,
+                          height: 36,
+                          shape:
+                              const LiquidRoundedSuperellipse(borderRadius: 18),
+                          useOwnLayer: true,
+                          quality: effectiveButtonQuality,
+                          onTap: () {
+                            setState(() {
+                              _style = switch (_style) {
+                                GlassStyle.ios27 => GlassStyle.ios26,
+                                GlassStyle.ios26 => GlassStyle.classic,
+                                GlassStyle.classic => GlassStyle.ios27,
+                              };
+                            });
+                            _refreshLiftedIfNeeded();
+                          },
+                          child: Text(
+                            switch (_style) {
+                              GlassStyle.ios27 => 'iOS 27',
+                              GlassStyle.ios26 => 'iOS 26',
+                              GlassStyle.classic => 'Classic',
+                            },
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: labelColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GlassButton.custom(
+                          width: 54,
+                          height: 36,
+                          shape:
+                              const LiquidRoundedSuperellipse(borderRadius: 18),
+                          useOwnLayer: true,
+                          quality: effectiveButtonQuality,
+                          onTap: () {
+                            setState(() {
+                              _quality = _quality == GlassQuality.standard
+                                  ? GlassQuality.premium
+                                  : GlassQuality.standard;
+                            });
+                            _refreshLiftedIfNeeded();
+                          },
+                          child: Text(
+                            _quality == GlassQuality.standard ? 'Std' : 'Prem',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: _quality == GlassQuality.standard
+                                  ? CupertinoColors.systemOrange
+                                      .resolveFrom(context)
+                                  : labelColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            actions: [
-              GlassContainer(
-                width: 108,
-                height: 44,
-                shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-                useOwnLayer: true,
-                quality: effectiveButtonQuality,
-                padding: EdgeInsets.zero,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: _cycleBgMode,
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: Text(
-                              _bgMode[0].toUpperCase() + _bgMode.substring(1),
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w500,
-                                color: labelColor,
+                  actions: [
+                    GlassContainer(
+                      width: 108,
+                      height: 44,
+                      shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+                      useOwnLayer: true,
+                      quality: effectiveButtonQuality,
+                      padding: EdgeInsets.zero,
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _cycleBgMode,
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(left: 6),
+                                  child: Text(
+                                    _bgMode[0].toUpperCase() +
+                                        _bgMode.substring(1),
+                                    style: TextStyle(
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w500,
+                                      color: labelColor,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
-                    ),
-                    SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          setState(() => _isDark = !_isDark);
-                          _refreshLiftedIfNeeded();
-                        },
-                        child: Center(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 4),
-                            child: Icon(
-                              _isDark
-                                  ? CupertinoIcons.sun_max_fill
-                                  : CupertinoIcons.moon_fill,
-                              color: _isDark
-                                  ? CupertinoColors.systemYellow
-                                  : CupertinoColors.systemIndigo,
-                              size: 22,
+                          SizedBox(
+                            width: 44,
+                            height: 44,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                setState(() => _isDark = !_isDark);
+                                _refreshLiftedIfNeeded();
+                              },
+                              child: Center(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 4),
+                                  child: Icon(
+                                    _isDark
+                                        ? CupertinoIcons.sun_max_fill
+                                        : CupertinoIcons.moon_fill,
+                                    color: _isDark
+                                        ? CupertinoColors.systemYellow
+                                        : CupertinoColors.systemIndigo,
+                                    size: 22,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
-          ),
           bottomBar: GlassTabBar.bottom(
             key: _tabBarKey,
             quality: _quality,

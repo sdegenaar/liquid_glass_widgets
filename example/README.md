@@ -1,154 +1,54 @@
-# Apple Liquid Glass Widgets Showcase Example
+# Liquid Glass Widgets — Example & Showcase Apps
 
-This example app demonstrates all the widgets available in the `liquid_glass_widgets` package.
+This directory contains the standalone pub.dev example ([`example.dart`](example.dart)), the full iOS 27 / iOS 26 Widget Catalog (`lib/main.dart`), six full Apple reference app recreations, and 15+ focused component demos.
 
-## Features Showcased
+## Prerequisites
 
-### Containers
-- **GlassContainer**: Foundational glass container widget
-- **GlassContainer.card**: Card-style containers with default 16px padding
-- **GlassPanel**: Larger surface areas with 24px padding
+- **Flutter SDK**: `>= 3.41.0` (Dart `>= 3.5.0`)
+- **All platforms supported**:
+  - **iOS, Android, macOS (Impeller)**: Full multi-pass shader pipeline (`GlassQuality.premium`) with paraxial refraction, chromatic dispersion, and two-layer lifted lenses.
+  - **Web (CanvasKit/Wasm), Windows, Linux, Android Skia**: Automatic single-pass lightweight shader (`GlassQuality.standard`) with optional `LiquidGlassScope` wallpaper refraction.
 
-### Interactive
-- **GlassButton**: Touch-responsive buttons with glass effect
-  - Icon buttons with customizable shapes and sizes
-  - Custom content support
-  - Glow effects and stretch animations
-  - Enabled/disabled states
-- **GlassSegmentedControl**: Segmented control with an animated glass indicator, jelly physics, and smooth transitions between segments
-   - Animated Glass Indicator**: Smoothly animates between segments
-   - Jelly Physics**: Organic squash and stretch effects during movement
-   - Drag Support**: Swipe between segments with velocity-based snapping
-   - Sharp Text**: Selected text stays sharp above the glass
-   - Flexible Sizing**: Automatically sizes segments evenly
-   - Customizable Appearance**: Full control over colors, sizes, and effects
-- **GlassSwitch**: Toggle switches with glass effect
-  - iOS-style animations
-  - Custom colors
-  - Smooth spring-based transitions
+## Running the Showcase
 
-### Surfaces
-- **GlassAppBar**: Navigation bar with glass effect
-  - Leading and trailing actions
-  - Centered title support
-  - Safe area handling
-- **GlassBottomBar**: Bottom navigation with advanced features
-  - Draggable indicator with jelly physics
-  - Velocity-based snapping
-  - Rubber band resistance
-  - Per-tab glow colors
-  - Optional extra button
-
-### Input
-- **GlassTextField**: Text input with glass effect
-  - Prefix and suffix icon support
-  - Multiline support
-  - Custom shapes
-  - Enabled/disabled/read-only states
-  - Keyboard type configuration
-
-## Running the Example
-
-### Prerequisites
-- Flutter SDK (>=3.5.0)
-- Impeller rendering engine enabled (Skia is not supported)
-
-### Steps
-
-1. Navigate to the example directory:
-   ```bash
-   cd example
-   ```
-
-2. Get dependencies:
-   ```bash
-   flutter pub get
-   ```
-
-3. Run the app with Impeller enabled:
-   ```bash
-   flutter run --enable-impeller
-   ```
-
-## Navigation
-
-The app uses a bottom navigation bar with 6 tabs:
-
-1. **Home**: Overview and introduction
-2. **Containers**: Showcase of container widgets
-3. **Interactive**: Buttons and switches
-4. **Overlays**: Modal dialogs and bottom sheets
-5. **Surfaces**: Navigation bars
-6. **Input**: Text input fields
-
-## Interactive Features
-
-Try these interactions:
-
-- **Buttons**: Tap to see stretch animations and glow effects
-- **Switches**: Toggle to see smooth spring animations
-- **Bottom Bar**:
-  - Tap tabs to switch pages
-  - Drag the indicator left/right
-  - Flick quickly to jump multiple tabs
-  - Try dragging beyond edges to feel rubber band resistance
-
-## Two Modes Pattern
-
-Most widgets support both modes:
-
-### Grouped Mode (Recommended)
-Multiple glass widgets share a `LiquidGlassLayer` for better performance:
-
-```dart
-AdaptiveLiquidGlassLayer(
-  settings: LiquidGlassSettings(...),
-  child: Column(
-    children: [
-      GlassButton(...),
-      GlassContainer.card(...),
-    ],
-  ),
-)
+```bash
+cd example
+flutter pub get
+flutter run
 ```
 
-### Standalone Mode
-Widgets create their own layer when needed:
+Toggle between **iOS 27** and **iOS 26** styles and **Light / Dark** appearance live from the Explore screen.
 
-```dart
-GlassButton(
-  useOwnLayer: true,
-  settings: LiquidGlassSettings(...),
-  ...
-)
-```
+## Standalone Showcase Apps
 
-## Design Philosophy
+| App | Command (from `example/`) |
+|---|---|
+| **pub.dev Minimal Example** | `flutter run -t example.dart` |
+| **Apple Mail** (Pinned chrome, gel morphs & droplet compose sheet) | `flutter run -t lib/apple_mail/apple_mail_demo.dart` |
+| **Apple Music** (Searchable & minimizable tab bar + inline mini-player) | `flutter run -t lib/apple_music/apple_music_demo.dart` |
+| **Apple Podcasts** | `flutter run -t lib/apple_podcasts/apple_podcasts_demo.dart` |
+| **Apple Messages** (Teardrop `GlassMenu` spring physics) | `flutter run -t lib/apple_messages/apple_messages_demo.dart` |
+| **Apple News** | `flutter run -t lib/apple_news/apple_news_demo.dart` |
+| **Apple Lock Screen** | `flutter run -t lib/apple_lockscreen/keypad_lock_screen_demo.dart` |
+| **Wanderlust** (Travel Showcase) | `cd showcase && flutter pub get && flutter run` |
 
-This example follows Apple's design philosophy of **composable primitives**:
+## Focused Component Demos (`lib/demos/`)
 
-- Each widget is a reusable building block
-- Widgets compose together in clear, explicit layers
-- All parameters are exposed for full customization
-- Complex widgets reuse simpler widgets as building blocks
+Run any focused demo with `flutter run -t lib/demos/<name>.dart`, including:
 
-## Platform Support
-
-This package works seamlessly across **all Flutter platforms** with optimized rendering:
-
-- ✅ **iOS** (Native Impeller & Skia)
-- ✅ **Android** (Native Impeller & Skia)
-- ✅ **macOS** (Native Impeller & Skia)
-- ✅ **Web** (CanvasKit with per-widget shader instances)
-- ✅ **Windows** (Skia)
-- ✅ **Linux** (Skia)
-
-**Adaptive Rendering:**
-- **Impeller** (iOS/Android): Full shader pipeline with texture capture and chromatic aberration
-- **Skia & Web**: High-performance lightweight fragment shader
-- Platform detection is automatic—no configuration needed
+- `indicator_parity_demo.dart` — all four lifted lens controls (`GlassSegmentedControl`, `GlassSwitch`, `GlassSlider`, `GlassTabBar`) side-by-side
+- `glass_modal_sheet_demo.dart` — peek / half / full / fitted detents + `GlassMorphTrigger`
+- `glass_menu_demo.dart` — all 9 teardrop menu anchor alignments
+- `minimizable_bar_demo.dart` — scroll-to-minimize tab bar + `bottomAccessory`
+- `nav_bar_patterns_demo.dart` — `GlassAppBar.pinned`, `GlassNavigationShell`, and nested morphs
+- `content_aware_brightness_demo.dart` — WCAG light/dark bar adaptation
+- `color_fidelity_demo.dart` — `LiquidGlassSettings.clear(context)` vs regular glass
+- `quality_comparison_demo.dart` — `GlassQuality.premium` vs `standard` vs `minimal`
+- `lists_pickers_and_nav_demo.dart` — swipe actions, reorderable lists, pickers, and `GlassNavigationStack`
 
 ## Learn More
 
-- [Apple Liquid Glass Documentation](../README.md)
-- [Liquid Glass Renderer](../../liquid_glass_renderer/README.md)
+- [Package README](../README.md)
+- [Architecture & Engineering Design](../docs/ARCHITECTURE.md)
+- [Platform Support Matrix](../docs/PLATFORM_SUPPORT.md)
+- [AI Coding Agent Skill](../skills/liquid-glass-widgets/SKILL.md)

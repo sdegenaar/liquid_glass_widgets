@@ -13,6 +13,16 @@ topics:
   - flutter
   - apple
 
+screenshots:
+  - description: "iOS 27 Liquid Glass showcase: lifted controls, Apple Mail liquid morphs, and Apple Music tab bar refraction."
+    path: screenshots/ios27_hero.webp
+  - description: "Side-by-side iOS 27.0 Light Mode parity: Native SwiftUI/UIKit vs Flutter Premium and Standard."
+    path: screenshots/ios27_parity_light.webp
+  - description: "Side-by-side iOS 27.0 Dark Mode parity: Native SwiftUI/UIKit vs Flutter Premium and Standard."
+    path: screenshots/ios27_parity_dark.webp
+  - description: "iOS 27 Dark Mode lifted control lenses and Apple Messages frosted GlassMenu popovers."
+    path: screenshots/ios27_interactions_dark.webp
+
 # Platform support declaration for pub.dev
 platforms:
   android:

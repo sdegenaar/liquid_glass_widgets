@@ -441,8 +441,8 @@ that future.
   a table of the postures measured on the iOS 27.1 simulator. For the same
   reason inner portrait keeps its bar a row below the status bar rather than
   beside it, and a half-folded display does not move sheets and dialogs into
-  one half. `GlassTabBar.searchable`, modal sheets, popovers and the Reduce
-  Transparency strip background do not follow the strip yet.
+  one half. The Reduce Transparency strip background does not follow the strip
+  yet.
 - RTL layouts are untested. The clusters themselves are now placed with
   `Positioned.directional` and anchored to the logical edge, but item order
   within a cluster is not mirrored.
