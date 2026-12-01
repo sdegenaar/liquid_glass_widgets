@@ -1,6 +1,6 @@
 # iOS 26 / 27 Optics, Compositing & Parity Specification
 
-> Last updated: 2026-11-29 (`v1.23.0`)
+> Last updated: 2026-12-01 (`v1.24.0`)
 
 This internal engineering specification documents the CoreAnimation-calibrated Liquid Glass optical and compositing architecture shipped in `v1.23.0`, together with technical specifications for the post-`1.23.0` parity and polish items tracked in [`ROADMAP.md`](ROADMAP.md).
 
@@ -85,7 +85,7 @@ The subsections below provide implementation briefs for the remaining items link
   - Supports continuous drag / slide-to-select without lifting the finger and pops directly to the chosen route on release (`Navigator.popUntil`).
   - Route titles sourced from route metadata (`GlassNavigationStack` / `CupertinoPageRoute.title` / optional callback), falling back cleanly when a stack has no titled ancestors.
 
-### Two-Layer IndicatorLensOptics on GlassSegmentedControl *(Shipped — Unreleased / `1.24.0`)*
+### Two-Layer IndicatorLensOptics on GlassSegmentedControl *(Shipped in `v1.24.0`)*
 - **Apple equivalent:** `UISegmentedControl` lifted `_UILiquidLensViewLargeVariantSpec` (`132 × 44 pt` on iOS 27.0 Build 24A434)
 - **Files:** [`lib/widgets/interactive/glass_segmented_control.dart`](../lib/widgets/interactive/glass_segmented_control.dart), [`lib/src/widgets/interactive/segmented_control_internal.dart`](../lib/src/widgets/interactive/segmented_control_internal.dart), [`lib/src/widgets/interactive/scrollable_segment_content.dart`](../lib/src/widgets/interactive/scrollable_segment_content.dart), [`lib/widgets/surfaces/shared/tab_bar_types.dart`](../lib/widgets/surfaces/shared/tab_bar_types.dart), [`lib/utils/indicator_lens.dart`](../lib/utils/indicator_lens.dart).
 - **Measured Calibration & Implementation:**
