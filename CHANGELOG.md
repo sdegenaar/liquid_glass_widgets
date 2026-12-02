@@ -18,6 +18,8 @@ A major GPU, memory, and scrolling performance release — cutting Light-mode GP
   - **Unhoisted glass card lists:** **-30% to -64%** raster (`24.5 → 8.9 ms` large Light iOS 27, `20.0 → 9.6 ms` large Dark iOS 27), dropping Light-mode missed 60 Hz frames from **636–723 → 0** and Dark-mode from **659–757 → 0–2**.
   - **Light-mode GPU memory (VRAM):** **-49% to -51%** (**171–213.5 MB saved**) on scrolling card lists (`347–418 MB → 172–208 MB`), matching Dark mode.
 
+Thanks to [@VinsonGuo](https://github.com/VinsonGuo) (#580) for the contribution.
+
 # 1.24.0
 
 ## Features
