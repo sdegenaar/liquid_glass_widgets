@@ -544,8 +544,10 @@ void main() {
 
       // iOS 27 live CoreAnimation frost calibration: 8 pt blur fill radius,
       // 0.50 light / 0.65 dark cloud opacity for controls <= 64 pt (buttons &
-      // tab bars), ramping smoothly to 0.88 on large platters (160 pt) while
-      // leaving explicit overrides (such as overlay platters at 1.0) untouched.
+      // tab bars), ramping smoothly to 1.0 on large platters (160 pt) so large
+      // cards unlock zero-FrostRows single-pass frost, while explicit overrides
+      // pass through untouched.
+      // iOS 26 presets resolve to 1.0 (single-pass full-shape frost).
       expect(LiquidGlassSettings.ios27Light.frost, equals(8.0));
       expect(LiquidGlassSettings.ios27Light.frostOpacity, equals(0.50));
       expect(LiquidGlassSettings.ios27Dark.frost, equals(8.0));
@@ -555,13 +557,25 @@ void main() {
           resolveGlassFaceOptics(LiquidGlassSettings.ios27Light, 62);
       final tabBarDark =
           resolveGlassFaceOptics(LiquidGlassSettings.ios27Dark, 62);
+      final ios26SmallLight =
+          resolveGlassFaceOptics(LiquidGlassSettings.ios26Light, 44);
+      final ios26LargeDark =
+          resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 160);
+      final ios26CustomOpacity = resolveGlassFaceOptics(
+        LiquidGlassSettings.ios26Light.copyWith(frostOpacity: 0.5),
+        44,
+      );
       final overlayPlatter = resolveGlassFaceOptics(
         LiquidGlassSettings.ios27Light.copyWith(frostOpacity: 1.0),
         160,
       );
       expect(tabBarLight.effectiveFrostOpacity, closeTo(0.50, 1e-4));
       expect(tabBarDark.effectiveFrostOpacity, closeTo(0.65, 1e-4));
-      expect(large.effectiveFrostOpacity, closeTo(0.88, 1e-4));
+      expect(mid.effectiveFrostOpacity, closeTo(0.75, 1e-4));
+      expect(large.effectiveFrostOpacity, equals(1.0));
+      expect(ios26SmallLight.effectiveFrostOpacity, equals(1.0));
+      expect(ios26LargeDark.effectiveFrostOpacity, equals(1.0));
+      expect(ios26CustomOpacity.effectiveFrostOpacity, closeTo(0.50, 1e-4));
       expect(overlayPlatter.effectiveFrostOpacity, equals(1.0));
     });
 

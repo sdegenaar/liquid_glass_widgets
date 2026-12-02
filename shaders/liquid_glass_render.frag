@@ -156,7 +156,9 @@ uniform float uBodyShade;
 uniform vec4 uNativeLens;
 
 // Slots 50-53: uNativeAberration — x: red/blue split at the rim, y: band
-// width (physical pixels), zw: unused.
+// width (physical pixels), z: hardwareBilinear (1.0 when uBackgroundTexture is
+// bound with FilterQuality.low via Flutter >=3.50 ImageFilter.shader or
+// capture setImageSampler, 0.0 on NN fallback), w: unused.
 uniform vec4 uNativeAberration;
 
 // Slots 54-57: uFace — CoreAnimation glassFace tone transform:
@@ -204,21 +206,29 @@ layout(location = 0) out vec4 fragColor;
 // SPIR-V path; floor(), fract(), and vec2 arithmetic are all universally
 // supported. This function introduces no new platform compatibility issues.
 vec4 textureBilinear(vec2 uv, vec2 size, vec2 invSize) {
-    vec2 px = uv * size - 0.5;
-    vec2 f = fract(px);
-    vec2 p0 = floor(px);
-    vec2 p1 = p0 + vec2(1.0, 0.0);
-    vec2 p2 = p0 + vec2(0.0, 1.0);
-    vec2 p3 = p0 + vec2(1.0, 1.0);
+    vec4 bg;
+    if (uNativeAberration.z > 0.5) {
+        // Hardware bilinear filtering (Flutter >=3.50 ImageFilter.shader
+        // filterQuality: FilterQuality.low, or capture setImageSampler):
+        // uniform branch reduces 4 manual taps to 1 hardware fetch.
+        bg = texture(uBackgroundTexture, uv);
+    } else {
+        vec2 px = uv * size - 0.5;
+        vec2 f = fract(px);
+        vec2 p0 = floor(px);
+        vec2 p1 = p0 + vec2(1.0, 0.0);
+        vec2 p2 = p0 + vec2(0.0, 1.0);
+        vec2 p3 = p0 + vec2(1.0, 1.0);
 
-    vec4 c0 = texture(uBackgroundTexture, (p0 + 0.5) * invSize);
-    vec4 c1 = texture(uBackgroundTexture, (p1 + 0.5) * invSize);
-    vec4 c2 = texture(uBackgroundTexture, (p2 + 0.5) * invSize);
-    vec4 c3 = texture(uBackgroundTexture, (p3 + 0.5) * invSize);
+        vec4 c0 = texture(uBackgroundTexture, (p0 + 0.5) * invSize);
+        vec4 c1 = texture(uBackgroundTexture, (p1 + 0.5) * invSize);
+        vec4 c2 = texture(uBackgroundTexture, (p2 + 0.5) * invSize);
+        vec4 c3 = texture(uBackgroundTexture, (p3 + 0.5) * invSize);
 
-    vec4 cTop = mix(c0, c1, f.x);
-    vec4 cBot = mix(c2, c3, f.x);
-    vec4 bg = mix(cTop, cBot, f.y);
+        vec4 cTop = mix(c0, c1, f.x);
+        vec4 cBot = mix(c2, c3, f.x);
+        bg = mix(cTop, cBot, f.y);
+    }
 
     // Composite the (premultiplied) backdrop sample OVER the fallback colour.
     // Where the engine couldn't capture a backdrop (a PlatformView past the bar
@@ -247,9 +257,30 @@ vec3 texelAt(vec2 p, vec2 invSize) {
     return c.a > 0.001 ? c.rgb / c.a : c.rgb;
 }
 
+// Accumulates one luminance-weighted ghost tap into [acc] / [wsum].
+void accumGhostTap(
+    vec2 pos,
+    float wSpatial,
+    float slope,
+    vec2 invSize,
+    inout vec3 acc,
+    inout float wsum
+) {
+    vec3 c = texelAt(pos, invSize);
+    float w = wSpatial * (1.0 + slope * dot(c, LUMA_WEIGHTS));
+    acc += w * c;
+    wsum += w;
+}
+
 // The frost at [p], a pass-relative position in physical px, with the cloud
 // read at [q] (kept a few px inside the shape, where the cloud rows are).
 //
+// When uFrost.x >= 1.0 (full-shape frost — Pass 1b skips FrostRows so every
+// physical row holds the blurred cloud): flat interior reads 1 full-res texel
+// at [q], and curved bevel pixels read 4-tap manual bilinear at [pCloud]
+// (refracted inward and clamped inside Pass 1b's blur clip).
+//
+// Otherwise (interleaved odd/even rows):
 // Ghost: a Gaussian of uFrost.z px over the sharp (even) rows around p,
 // each texel weighted by its luminance (uFrost.w, blurWeight).
 // Cloud: the two odd rows either side of q, which hold the blur pass's
@@ -257,18 +288,37 @@ vec3 texelAt(vec2 p, vec2 invSize) {
 // the cloud is laid over it at frostOpacity:
 //   frost = op * cloud + (1 - op) * max(ghost, cloud - clamp)   (clamp > 0)
 //   frost = op * cloud + (1 - op) * min(ghost, cloud - clamp)   (clamp < 0)
-vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
+vec3 frostAt(vec2 p, vec2 q, vec2 pCloud, vec2 invSize, bool flatInterior) {
+    // Full-opacity cloud (uFrost.x >= 1.0) hides the ghost completely, and
+    // Pass 1b blurred the full shape without FrostRows odd-row clipping.
+    // uFrost.x is uniform, so the whole draw takes the same branch.
+    if (uFrost.x >= 1.0) {
+        if (flatInterior) {
+            return texelAt(floor(q), invSize);
+        }
+        if (uNativeAberration.z > 0.5) {
+            vec2 uv = pCloud * invSize;
+            #ifdef LGR_GLES_FLIP_SAMPLE_Y
+                uv.y = 1.0 - uv.y;
+            #endif
+            vec4 c = texture(uBackgroundTexture, uv);
+            return c.a > 0.001 ? c.rgb / c.a : c.rgb;
+        }
+        vec2 sp = pCloud - 0.5;
+        vec2 f = fract(sp);
+        vec2 p0 = floor(sp);
+        vec3 c0 = texelAt(p0, invSize);
+        vec3 c1 = texelAt(p0 + vec2(1.0, 0.0), invSize);
+        vec3 c2 = texelAt(p0 + vec2(0.0, 1.0), invSize);
+        vec3 c3 = texelAt(p0 + vec2(1.0, 1.0), invSize);
+        return mix(mix(c0, c1, f.x), mix(c2, c3, f.x), f.y);
+    }
+
     vec2 qb = floor(q);
     float ya = qb.y - mod(qb.y + 1.0, 2.0); // odd row at or above q
     float t = clamp((q.y - (ya + 0.5)) * 0.5, 0.0, 1.0);
     vec3 cloud = mix(texelAt(vec2(qb.x, ya), invSize),
                      texelAt(vec2(qb.x, ya + 2.0), invSize), t);
-    // A fully opaque cloud hides the ghost: mix(held, cloud, 1.0) is cloud,
-    // so skip the 45 taps it would take. uFrost.x is uniform, so the whole
-    // draw takes the same branch.
-    if (uFrost.x >= 1.0) {
-        return cloud;
-    }
 
     float sigma = max(uFrost.z, 0.3);
     vec2 base = floor(p);
@@ -315,111 +365,138 @@ vec3 frostAt(vec2 p, vec2 q, vec2 invSize) {
         }
     } else {
         // Fill all 9 horizontal weights via IIR recurrence (0 extra exp()).
-        float q = e1 * e1;
-        float wx[9];
-        wx[4] = w4;
+        float qx = e1 * e1;
+        float wx4 = w4;
         float wp = w4 * rPos;
-        wx[5] = wp;
-        float rp = rPos * q;
+        float wx5 = wp;
+        float rp = rPos * qx;
         wp *= rp;
-        wx[6] = wp;
-        rp *= q;
+        float wx6 = wp;
+        rp *= qx;
         wp *= rp;
-        wx[7] = wp;
-        rp *= q;
-        wx[8] = wp * rp;
+        float wx7 = wp;
+        rp *= qx;
+        float wx8 = wp * rp;
         float wn = w4 * rNeg;
-        wx[3] = wn;
-        float rn = rNeg * q;
+        float wx3 = wn;
+        float rn = rNeg * qx;
         wn *= rn;
-        wx[2] = wn;
-        rn *= q;
+        float wx2 = wn;
+        rn *= qx;
         wn *= rn;
-        wx[1] = wn;
-        rn *= q;
-        wx[0] = wn * rn;
+        float wx1 = wn;
+        rn *= qx;
+        float wx0 = wn * rn;
 
-        // Vertical IIR weights along 5 even rows (step 2 px): 2 exp() instead of 5.
-        // Symmetric nearest even row keeps |dy0| <= 1.0 across all radii so the
-        // isotropic disks drop the farthest corners symmetrically.
-        float e4 = q * q;
-        float qy = e4 * e4;
-        float cy = floor((p.y - 0.5) * 0.5 + 0.5) * 2.0;
-        float dy0 = cy + 0.5 - p.y;
-        float ey = exp(-4.0 * dy0 * inv2s2);
-        float ryPos = e4 * ey;
-        float ryNeg = e4 / ey;
-        float wy2 = exp(-dy0 * dy0 * inv2s2);
-        float wy3 = wy2 * ryPos;
-        float wy4 = wy3 * ryPos * qy;
-        float wy1 = wy2 * ryNeg;
-        float wy0 = wy1 * ryNeg * qy;
-        float wy[5];
-        wy[0] = wy0;
-        wy[1] = wy1;
-        wy[2] = wy2;
-        wy[3] = wy3;
-        wy[4] = wy4;
         if (uFrost.z <= 1.25) {
-            // 2x DPR (sigma <= 1.25): 27-tap isotropic disk (7,7,7,3,3) —
-            // worst-case < 0.68/255 light, < 0.38/255 dark.
-            for (int j = -1; j <= 1; j++) {
-                float y = cy + 2.0 * float(j);
-                float wyj = wy[j + 2];
-                for (int i = 1; i <= 7; i++) {
-                    float x = base.x + float(i - 4);
-                    vec3 c = texelAt(vec2(x, y), invSize);
-                    float w = wyj * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                    acc += w * c;
-                    wsum += w;
-                }
+            // 2x DPR (sigma <= 1.25): 16-tap 4-row bracketing Voronoi disk
+            // (3, 5, 5, 3) — drops the far 5th row (|dy| in [4, 6]) on every
+            // pixel and absorbs outer tail mass into boundary columns (mean
+            // <= 0.19/255 vs 45 taps on real photos + AA text).
+            float y0 = floor((p.y - 0.5) * 0.5) * 2.0;
+            float dy0 = y0 + 0.5 - p.y;
+            float dym1 = dy0 - 2.0;
+            float dy1 = dy0 + 2.0;
+            float dy2 = dy0 + 4.0;
+            float wym1 = exp(-dym1 * dym1 * inv2s2);
+            float wy0 = exp(-dy0 * dy0 * inv2s2);
+            float wy1 = exp(-dy1 * dy1 * inv2s2);
+            float wy2 = exp(-dy2 * dy2 * inv2s2);
+
+            float inM2 = wx0 + wx1 + wx2;
+            float inP2 = wx6 + wx7 + wx8;
+            float outM1 = inM2 + wx3;
+            float outP1 = inP2 + wx5;
+
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? y0 : (y0 + 2.0);
+                float wy = r == 0 ? wy0 : wy1;
+                accumGhostTap(vec2(base.x - 2.0, y), wy * inM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 1.0, y), wy * wx3,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * wx5,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * inP2, slope, invSize, acc, wsum);
             }
-            for (int j = -2; j <= 2; j += 4) {
-                float y = cy + 2.0 * float(j);
-                float wyj = wy[j + 2];
-                for (int i = 3; i <= 5; i++) {
-                    float x = base.x + float(i - 4);
-                    vec3 c = texelAt(vec2(x, y), invSize);
-                    float w = wyj * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                    acc += w * c;
-                    wsum += w;
-                }
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? (y0 - 2.0) : (y0 + 4.0);
+                float wy = r == 0 ? wym1 : wy2;
+                accumGhostTap(vec2(base.x - 1.0, y), wy * outM1, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,   slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * outP1, slope, invSize, acc, wsum);
             }
         } else if (uFrost.z <= 1.85) {
-            // 2.8x-3x DPR (sigma <= 1.85): 33-tap isotropic disk (9,7,7,5,5) —
-            // drops the 12 farthest corners vs the 9x5 box.
-            for (int i = 0; i < 9; i++) {
-                float x = base.x + float(i - 4);
-                vec3 c = texelAt(vec2(x, cy), invSize);
-                float w = wy2 * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                acc += w * c;
-                wsum += w;
+            // 2.8x-3x DPR (1.25 < sigma <= 1.85): 20-tap 4-row bracketing
+            // Voronoi disk (3, 7, 7, 3) — keeps a dense 5-px core (-2..+2) +
+            // quadrature wings at +-4 on the 2 inner rows and (-2, 0, +2) on
+            // the 2 outer rows. Preserves exact partition of unity across all
+            // sub-pixel phases (mean <= 0.32/255 vs 45 taps, -39% taps vs 33).
+            float y0 = floor((p.y - 0.5) * 0.5) * 2.0;
+            float dy0 = y0 + 0.5 - p.y;
+            float dym1 = dy0 - 2.0;
+            float dy1 = dy0 + 2.0;
+            float dy2 = dy0 + 4.0;
+            float wym1 = exp(-dym1 * dym1 * inv2s2);
+            float wy0 = exp(-dy0 * dy0 * inv2s2);
+            float wy1 = exp(-dy1 * dy1 * inv2s2);
+            float wy2 = exp(-dy2 * dy2 * inv2s2);
+
+            float inM4 = wx0 + 0.5 * wx1;
+            float inM2 = wx2 + 0.5 * wx1;
+            float inP2 = wx6 + 0.5 * wx7;
+            float inP4 = wx8 + 0.5 * wx7;
+            float outM2 = wx0 + wx1 + wx2 + 0.5 * wx3;
+            float out0  = wx4 + 0.5 * (wx3 + wx5);
+            float outP2 = wx8 + wx7 + wx6 + 0.5 * wx5;
+
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? y0 : (y0 + 2.0);
+                float wy = r == 0 ? wy0 : wy1;
+                accumGhostTap(vec2(base.x - 4.0, y), wy * inM4, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 2.0, y), wy * inM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x - 1.0, y), wy * wx3,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * wx4,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 1.0, y), wy * wx5,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * inP2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 4.0, y), wy * inP4, slope, invSize, acc, wsum);
             }
-            for (int j = -1; j <= 1; j += 2) {
-                float y = cy + 2.0 * float(j);
-                float wyj = wy[j + 2];
-                for (int i = 1; i <= 7; i++) {
-                    float x = base.x + float(i - 4);
-                    vec3 c = texelAt(vec2(x, y), invSize);
-                    float w = wyj * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                    acc += w * c;
-                    wsum += w;
-                }
-            }
-            for (int j = -2; j <= 2; j += 4) {
-                float y = cy + 2.0 * float(j);
-                float wyj = wy[j + 2];
-                for (int i = 2; i <= 6; i++) {
-                    float x = base.x + float(i - 4);
-                    vec3 c = texelAt(vec2(x, y), invSize);
-                    float w = wyj * wx[i] * (1.0 + slope * dot(c, LUMA_WEIGHTS));
-                    acc += w * c;
-                    wsum += w;
-                }
+            for (int r = 0; r < 2; r++) {
+                float y = r == 0 ? (y0 - 2.0) : (y0 + 4.0);
+                float wy = r == 0 ? wym1 : wy2;
+                accumGhostTap(vec2(base.x - 2.0, y), wy * outM2, slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x,       y), wy * out0,  slope, invSize, acc, wsum);
+                accumGhostTap(vec2(base.x + 2.0, y), wy * outP2, slope, invSize, acc, wsum);
             }
         } else {
             // Wide ghost (1.85 < sigma <= 2.4): keep all 45 taps so wide-radius
             // blurs (e.g. 3.5x-4x DPR or blur > 0.6) retain full corner tails.
+            float wx[9];
+            wx[0] = wx0;
+            wx[1] = wx1;
+            wx[2] = wx2;
+            wx[3] = wx3;
+            wx[4] = wx4;
+            wx[5] = wx5;
+            wx[6] = wx6;
+            wx[7] = wx7;
+            wx[8] = wx8;
+            float e4 = qx * qx;
+            float qy = e4 * e4;
+            float cy = floor((p.y - 0.5) * 0.5 + 0.5) * 2.0;
+            float dy0 = cy + 0.5 - p.y;
+            float ey = exp(-4.0 * dy0 * inv2s2);
+            float ryPos = e4 * ey;
+            float ryNeg = e4 / ey;
+            float wy2 = exp(-dy0 * dy0 * inv2s2);
+            float wy3 = wy2 * ryPos;
+            float wy4 = wy3 * ryPos * qy;
+            float wy1 = wy2 * ryNeg;
+            float wy0 = wy1 * ryNeg * qy;
+            float wy[5];
+            wy[0] = wy0;
+            wy[1] = wy1;
+            wy[2] = wy2;
+            wy[3] = wy3;
+            wy[4] = wy4;
             for (int j = -2; j <= 2; j++) {
                 float y = cy + 2.0 * float(j);
                 float wyj = wy[j + 2];
@@ -897,13 +974,15 @@ void main() {
     );
     vec4 refractColor;
     if (uFrost.x > 0.0 && hairline <= 0.0) {
-        // Frosted body: the frost below replaces the colour, and only whether
-        // a backdrop was captured here is kept (its alpha, see below). One
-        // texel answers that; the bilinear sample would take 4 (12 with
-        // chromatic aberration).
-        float a = texture(uBackgroundTexture, screenUV).a;
-        if (uBackgroundFallback.a > 0.0) {
-            a += uBackgroundFallback.a * (1.0 - a);
+        // Frosted body: frostAt() below replaces RGB completely. Alpha is only
+        // read in passthrough mode (uPlatformViewMode > 0.5), which is uniform
+        // across the draw call — skip the dead backdrop fetch otherwise.
+        float a = 1.0;
+        if (uPlatformViewMode > 0.5) {
+            a = texture(uBackgroundTexture, screenUV).a;
+            if (uBackgroundFallback.a > 0.0) {
+                a += uBackgroundFallback.a * (1.0 - a);
+            }
         }
         refractColor = vec4(0.0, 0.0, 0.0, a);
     } else if (nativeLens) {
@@ -1097,12 +1176,23 @@ void main() {
         // The frosted, lensed body; the hairline keeps the sharp sample just
         // outside the shape that it was given above. When hairline >= 0.999,
         // mix(frost, refractColor.rgb, hairline) discards frost completely, so
-        // skip the 47-tap frostAt() fetch on pure hairline pixels.
+        // skip the frostAt() fetch on pure hairline pixels.
         if (hairline < 0.999) {
             vec2 p = fragCoord + uCaptureOffset + lensDisplacement;
             vec2 inward = rimN * max(0.0, 4.0 * dprScale - rimDist);
             vec2 q = fragCoord + uCaptureOffset - inward;
-            vec3 frost = frostAt(p, q, invTexSize);
+            bool flatInterior =
+                (normalLenSq < 1e-4) && (dot(lensDisplacement, lensDisplacement) < 1e-4);
+            // Keep full-shape cloud rim refraction strictly inside Pass 1b's
+            // blurred shape clip even when refraction displacement is small.
+            float dispInward = -dot(lensDisplacement, rimN);
+            float extraInward = max(0.0, 4.0 * dprScale - rimDist - dispInward);
+            vec2 pCloud = clamp(
+                p - rimN * extraInward,
+                vec2(0.5),
+                max(physTexSize - vec2(1.5), vec2(0.5))
+            );
+            vec3 frost = frostAt(p, q, pCloud, invTexSize, flatInterior);
             refractColor.rgb = mix(frost, refractColor.rgb, hairline);
         }
         // A frostWeight leaves its weight in the backdrop's alpha; only

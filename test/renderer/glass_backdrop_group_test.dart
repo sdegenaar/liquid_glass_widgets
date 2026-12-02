@@ -1074,6 +1074,71 @@ void main() {
         expect(b.debugSharesBackdrop, isFalse);
       },
     );
+
+    testWidgets(
+      'join, leave, and setMemberHasPass1 only schedule peer repaints on threshold crossings',
+      (tester) async {
+        await tester.pumpWidget(
+          const Directionality(
+            textDirection: TextDirection.ltr,
+            child: GlassBackdropGroup(
+              child: Row(
+                children: [
+                  _Member(key: ValueKey('m0')),
+                  _Member(key: ValueKey('m1')),
+                  _Member(key: ValueKey('m2')),
+                ],
+              ),
+            ),
+          ),
+        );
+        final boundary = tester.renderObject<RenderGlassBackdropGroupBoundary>(
+          find.byType(GlassBackdropGroupBoundary),
+        );
+        final m0 = tester.renderObject<RenderLiquidGlassLayer>(
+          find.byKey(const ValueKey('m0')),
+        );
+        final m1 = tester.renderObject<RenderLiquidGlassLayer>(
+          find.byKey(const ValueKey('m1')),
+        );
+        final m2 = tester.renderObject<RenderLiquidGlassLayer>(
+          find.byKey(const ValueKey('m2')),
+        );
+
+        // 0 -> 1 member: not sharing yet, no peer repaint needed.
+        boundary.join(m0);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 1 -> 2 members: sharing activates, peers must repaint.
+        boundary.join(m1);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await tester.pumpAndSettle();
+        boundary.setMemberHasPass1(m0, true);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        boundary.setMemberHasPass1(m1, true);
+        // Already had a Pass-1 member (allMembersWithoutPass1 stays false).
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 2 -> 3 members (e.g. scrolling ListView card mounting): zero peer
+        // repaints for join() or setMemberHasPass1().
+        boundary.join(m2);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        boundary.setMemberHasPass1(m2, true);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 3 -> 2 members (e.g. ListView card unmounting): still >= 2 members
+        // with Pass 1, zero peer repaints.
+        boundary.leave(m2);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 2 -> 1 member: sharing deactivates, remaining member must repaint.
+        boundary.leave(m1);
+        expect(tester.binding.hasScheduledFrame, isTrue);
+        await tester.pump();
+      },
+    );
   });
 }
 

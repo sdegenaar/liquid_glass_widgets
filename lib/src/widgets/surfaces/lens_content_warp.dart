@@ -9,6 +9,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/widgets.dart';
 
 import '../../../utils/indicator_lens.dart';
+import '../../engine/shader_image_filter.dart';
 
 /// The lens inside a [LensContentWarp] of the given size: its rounded
 /// rectangle and the jelly transform applied to it.
@@ -145,7 +146,10 @@ class _LensContentWarpState extends State<LensContentWarp> {
       ..setFloat(20, widget.backdrop.r)
       ..setFloat(21, widget.backdrop.g)
       ..setFloat(22, widget.backdrop.b);
-    return ui.ImageFilter.shader(shader);
+    return createShaderImageFilter(
+      shader,
+      filterQuality: ui.FilterQuality.low,
+    );
   }
 
   @override

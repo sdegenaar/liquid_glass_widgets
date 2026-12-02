@@ -22,6 +22,7 @@ import '../glass_face_optics.dart';
 import '../liquid_glass.dart' show RenderLiquidGlass;
 import '../liquid_glass_settings.dart';
 import '../render_liquid_glass_geometry.dart';
+import '../shader_image_filter.dart';
 import '../snap_rect_to_pixels.dart';
 
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
@@ -158,6 +159,67 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         passPhysical: passPhysical,
         dpr: dpr,
       );
+
+  /// Resolves the updated `FrostRows` base path and vertical phase offset for
+  /// a pre-composite sync (e.g. a moving hoisted Pass-1 layer) without
+  /// rewriting render-shader uniforms.
+  @protected
+  ({Path base, double phaseOffsetY})? resolveFrostRowsForComposite({
+    required Matrix4 screenTransform,
+    required Rect? passLogical,
+  }) {
+    final dpr = devicePixelRatio;
+    final passPhysical = passLogical == null
+        ? Offset.zero & (desiredMatteSize * dpr)
+        : Rect.fromLTRB(
+            (passLogical.left * dpr).floorToDouble(),
+            (passLogical.top * dpr).floorToDouble(),
+            (passLogical.right * dpr).ceilToDouble(),
+            (passLogical.bottom * dpr).ceilToDouble(),
+          );
+    return _resolveFrostRows(screenTransform, passPhysical, dpr);
+  }
+
+  /// Logical margin outside a clipping scrollable viewport within which glass
+  /// mattes and layers pre-warm so fast flings enter view with zero pop-in.
+  static const double _kViewportPrewarmMargin = 96.0;
+
+  /// Returns `true` when this glass layer sits inside a clipping scrollable
+  /// viewport (`RenderAbstractViewport`, e.g. `SingleChildScrollView` or
+  /// `ListView`) and [localBounds] lies completely outside the viewport plus
+  /// [_kViewportPrewarmMargin].
+  ///
+  /// Non-scrolling surfaces (or viewports with `Clip.none`) always return
+  /// `false`.
+  @protected
+  bool isFarOutsideViewport(Rect localBounds) {
+    if (localBounds.isEmpty || !localBounds.isFinite) return false;
+    final viewport = RenderAbstractViewport.maybeOf(this);
+    if (viewport is! RenderBox) return false;
+    final box = viewport as RenderBox;
+    if (!box.attached || !box.hasSize) return false;
+    if (viewport is RenderViewportBase && viewport.clipBehavior == Clip.none) {
+      return false;
+    }
+    final viewportSize = box.size;
+    if (viewportSize.isEmpty || !viewportSize.isFinite) return false;
+    final Matrix4 toViewport;
+    try {
+      toViewport = getTransformTo(box);
+    } catch (_) {
+      return false;
+    }
+    final inViewport = MatrixUtils.transformRect(toViewport, localBounds);
+    final prewarmRect =
+        (Offset.zero & viewportSize).inflate(_kViewportPrewarmMargin);
+    return !inViewport.overlaps(prewarmRect);
+  }
+
+  /// Called by [paint] when this surface is culled far outside an enclosing
+  /// scrollable viewport so subclasses can release active backdrop layers and
+  /// hoisted Pass-1 entries.
+  @protected
+  void onCulledOffscreen() {}
 
   /// Screen-space (logical) rect of the nearest enclosing Impeller compositor
   /// pass that a [BackdropFilterLayer] in this subtree samples from, or null
@@ -563,6 +625,33 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       return;
     }
 
+    // Off-screen scrollable viewport culling: when a glass surface lies far
+    // outside a clipping scrollable viewport (e.g. off-screen cards in a
+    // SingleChildScrollView or wide cacheExtent), skip synchronous toImageSync
+    // matte builds, shadow baking, and BackdropFilterLayer passes while
+    // keeping child content and transform tracking mounted so scrolling within
+    // the pre-warm margin seamlessly builds the matte before reaching the screen.
+    if (_captureImage == null &&
+        !debugPaintLiquidGlassGeometry &&
+        isFarOutsideViewport(boundingBox)) {
+      backdropPassClipRectLocal = null;
+      onCulledOffscreen();
+      paintShapeContents(
+        context,
+        offset,
+        _shapesWithGeometry,
+        insideGlass: true,
+      );
+      paintShapeContents(
+        context,
+        offset,
+        _shapesWithGeometry,
+        insideGlass: false,
+      );
+      super.paint(context, offset);
+      return;
+    }
+
     final rebuildGeometry = needsGeometryUpdate ||
         _geometryImage == null ||
         link._dirty ||
@@ -631,17 +720,18 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           passLogical: passRect,
         );
 
+        renderShader!.setImageSampler(
+          1,
+          geometryImage,
+          filterQuality: FilterQuality.medium,
+        );
         _writeMaterialUniforms(
           renderShader!,
           dpr: dpr,
           scale: scale,
           captureOffset: Offset.zero,
           isCapture: false,
-        );
-        renderShader!.setImageSampler(
-          1,
-          geometryImage,
-          filterQuality: FilterQuality.medium,
+          hardwareBilinear: probeShaderFilterQuality(renderShader!),
         );
         paintLiquidGlass(
           context,
@@ -764,6 +854,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     required double scale,
     required Offset captureOffset,
     required bool isCapture,
+    required bool hardwareBilinear,
   }) {
     final s = settings;
     final face = resolvedFaceOptics;
@@ -833,7 +924,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     }
     // Slot 45: uBodyShade.
     shader.setFloat(45, s.effectiveBodyShade.clamp(0.0, 1.0));
-    // Slots 46-53: uNativeLens + uNativeAberration.
+    // Slots 46-53: uNativeLens + uNativeAberration (slot 52 = hardwareBilinear).
+    final double hwBilinear = hardwareBilinear ? 1.0 : 0.0;
     if (warp == null) {
       shader.setFloat(46, 0.0);
       shader.setFloat(47, 0.0);
@@ -841,7 +933,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       shader.setFloat(49, 0.0);
       shader.setFloat(50, 0.0);
       shader.setFloat(51, 0.0);
-      shader.setFloat(52, 0.0);
+      shader.setFloat(52, hwBilinear);
       shader.setFloat(53, 0.0);
     } else {
       shader.setFloat(46, warp.displacement * dpr);
@@ -850,7 +942,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       shader.setFloat(49, 1.0);
       shader.setFloat(50, warp.aberration * dpr);
       shader.setFloat(51, warp.aberrationBand * dpr);
-      shader.setFloat(52, 0.0);
+      shader.setFloat(52, hwBilinear);
       shader.setFloat(53, 0.0);
     }
     // Slots 54-57: uFace.
@@ -975,10 +1067,12 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       scale: scale,
       captureOffset: captureOffset,
       isCapture: true,
+      hardwareBilinear: true,
     );
-    // Slot 0: captured background image (replaces the BackdropFilter read).
+    // Slot 0: captured background image with hardware bilinear filtering
+    // (replaces the BackdropFilter read and 4-tap manual textureBilinear).
     shader
-      ..setImageSampler(0, capture)
+      ..setImageSampler(0, capture, filterQuality: FilterQuality.low)
       ..setImageSampler(1, geometryImage!, filterQuality: FilterQuality.medium);
 
     // Draw the capture path: no BackdropFilterLayer needed — draw directly

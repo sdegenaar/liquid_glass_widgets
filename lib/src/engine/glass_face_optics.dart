@@ -79,13 +79,19 @@ final class ResolvedGlassFaceOptics {
   /// so resizing animations do not thrash `ImageFilter.blur` caches).
   final double effectiveFrostSigma;
 
-  /// Effective frost cloud opacity `[0..1]`. Matches live iOS 27
-  /// `inputBlurFillNormalOpacity = 0.50` (`inputBlurOpacity0 = 0.0`) on
-  /// small/medium controls (`h <= 64 pt`, including buttons and tab bars) so
-  /// scrolling content and bevel refractions remain crisp, ramping smoothly up
-  /// to `0.88` on large platters (`h >= 160 pt`, matching CoreAnimation's
-  /// `inputBlurOpacity0 = 0.80` on cards/dialogs/sheets). Explicit caller
-  /// overrides (including overlay platters at `1.0`) pass through unchanged.
+  /// Effective frost cloud opacity `[0..1]`.
+  ///
+  /// - **iOS 27:** Matches live iOS 27 `inputBlurFillNormalOpacity = 0.50`
+  ///   light / `0.65` dark on small/medium controls (`h <= 64 pt`, including
+  ///   buttons and tab bars) so scrolling content and bevel refractions remain
+  ///   crisp, ramping smoothly up to `1.0` on large platters (`h >= 160 pt`) so
+  ///   large cards unlock the zero-`FrostRows` / single-pass shader fast path.
+  /// - **iOS 26:** Resolves to `1.0` (single-pass full-shape frost, zero
+  ///   `FrostRows`, 1–4 tap full-resolution cloud read), matching CoreAnimation
+  ///   iOS 26's heavy blur without iOS 27's directional ghost pass.
+  ///
+  /// Explicit caller overrides away from the preset baseline (including
+  /// overlay platters at `1.0`) pass through unchanged.
   final double effectiveFrostOpacity;
 
   /// Effective bevel thickness in logical pixels, synchronized between the
@@ -346,11 +352,17 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
 
   final double shadowOpacityScale = _lerp(1.0, 0.55, largeT);
 
-  // Size-adaptive frost opacity for iOS 27:
-  // Live iOS 27.0 CoreAnimation keeps inputBlurOpacity0 = 0.0 and
-  // inputBlurFillNormalOpacity = 0.50 for controls <= 64 pt (buttons, pills,
-  // tab bars) so scrolling content & bevel refractions stay sharp and vivid,
-  // then ramps inputBlurOpacity0 up to 0.80 by h = 160 pt for large platters.
+  // Size-adaptive frost opacity:
+  // - iOS 26 (ios26Light / ios26Dark): single-pass full-shape frost (1.0),
+  //   eliminating odd-row FrostRows clip tessellation and the ghost loop for a
+  //   1-4 tap full-resolution refracted cloud read (~9-36x lower fragment
+  //   bandwidth). Matches CoreAnimation iOS 26 (heavy blur without iOS 27's
+  //   crisp directional ghost pass).
+  // - iOS 27 (ios27Light / ios27Dark): keeps 0.50 light / 0.65 dark on controls
+  //   <= 64 pt (buttons, pills, tab bars) so scrolling content & bevel
+  //   refractions stay sharp and vivid, ramping smoothly to 1.0 by h = 160 pt
+  //   so large non-overlay cards unlock the zero-FrostRows / single-pass fast
+  //   path.
   // Explicit overrides (e.g. isOverlayPlatter frostOpacity = 1.0 or custom
   // caller overrides away from the preset baseline) pass through untouched.
   final double baseFrostOpacity = settings.frostOpacity.clamp(0.0, 1.0);
@@ -358,12 +370,16 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
       ? (isDark
           ? LiquidGlassSettings.ios27Dark.frostOpacity
           : LiquidGlassSettings.ios27Light.frostOpacity)
-      : baseFrostOpacity;
+      : (isDark
+          ? LiquidGlassSettings.ios26Dark.frostOpacity
+          : LiquidGlassSettings.ios26Light.frostOpacity);
   final bool usesPresetFrostOpacity =
-      isIos27 && (baseFrostOpacity - presetFrostOpacity).abs() < 0.005;
-  final double effectiveFrostOpacity = usesPresetFrostOpacity
-      ? _lerp(baseFrostOpacity, 0.88, largeT)
-      : baseFrostOpacity;
+      (baseFrostOpacity - presetFrostOpacity).abs() < 0.005;
+  final double effectiveFrostOpacity = !usesPresetFrostOpacity
+      ? baseFrostOpacity
+      : isIos27
+          ? _lerp(baseFrostOpacity, 1.0, largeT)
+          : 1.0;
 
   return ResolvedGlassFaceOptics(
     faceBlack: faceBlack,

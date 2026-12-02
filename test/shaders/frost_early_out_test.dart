@@ -39,20 +39,29 @@ void main() {
     expect(earlyOut, lessThan(ghostLoop));
     // Exact, not a threshold: below 1 the ghost still shows through the mix.
     expect(frostAt, isNot(contains('uFrost.x >= 0.9')));
-    expect(frostAt.substring(earlyOut, ghostLoop), contains('return cloud;'));
+    final fastPath = frostAt.substring(earlyOut, ghostLoop);
+    expect(fastPath, contains('if (flatInterior)'));
+    expect(fastPath, contains('return texelAt(floor(q), invSize);'));
+    expect(fastPath,
+        contains('return mix(mix(c0, c1, f.x), mix(c2, c3, f.x), f.y);'));
   });
 
-  test('the frosted body takes one texel instead of the bilinear sample', () {
+  test(
+      'the frosted body skips backdrop alpha fetch unless passthrough is active',
+      () {
     final gate = render.indexOf('if (uFrost.x > 0.0 && hairline <= 0.0)');
     final bilinear = render.indexOf(
       'refractColor = textureBilinear(screenUV, physTexSize, invTexSize);',
     );
-    final frost = render.indexOf('vec3 frost = frostAt(p, q, invTexSize);');
+    final frost = render.indexOf(
+      'vec3 frost = frostAt(p, q, pCloud, invTexSize, flatInterior);',
+    );
     expect(gate, isNonNegative, reason: 'The frosted-body gate is gone.');
     expect(gate, lessThan(bilinear));
     expect(gate, lessThan(frost));
-    // Only the alpha survives in the body, so that is all it reads.
+    // Only passthrough mode reads refractColor.a, so skip the fetch otherwise.
     final branch = render.substring(gate, bilinear);
+    expect(branch, contains('if (uPlatformViewMode > 0.5)'));
     expect(branch, contains('texture(uBackgroundTexture, screenUV).a'));
     expect(branch, contains('refractColor = vec4(0.0, 0.0, 0.0, a);'));
     // The frost block still keeps only whether a backdrop was captured.
@@ -82,5 +91,24 @@ void main() {
     expect(shortcut, isNonNegative);
     expect(shortcut, lessThan(asym.indexOf('squircleShape(')));
     expect(asym, contains('return sdfSquircle(p, b, rTop);'));
+  });
+
+  test(
+      'textureBilinear and full-shape frostAt short-circuit to 1 hardware tap '
+      'when uNativeAberration.z > 0.5', () {
+    final bilinear = _body(render, 'vec4 textureBilinear(');
+    final hwGate = bilinear.indexOf('if (uNativeAberration.z > 0.5)');
+    final manualTap = bilinear.indexOf('vec4 c0 = texture(uBackgroundTexture');
+    expect(hwGate, isNonNegative);
+    expect(hwGate, lessThan(manualTap));
+    expect(bilinear, contains('bg = texture(uBackgroundTexture, uv);'));
+
+    final frostAt = _body(render, 'vec3 frostAt(');
+    final fullCloud = frostAt.substring(
+      frostAt.indexOf('if (uFrost.x >= 1.0)'),
+      frostAt.indexOf('vec2 qb = floor(q);'),
+    );
+    expect(fullCloud, contains('if (uNativeAberration.z > 0.5)'));
+    expect(fullCloud, contains('vec2 uv = pCloud * invSize;'));
   });
 }
