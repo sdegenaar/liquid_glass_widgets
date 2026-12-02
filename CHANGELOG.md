@@ -2,10 +2,11 @@
 
 ## Bug Fixes
 
+- **Restored premium glass rendering on Android Impeller Vulkan / Adreno 830 (`shaders/sdf.glsl`) (#590):** Uses a compile-time-bounded loop with literal-indexed `shapeAt()` lookup under `#ifdef VULKAN` so `sceneSDF` shares a single `getShapeSDFGrad` call across all 16 shape slots instead of inlining 80 copies across finite-difference taps — keeping the geometry shader well within mobile Vulkan drivers' pipeline link budget while leaving Metal, SkSL, Web, and GLES untouched.
 - **`platformViewBackdrop: true` live blur over iOS `UiKitView` on iOS 26 / 27 presets (`AdaptiveGlass` / `_FrostedFallback`) (#589):** Uses a plain `ImageFilter.blur` (skipping the `ImageFilter.compose` saturation wrapper that iOS `platform_view_layer_conversion.mm` drops over `UiKitView`, `flutter/flutter#138443`) and promotes `frost * frostOpacity` into the backdrop blur sigma (`4.0 pt` for `ios27Light`, `5.2 pt` for `ios27Dark`, `11.48 pt` for `ios26Light`), restoring live frosted blur over native maps, WebViews, and video without manual setting overrides.
-- **iOS 27 & iOS 26 light glass highlight preservation over white backdrops (`glass_face_optics.dart`) (#588):** Aligns `faceWhite` with `faceMaxLuma` (`0.97`) in Light Mode so frost-lifted grey text and grouped card edges on white pages keep a continuous non-zero luminance slope (`~249/255` on pure white with a subtle ghost over grey text, matching iOS 27 Notes) instead of flat-clipping all inputs above `0.857` luma to a uniform `243/255` fill.
+- **iOS 27 & iOS 26 light glass highlight preservation over white backdrops (`glass_face_optics.dart`) (#588):** Aligns `faceWhite` with `faceMaxLuma` (`0.97`) in Light Mode so frost-lifted grey text and grouped card edges on white pages keep a continuous non-zero luminance slope (`~247/238–239` over `#8E8E93` and `~247/234–236` over `#464646`, matching iOS 27 Notes) instead of flat-clipping all inputs above `0.857` luma to a uniform `243/255` fill.
 
-Thanks to [@sLm-s](https://github.com/sLm-s) (#588, #589) for the detailed bug reports and root-cause analyses.
+Thanks to [@LiuDongCai](https://github.com/LiuDongCai) (#590) for the Vulkan fix and to [@sLm-s](https://github.com/sLm-s) (#588, #589) for the detailed bug reports and root-cause analyses.
 
 # 1.25.0
 
