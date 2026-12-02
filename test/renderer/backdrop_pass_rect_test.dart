@@ -560,6 +560,156 @@ void main() {
       expect(innerLayer.enclosingBackdropPassRect(),
           const Rect.fromLTWH(80, 60, 320, 400));
     });
+
+    testWidgets(
+        'returns transform-local pass rect and pre-filter transform under '
+        'Transform with non-null filterQuality (#591)', (tester) async {
+      final filteredRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+      final plainRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 80,
+                  top: 60,
+                  width: 240,
+                  height: 200,
+                  child: Transform.scale(
+                    scale: 0.80,
+                    alignment: Alignment.topLeft,
+                    filterQuality: FilterQuality.medium,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 30,
+                          top: 40,
+                          child: _TestLiquidGlassWidget(
+                            renderObject: filteredRo,
+                            child: const SizedBox(width: 80, height: 48),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 80,
+                  top: 300,
+                  width: 240,
+                  height: 200,
+                  child: Transform.scale(
+                    scale: 0.80,
+                    alignment: Alignment.topLeft,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 30,
+                          top: 40,
+                          child: _TestLiquidGlassWidget(
+                            renderObject: plainRo,
+                            child: const SizedBox(width: 80, height: 48),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // filterQuality != null pushes an ImageFilterLayer subpass sized to the
+      // transform box in pre-filter (unscaled) child coordinates.
+      expect(
+        filteredRo.enclosingBackdropPassRect(),
+        const Rect.fromLTWH(0, 0, 240, 200),
+      );
+      // ignore: invalid_use_of_protected_member
+      final passMatrix = filteredRo.computePassTransform();
+      final mapped = MatrixUtils.transformRect(
+        passMatrix,
+        const Rect.fromLTWH(0, 0, 80, 48),
+      );
+      expect(mapped, const Rect.fromLTWH(30, 40, 80, 48));
+
+      // filterQuality == null pushes a regular TransformLayer (no offscreen
+      // ImageFilterLayer subpass), so the root pass is used.
+      expect(plainRo.enclosingBackdropPassRect(), isNull);
+    });
+
+    testWidgets(
+        'nested BackdropFilter inside Transform with filterQuality resolves '
+        'in pre-filter subpass coordinates (#591)', (tester) async {
+      final ro = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 50,
+                  top: 40,
+                  width: 300,
+                  height: 300,
+                  child: Transform.scale(
+                    scale: 0.75,
+                    alignment: Alignment.topCenter,
+                    filterQuality: FilterQuality.medium,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          left: 20,
+                          top: 30,
+                          width: 180,
+                          height: 160,
+                          child: ClipRect(
+                            child: BackdropFilter(
+                              filter: ui.ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+                              child: _TestLiquidGlassWidget(
+                                renderObject: ro,
+                                child: const SizedBox(width: 80, height: 40),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // The BackdropFilter rect is expressed in the Transform.child's
+      // pre-filter coordinate space (20, 30, 180, 160), not scaled root space.
+      expect(
+        ro.enclosingBackdropPassRect(),
+        const Rect.fromLTWH(20, 30, 180, 160),
+      );
+    });
   });
 
   group('Physical pass rect calculation math', () {

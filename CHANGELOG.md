@@ -3,6 +3,7 @@
 ## Bug Fixes
 
 - Fixed missing premium glass and thick gray rims on lifted tab indicators with Impeller Vulkan on Adreno 830. The geometry shader reuses the shape-distance calculation across shapes and samples each side of the bevel independently.
+- **Fixed displaced/shrunken premium glass under `Transform` / `ScaleTransition` with non-null `filterQuality` (including Flutter's `showCupertinoSheet` / `CupertinoSheetRoute`) (#591):** `RenderTransform` with `filterQuality != null` paints its subtree into an unscaled `ImageFilterLayer` subpass while still applying its scale to `getTransformTo(null)`. `LiquidGlassRenderObject` and `RenderLiquidGlassLayer` now detect enclosing `ImageFilterLayer` transforms, express pass transforms and nested `enclosingBackdropPassRect` coordinates in the transform child's pre-filter subpass space, and isolate those subtrees from outer `GlassBackdropGroup` boundaries via `opensRenderPassBelow`. Thanks to [@sLm-s](https://github.com/sLm-s) for the report and minimal repro.
 
 # 1.25.0
 

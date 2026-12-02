@@ -153,6 +153,38 @@ void main() {
     });
 
     testWidgets(
+        'stay out of the group under a Transform with non-null filterQuality, '
+        'stay in when filterQuality is null (#591)', (tester) async {
+      await pump(
+        tester,
+        (m) => Transform.scale(
+          scale: 0.85,
+          filterQuality: FilterQuality.medium,
+          child: m,
+        ),
+      );
+      _layer(tester, a).debugResolveSharing();
+      expect(_layer(tester, b).debugResolveSharing(), isTrue);
+      expect(_layer(tester, a).debugResolveSharing(), isTrue);
+      expect(_layer(tester, c).debugResolveSharing(), isFalse);
+      final group = tester.renderObject<RenderGlassBackdropGroupBoundary>(
+          find.byType(GlassBackdropGroupBoundary, skipOffstage: false));
+      expect(group.memberCount, 2);
+
+      // Without filterQuality, Transform paints a normal TransformLayer (not an
+      // ImageFilterLayer subpass), so the member remains in the group.
+      await pump(
+        tester,
+        (m) => Transform.scale(
+          scale: 0.85,
+          child: m,
+        ),
+      );
+      expect(_layer(tester, c).debugResolveSharing(), isTrue);
+      expect(group.memberCount, 3);
+    });
+
+    testWidgets(
         'a fade that starts after the first paint finds the member '
         'already out of the group', (tester) async {
       final controller = AnimationController(

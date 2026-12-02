@@ -660,6 +660,7 @@ bool opensRenderPassBelow(RenderObject node) {
     RenderShaderMask() ||
     RenderBackdropFilter() =>
       true,
+    RenderTransform(:final filterQuality) when filterQuality != null => true,
     RenderLiquidGlassGeometry() => true,
     RenderClipRect(:final clipBehavior) => saves(clipBehavior),
     RenderClipRRect(:final clipBehavior) => saves(clipBehavior),

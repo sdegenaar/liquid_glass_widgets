@@ -705,7 +705,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     final Matrix4 screenTransform;
     try {
-      screenTransform = getTransformTo(null);
+      screenTransform = computePassTransform();
     } catch (_) {
       return null;
     }
@@ -1005,12 +1005,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }
 
   @override
-  Matrix4 get matteTransform => resolveMatteTransform(getTransformTo(null));
+  Matrix4 get matteTransform => resolveMatteTransform(computePassTransform());
 
   @override
   Offset get captureOriginInScreenSpace {
     if (_unscaledCaptureOrigin case final frozen?
-        when _hasScale(getTransformTo(null))) {
+        when _hasScale(computePassTransform())) {
       return frozen;
     }
     return super.captureOriginInScreenSpace;
@@ -1108,7 +1108,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         captureImage != null) {
       return false;
     }
-    final transform = layer?.currentTransform ?? getTransformTo(null);
+    final filterTransform = enclosingImageFilterTransform();
+    final transform = filterTransform != null
+        ? getTransformTo(filterTransform.child)
+        : (layer?.currentTransform ?? getTransformTo(null));
     final passRect = enclosingBackdropPassRect();
     // Painted this frame where it is now and in the same backdrop pass:
     // the layers are already current.
@@ -1203,9 +1206,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!attached) return;
-    // Compute screenTransform ONCE for this paint pass and reuse it across
+    // Compute pass transform ONCE for this paint pass and reuse it across
     // _updateScaleState, writeScreenUniformsWith, and paintLiquidGlass.
-    final screenTransform = getTransformTo(null);
+    final screenTransform = computePassTransform();
     _updateScaleState(screenTransform, super.captureOriginInScreenSpace);
     paintScreenTransformHint = screenTransform;
     try {
@@ -1225,7 +1228,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     if (!attached) return;
     _wasCulledOffscreen = false;
     _paintOffset = offset;
-    _uniformsTransform = lastPaintScreenTransform ?? getTransformTo(null);
+    _uniformsTransform = lastPaintScreenTransform ?? computePassTransform();
     _uniformsPassRect = lastPaintPassRect;
     final shared = _resolveSharing(inNestedPass: _uniformsPassRect != null);
 
