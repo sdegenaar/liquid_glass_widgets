@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
@@ -238,11 +239,16 @@ void main() {
 
       expect(small44.isActive, isTrue);
       expect(small44.faceBlack, closeTo(0.40, 1e-4));
-      expect(small44.faceWhite, closeTo(1.03, 1e-4));
-      expect(small44.faceMaxLuma, closeTo(0.94, 1e-4));
+      expect(small44.faceWhite, closeTo(0.97, 1e-4));
+      expect(small44.faceMaxLuma, closeTo(0.97, 1e-4));
+      expect(small44.faceWhite, lessThanOrEqualTo(small44.faceMaxLuma));
       expect(small44.faceFillAlpha, closeTo(0.20, 1e-4));
       expect(small44.faceChroma, closeTo(1.20, 1e-4));
       expect(small44.bleedStrength, equals(0.0));
+
+      final ios26Small =
+          resolveGlassFaceOptics(LiquidGlassSettings.ios26Light, 44);
+      expect(ios26Small.faceWhite, lessThanOrEqualTo(ios26Small.faceMaxLuma));
 
       expect(large160.bleedStrength, closeTo(0.50, 1e-4));
       expect(large160.bleedSign, equals(1.0));
@@ -774,5 +780,113 @@ void main() {
         equals(overrideColor),
       );
     });
+
+    testWidgets(
+      'iOS 27 light glass preserves faint grey text ghost over white page '
+      'instead of flat-clipping (#588)',
+      skip: !ui.ImageFilter.isShaderFilterSupported,
+      (tester) async {
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(900, 600);
+        addTearDown(tester.view.reset);
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        );
+
+        final boundaryKey = GlobalKey();
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.light),
+            home: RepaintBoundary(
+              key: boundaryKey,
+              child: ColoredBox(
+                color: const Color(0xFFFFFFFF),
+                child: Stack(
+                  children: [
+                    // Left half of capsule sits over pure white; right half
+                    // sits over iOS secondary grey (#8E8E93) horizontal bars
+                    // mimicking 17 pt text strokes on a white Notes page.
+                    Positioned(
+                      left: 160,
+                      top: 100,
+                      width: 120,
+                      height: 48,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: const [
+                          ColoredBox(
+                            color: Color(0xFF8E8E93),
+                            child: SizedBox(width: 120, height: 3),
+                          ),
+                          SizedBox(height: 6),
+                          ColoredBox(
+                            color: Color(0xFF8E8E93),
+                            child: SizedBox(width: 120, height: 3),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Positioned(
+                      left: 20,
+                      top: 100,
+                      width: 260,
+                      height: 48,
+                      child: GlassContainer(
+                        useOwnLayer: true,
+                        quality: GlassQuality.premium,
+                        settings: LiquidGlassSettings.ios27Light,
+                        shape: LiquidRoundedSuperellipse(borderRadius: 24),
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final boundary = boundaryKey.currentContext!.findRenderObject()!
+            as RenderRepaintBoundary;
+        final image =
+            await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
+        final bytes = await tester.runAsync(
+          () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        addTearDown(() => image?.dispose());
+
+        final data = bytes!.buffer.asUint8List();
+        final width = image!.width;
+        int lumaAt(int lx, int ly) {
+          final px = lx * 3;
+          final py = ly * 3;
+          final i = (py * width + px) * 4;
+          return ((0.2126 * data[i] +
+                  0.7152 * data[i + 1] +
+                  0.0722 * data[i + 2]))
+              .round();
+        }
+
+        // Sample interior white-backed half (x=80, y=124) vs darkest pixel
+        // over the grey stroke band (x=220, y=116..132).
+        final bgLuma = lumaAt(80, 124);
+        var minStrokeLuma = 255;
+        for (var y = 116; y <= 132; y++) {
+          final l = lumaAt(220, y);
+          if (l < minStrokeLuma) minStrokeLuma = l;
+        }
+        // White background behind light glass stays luminous (~249/255) and
+        // grey strokes keep a visible faint ghost (> 3/255 contrast) instead
+        // of flat-clipping to a single uniform 243/255 colour.
+        expect(bgLuma, inInclusiveRange(244, 253));
+        expect(
+          bgLuma - minStrokeLuma,
+          greaterThanOrEqualTo(4),
+          reason: 'Expected faint ghost contrast over grey stroke '
+              '(bg=$bgLuma, stroke=$minStrokeLuma)',
+        );
+      },
+    );
   });
 }

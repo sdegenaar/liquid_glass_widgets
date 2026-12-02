@@ -1,3 +1,12 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`platformViewBackdrop: true` live blur over iOS `UiKitView` on iOS 26 / 27 presets (`AdaptiveGlass` / `_FrostedFallback`) (#589):** Uses a plain `ImageFilter.blur` (skipping the `ImageFilter.compose` saturation wrapper that iOS `platform_view_layer_conversion.mm` drops over `UiKitView`, `flutter/flutter#138443`) and promotes `frost * frostOpacity` into the backdrop blur sigma (`4.0 pt` for `ios27Light`, `5.2 pt` for `ios27Dark`, `11.48 pt` for `ios26Light`), restoring live frosted blur over native maps, WebViews, and video without manual setting overrides.
+- **iOS 27 & iOS 26 light glass highlight preservation over white backdrops (`glass_face_optics.dart`) (#588):** Aligns `faceWhite` with `faceMaxLuma` (`0.97`) in Light Mode so frost-lifted grey text and grouped card edges on white pages keep a continuous non-zero luminance slope (`~249/255` on pure white with a subtle ghost over grey text, matching iOS 27 Notes) instead of flat-clipping all inputs above `0.857` luma to a uniform `243/255` fill.
+
+Thanks to [@sLm-s](https://github.com/sLm-s) (#588, #589) for the detailed bug reports and root-cause analyses.
+
 # 1.25.0
 
 A major GPU, memory, and scrolling performance release — cutting Light-mode GPU memory by up to 51% on scrolling glass lists and locking hoisted glass lists to 120 Hz on physical iPhone 16 Pro hardware, with no breaking changes and no visual regressions.
