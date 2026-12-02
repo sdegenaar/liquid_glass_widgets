@@ -73,7 +73,8 @@ class GlassButtonGroupItem {
         menuAlignment = null,
         menuWidth = 250,
         menuHeight = null,
-        menuSettings = null;
+        menuSettings = null,
+        useRootOverlay = false;
 
   /// Creates a group item that opens a [GlassMenu] pull-down when tapped.
   ///
@@ -93,6 +94,10 @@ class GlassButtonGroupItem {
   ///
   /// [menuSettings] is the glass of the menu panel. When null, the menu takes
   /// the glass of the pill it morphs out of.
+  ///
+  /// [useRootOverlay] renders the menu in the root [Overlay] instead of the
+  /// nearest one. Set it when the group lives inside a nested [Navigator] or a
+  /// clipped pane, so the menu can expand over outer chrome.
   const GlassButtonGroupItem.menu({
     required this.icon,
     required List<Widget> this.menuItems,
@@ -100,6 +105,7 @@ class GlassButtonGroupItem {
     this.menuWidth = 250,
     this.menuHeight,
     this.menuSettings,
+    this.useRootOverlay = false,
     this.label,
   })  : onTap = _noOp,
         enabled = true;
@@ -159,6 +165,10 @@ class GlassButtonGroupItem {
   /// Defaults to the glass of the pill the menu morphs out of. Set via
   /// [GlassButtonGroupItem.menu].
   final LiquidGlassSettings? menuSettings;
+
+  /// Whether to render the menu in the root [Overlay] instead of the nearest
+  /// enclosing [Overlay]. Forwarded to [GlassMenu.useRootOverlay].
+  final bool useRootOverlay;
 }
 
 // =============================================================================
@@ -382,6 +392,7 @@ class GlassButtonGroup extends StatelessWidget {
           menuWidth: menuItem.menuWidth,
           menuHeight: menuItem.menuHeight,
           settings: menuItem.menuSettings,
+          useRootOverlay: menuItem.useRootOverlay,
           autoAdjustToScreen: true,
           items: menuItem.menuItems!,
           triggerBuilder: (context, toggleMenu) =>

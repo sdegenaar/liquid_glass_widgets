@@ -363,7 +363,7 @@ GlassPullDownButton(
 - A submenu row shows a chevron automatically unless you pass `trailing`.
 - `GlassPullDownButton.onSelected` fires for both top-level items and nested `submenu` items, and omitting `buttonWidth` sizes labeled buttons intrinsically as a capsule (`44.0` when icon-only).
 - Do **not** build nested menus by opening a second `GlassMenu` from an item's `onTap`; use `submenu`.
-- Menus portal into the nearest `Overlay`. When the trigger lives inside a nested `Navigator` or a clipped pane (a sidebar's own navigator, a route hosted inside a shell), pass `useRootOverlay: true` to `GlassMenu`, `GlassPullDownButton`, or `GlassBarItem.menu` so the menu can expand above outer chrome instead of being confined to that navigator's box.
+- Menus portal into the nearest `Overlay`. When the trigger lives inside a nested `Navigator` or a clipped pane (a sidebar's own navigator, a route hosted inside a shell), pass `useRootOverlay: true` to `GlassMenu`, `GlassPullDownButton`, `GlassBarItem.menu`, or `GlassButtonGroupItem.menu` so the menu can expand above outer chrome instead of being confined to that navigator's box.
 - Use `GlassMenuItem.semanticsSelected: true` (alongside a checkmark `trailing`) to announce the active choice to VoiceOver/TalkBack (`semanticsChecked` on macOS where VoiceOver expects radio checked state) without keeping the hover highlight visible, and `semanticLabel` when `trailing` adds visual-only text like keyboard shortcuts.
 
 ### GlassMaterialize

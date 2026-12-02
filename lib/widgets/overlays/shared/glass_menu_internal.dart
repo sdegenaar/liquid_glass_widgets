@@ -29,6 +29,16 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   /// via [GlassMenuController.setFollowOffset] / [setFollowOffset].
   Offset _followOffset = Offset.zero;
 
+  /// The [Overlay] the menu is portaled into, once it has opened. Screen
+  /// bounds are read from here rather than from the trigger's context: under
+  /// [GlassMenu.useRootOverlay] the trigger may sit in a nested pane that
+  /// overrides [MediaQuery.sizeOf], while the menu fills the root overlay.
+  BuildContext? _overlayContext;
+
+  /// Where to read screen size and safe-area insets from: the target overlay
+  /// once open, falling back to the trigger's own context.
+  BuildContext get _viewportContext => _overlayContext ?? context;
+
   int? _swipePointerId;
   Offset _swipeStartPosition = Offset.zero;
   bool _swipeArmed = false;
@@ -743,6 +753,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         renderBox.localToGlobal(Offset.zero); // store for screen bounds
     final overlay =
         Overlay.maybeOf(context, rootOverlay: widget.useRootOverlay);
+    _overlayContext = overlay?.context;
     final overlayBox = overlay?.context.findRenderObject() as RenderBox?;
     _triggerOverlayPosition = overlayBox != null
         ? renderBox.localToGlobal(Offset.zero, ancestor: overlayBox)
@@ -752,7 +763,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // ...nor a previous open's submenu level.
     _resetSubmenus();
     final position = _triggerGlobalPosition;
-    final screenSize = MediaQuery.maybeSizeOf(context);
+    final screenSize = MediaQuery.maybeSizeOf(_viewportContext);
     final screenWidth = screenSize?.width ?? double.infinity;
     final screenHeight = screenSize?.height ?? double.infinity;
 
@@ -885,7 +896,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   Offset _computeClampOffsets(double menuHeight) {
     if (!widget.autoAdjustToScreen || _triggerSize == null) return Offset.zero;
     final position = _triggerGlobalPosition;
-    final screenSize = MediaQuery.maybeSizeOf(context);
+    final screenSize = MediaQuery.maybeSizeOf(_viewportContext);
     final screenWidth = screenSize?.width ?? double.infinity;
     final screenHeight = screenSize?.height ?? double.infinity;
     final flutterView = View.of(context);
@@ -1469,8 +1480,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       final origin = _triggerGlobalPosition - _triggerOverlayPosition;
       final bounds = _boundsAtDepth(depth)
           .shift(origin - Offset(_horizontalOffset, _verticalOffset));
-      final mqSize = MediaQuery.sizeOf(context);
-      final padding = MediaQuery.paddingOf(context) + widget.menuPadding;
+      final mqSize = MediaQuery.sizeOf(_viewportContext);
+      final padding =
+          MediaQuery.paddingOf(_viewportContext) + widget.menuPadding;
       double fit(double lo, double hi, double min, double max) =>
           lo < min ? min - lo : (hi > max ? max - hi : 0.0);
       to = Offset(
@@ -1786,7 +1798,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       // Keep mid-flight open drift inside screen bounds when
       // autoAdjustToScreen is enabled.
       if (widget.autoAdjustToScreen) {
-        final screenSize = MediaQuery.maybeSizeOf(context);
+        final screenSize = MediaQuery.maybeSizeOf(_viewportContext);
         final screenWidth = screenSize?.width ?? double.infinity;
         final screenHeight = screenSize?.height ?? double.infinity;
         final flutterView = View.of(context);
@@ -2244,7 +2256,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // Account for system text scaling when calculating natural height.
     // Without this, increased text size causes items to render taller than
     // the height budget, triggering unwanted scrolling (GitHub issue).
-    final screenSize = MediaQuery.maybeSizeOf(context);
+    final screenSize = MediaQuery.maybeSizeOf(_viewportContext);
 
     // Sum all menu item heights, scaled by text scaler
     final itemHeights = widget.items.fold<double>(
@@ -2848,8 +2860,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double get _maximumStackHeight {
     final external = widget.maxStackHeight ?? double.infinity;
     if (!widget.autoAdjustToScreen) return external;
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final padVertical = MediaQuery.paddingOf(context).vertical;
+    final screenHeight = MediaQuery.sizeOf(_viewportContext).height;
+    final padVertical = MediaQuery.paddingOf(_viewportContext).vertical;
     return math.min(
         external,
         math.max(0.0,
