@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
+import '../../src/engine/shader_image_filter.dart';
 
 /// The edge a [ProgressiveBlur] is *strongest* at; it eases to perfectly sharp
 /// at the opposite edge. Named after the direction the blur travels — e.g.
@@ -423,8 +424,14 @@ class _RenderProgressiveBlur extends RenderProxyBox
       // Separable 2-pass: horizontal (inner) then vertical (outer) = a clean
       // 2-D gaussian.
       filter = _cachedFilter = ui.ImageFilter.compose(
-        outer: ui.ImageFilter.shader(_vShader),
-        inner: ui.ImageFilter.shader(_hShader),
+        outer: createShaderImageFilter(
+          _vShader,
+          filterQuality: ui.FilterQuality.low,
+        ),
+        inner: createShaderImageFilter(
+          _hShader,
+          filterQuality: ui.FilterQuality.low,
+        ),
       );
       _cachedOrigin = origin;
       _cachedSize = size;

@@ -36,17 +36,31 @@ void main() {
   group('Wave 1.2 — liquid_glass_render.frag & render.glsl', () {
     test('frostAt is skipped on pure hairline pixels (hairline >= 0.999)', () {
       final gate = render.indexOf('if (hairline < 0.999)');
-      final call = render.indexOf('vec3 frost = frostAt(p, q, invTexSize);');
+      final call = render.indexOf(
+        'vec3 frost = frostAt(p, q, pCloud, invTexSize, flatInterior);',
+      );
       expect(gate, isNonNegative);
       expect(call, greaterThan(gate));
     });
 
-    test('frostAt uses IIR Gaussian weights (no per-column exp() loop)', () {
+    test('frostAt uses IIR Gaussian weights and tighter 4-row Voronoi disks',
+        () {
       final frostAt = _body(render, 'vec3 frostAt(');
       expect(frostAt, isNot(contains('exp(-dx * dx * inv2s2)')));
       expect(frostAt, contains('float e1 = exp(-inv2s2);'));
       expect(frostAt, contains('if (uFrost.z <= 1.25)'));
       expect(frostAt, contains('else if (uFrost.z <= 1.85)'));
+      // 2x DPR branch: 16-tap (3, 5, 5, 3) 4-row bracketing Voronoi disk
+      // (8 accumGhostTap call sites inside two 2-iteration loops).
+      final b2xStart = frostAt.indexOf('if (uFrost.z <= 1.25)');
+      final b3xStart = frostAt.indexOf('else if (uFrost.z <= 1.85)');
+      final bWideStart = frostAt.indexOf('for (int j = -2; j <= 2; j++)');
+      final b2x = frostAt.substring(b2xStart, b3xStart);
+      final b3x = frostAt.substring(b3xStart, bWideStart);
+      expect('accumGhostTap('.allMatches(b2x).length, 8);
+      // 3x DPR branch: 20-tap (3, 7, 7, 3) 4-row bracketing Voronoi disk
+      // (10 accumGhostTap call sites inside two 2-iteration loops).
+      expect('accumGhostTap('.allMatches(b3x).length, 10);
     });
 
     test('IIR Gaussian weights match direct exp() to < 1e-12 across [0.3, 2.4]',
@@ -189,6 +203,48 @@ void main() {
       }
       expect(worstGhostLight * 0.18 * 255.0, lessThan(2.50));
       expect(worstGhostDark * 0.10 * 255.0, lessThan(1.40));
+    });
+
+    test(
+        '4-row bracketing Voronoi-mass disks (16-tap 2x & 20-tap 3x) preserve '
+        'exact partition of unity across all phases and sigmas', () {
+      for (final sigma in [0.6, 1.2, 1.25, 1.5, 1.8, 1.85]) {
+        final inv2s2 = 1.0 / (2.0 * sigma * sigma);
+        for (var fxi = 0; fxi < 20; fxi++) {
+          final d0 = 0.5 - fxi / 20.0;
+          final wx = List<double>.generate(
+            9,
+            (i) => math.exp(-((i - 4 + d0) * (i - 4 + d0)) * inv2s2),
+          );
+          final sum9 = wx.reduce((a, b) => a + b);
+
+          // 2x DPR (16-tap): inner 5 [-2..2], outer 3 [-1..1]
+          final sum2xIn = (wx[0] + wx[1] + wx[2]) +
+              wx[3] +
+              wx[4] +
+              wx[5] +
+              (wx[6] + wx[7] + wx[8]);
+          final sum2xOut = (wx[0] + wx[1] + wx[2] + wx[3]) +
+              wx[4] +
+              (wx[5] + wx[6] + wx[7] + wx[8]);
+          expect((sum2xIn - sum9).abs(), lessThan(1e-12));
+          expect((sum2xOut - sum9).abs(), lessThan(1e-12));
+
+          // 3x DPR (20-tap): inner 7 [-4,-2,-1,0,1,2,4], outer 3 [-2,0,2]
+          final sum3xIn = (wx[0] + 0.5 * wx[1]) +
+              (wx[2] + 0.5 * wx[1]) +
+              wx[3] +
+              wx[4] +
+              wx[5] +
+              (wx[6] + 0.5 * wx[7]) +
+              (wx[8] + 0.5 * wx[7]);
+          final sum3xOut = (wx[0] + wx[1] + wx[2] + 0.5 * wx[3]) +
+              (wx[4] + 0.5 * (wx[3] + wx[5])) +
+              (wx[8] + wx[7] + wx[6] + 0.5 * wx[5]);
+          expect((sum3xIn - sum9).abs(), lessThan(1e-12));
+          expect((sum3xOut - sum9).abs(), lessThan(1e-12));
+        }
+      }
     });
 
     test('flat interior live backdrop path uses single texture() fetch', () {

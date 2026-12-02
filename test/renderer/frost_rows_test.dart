@@ -31,6 +31,7 @@ void main() {
     LiquidGlassSettings settings, {
     Matrix4? transform,
     bool inBackdropPass = false,
+    Size size = const Size(56, 56),
   }) async {
     Widget glass = Padding(
       // A fractional offset, so rows do not fall on logical pixels.
@@ -45,7 +46,7 @@ void main() {
             link: link,
             geometryShader: geometryShader,
             settings: settings,
-            child: const SizedBox(width: 56, height: 56),
+            child: SizedBox(width: size.width, height: size.height),
           ),
         ),
       ),
@@ -190,6 +191,45 @@ void main() {
     expect(layer.debugFrostActive, isTrue);
     expect(layer.frostRowsPath, isNull);
     expect(layer.debugFrostRowsBuilds, 0);
+  });
+
+  testWidgets(
+      'iOS 26 presets use single-pass full-shape frost (zero FrostRows)',
+      (tester) async {
+    for (final preset in const [
+      LiquidGlassSettings.ios26Light,
+      LiquidGlassSettings.ios26Dark,
+    ]) {
+      link = GeometryRenderLink();
+      final layer = await pump(tester, preset, size: const Size(120, 48));
+      expect(layer.debugFrostActive, isTrue);
+      expect(layer.frostRowsPath, isNull);
+      expect(layer.debugFrostRowsBuilds, 0);
+    }
+  });
+
+  testWidgets(
+      'large iOS 27 non-overlay cards (h >= 160 pt) skip FrostRows while small controls keep interleaved rows',
+      (tester) async {
+    final small = await pump(
+      tester,
+      LiquidGlassSettings.ios27Light,
+      size: const Size(120, 56),
+    );
+    expect(small.debugFrostActive, isTrue);
+    expect(small.frostRowsPath, isNotNull);
+    expect(small.debugFrostRowsBuilds, 1);
+
+    link = GeometryRenderLink();
+    await tester.pumpWidget(const SizedBox.shrink());
+    final large = await pump(
+      tester,
+      LiquidGlassSettings.ios27Light,
+      size: const Size(240, 160),
+    );
+    expect(large.debugFrostActive, isTrue);
+    expect(large.frostRowsPath, isNull);
+    expect(large.debugFrostRowsBuilds, 0);
   });
 }
 

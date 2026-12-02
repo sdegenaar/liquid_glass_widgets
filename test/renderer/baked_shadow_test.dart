@@ -159,4 +159,58 @@ void main() {
     matte.dispose();
     bakedLayer.dispose();
   });
+
+  test(
+      'analytical RRect shadow matches live matte shadow and keeps interior clear',
+      () async {
+    final ios27LightShadows = LiquidGlassSettings.ios27Light.shadow!;
+    final matte = _matte();
+    final rrect = RRect.fromRectAndRadius(_bounds, const Radius.circular(20));
+    final shapePath = Path()..addRRect(rrect);
+
+    final live = await _render((canvas) {
+      _layer(ios27LightShadows)
+          .debugPaintShadows(canvas, _offset, matte, _bounds);
+    });
+    final analyticalLayer = _layer(ios27LightShadows);
+    final analytical = await _render((canvas) {
+      analyticalLayer.debugPaintAnalyticalShadows(
+        canvas,
+        _offset,
+        rrect,
+        shapePath,
+      );
+    });
+
+    // Zero baked texture allocated on the analytical path.
+    expect(analyticalLayer.debugBakedShadow, isNull);
+
+    // Interior pixels strictly inside the shape must stay completely punched out.
+    final widthPx = (_size.width * _dpr).round();
+    final cx = ((_offset.dx + _bounds.center.dx) * _dpr).round();
+    final cy = ((_offset.dy + _bounds.center.dy) * _dpr).round();
+    final centerAlpha = analytical[(cy * widthPx + cx) * 4 + 3];
+    expect(centerAlpha, 0, reason: 'interior must remain punched out');
+
+    var worst = 0;
+    var covered = 0;
+    var totalDiff = 0;
+    for (var i = 0; i < live.length; i++) {
+      final d = (live[i] - analytical[i]).abs();
+      if (d > worst) worst = d;
+      if (i % 4 == 3) {
+        totalDiff += d;
+        if (analytical[i] > 0) covered++;
+      }
+    }
+    final meanAlphaDiff = totalDiff / (live.length / 4);
+    expect(covered, greaterThan(1000), reason: 'analytical shadow drew pixels');
+    expect(meanAlphaDiff, lessThan(0.25), reason: 'mean alpha diff out of 255');
+    // Impeller uses 4x MSAA stencil AA on the 1-px inner cutout edge (covered
+    // by the glass rim) vs Skia 256-level AA, giving <= 5/255 worst single px.
+    expect(worst, lessThanOrEqualTo(5), reason: 'per channel, out of 255');
+
+    matte.dispose();
+    analyticalLayer.dispose();
+  });
 }
