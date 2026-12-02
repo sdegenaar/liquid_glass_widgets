@@ -1,8 +1,54 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
 import '../engine/render_liquid_glass_geometry.dart';
+
+/// Pre-composite query callback registered by a hoisted glass layer so
+/// [RenderGlassBackdropHoistSlot] can synchronize moving Pass-1 frost layers
+/// before they add to the current frame's scene.
+///
+/// Returns the member's updated geometry in [slot]-local coordinates when it
+/// remains active in the scene and hoist-eligible, or `null` when it scrolled
+/// off-screen (e.g. into a `ListView` `cacheExtent`) or is no longer eligible.
+typedef HoistCompositeQuery = ({
+  Rect rectInHost,
+  Offset hostTranslation,
+  Matrix4 screenTransform,
+  Rect? passRect,
+  Rect? viewportClipInHost,
+})?
+    Function(
+  RenderGlassBackdropHoistSlot slot, {
+  required bool checkLayerAttached,
+});
+
+/// Pre-composite apply callback invoked for each active non-overlapping hoisted
+/// member before its Pass-1 layer adds to the scene.
+typedef HoistCompositeApply = void Function({
+  required Offset hostTranslation,
+  required Matrix4 screenTransform,
+  required Rect? passRect,
+  required Rect? viewportClipInHost,
+});
+
+/// Pre-composite callback invoked when a previously hoisted member is
+/// temporarily hidden (scrolled off-screen) or deferred due to overlap.
+typedef HoistCompositeHide = void Function();
+
+class _HoistedSyncHooks {
+  const _HoistedSyncHooks({
+    required this.query,
+    required this.apply,
+    required this.hide,
+  });
+
+  final HoistCompositeQuery query;
+  final HoistCompositeApply apply;
+  final HoistCompositeHide hide;
+}
 
 /// Marks where a [GlassBackdropGroup] starts in the render tree, and counts
 /// the glass layers that share its backdrop read.
@@ -68,6 +114,7 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   final Set<RenderObject> _membersWithPass1 = {};
   final Map<RenderObject, OffsetLayer> _hoistedLayers = {};
   final Map<RenderObject, Rect> _hoistedRects = {};
+  final Map<RenderObject, _HoistedSyncHooks> _hoistedSyncHooks = {};
   RenderGlassBackdropHoistSlot? _hoistSlot;
   bool _repaintScheduled = false;
 
@@ -104,8 +151,12 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   int get memberCount => _members.length;
 
   /// How many glass layers currently hoist their Pass-1 blur/frost into this
-  /// group's [GlassBackdropHoistSlot].
-  int get hoistedCount => _hoistedLayers.length;
+  /// group's [GlassBackdropHoistSlot] (actively painted in the current scene).
+  int get hoistedCount => _hoistedRects.length;
+
+  /// Total number of hoisted registrations (including temporarily hidden
+  /// off-screen scroll-cache entries that may re-enter the scene).
+  bool get hasHoistedRegistrations => _hoistedLayers.isNotEmpty;
 
   /// Whether a [GlassBackdropHoistSlot] is attached inside this group and ready
   /// to host hoisted Pass-1 blur/frost layers.
@@ -124,11 +175,18 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
   bool contains(RenderObject member) => _members.contains(member);
 
   /// Records whether [member] paints a Pass-1 blur/frost pass.
+  ///
+  /// Only repaints peers when [allMembersWithoutPass1] transitions (`0 ↔ 1`
+  /// Pass-1 members while `memberCount >= 2`), avoiding full-group repaint
+  /// storms as scrolling `ListView` items mount or unmount.
   void setMemberHasPass1(RenderObject member, bool hasPass1) {
+    final wasAllWithoutPass1 = allMembersWithoutPass1;
     final changed = hasPass1
         ? _membersWithPass1.add(member)
         : _membersWithPass1.remove(member);
-    if (changed) _repaintMembers();
+    if (changed && allMembersWithoutPass1 != wasAllWithoutPass1) {
+      _repaintMembers();
+    }
   }
 
   /// Registers [slot] as this group's scoped Pass-1 hoist container.
@@ -150,34 +208,162 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
     }
     _hoistedLayers.clear();
     _hoistedRects.clear();
+    _hoistedSyncHooks.clear();
     _hoistSlot = null;
     if (_members.isNotEmpty) _repaintMembers();
   }
 
   /// Returns `true` if [rectInHost] intersects any other member's currently
   /// hoisted Pass-1 rect (inflated by 1 logical px for AA safety).
+  ///
+  /// For hoisted members with composite sync hooks, queries each peer's live
+  /// transform and viewport visibility rather than relying on prior-frame
+  /// cached rects — preventing false overlaps when a newly scrolled-in list
+  /// card paints before sibling cards update at composite.
   bool overlapsOtherHoisted(RenderObject member, Rect rectInHost) {
     final expanded = rectInHost.inflate(1.0);
+    final slot = _hoistSlot;
     for (final entry in _hoistedRects.entries) {
-      if (identical(entry.key, member)) continue;
-      if (entry.value.overlaps(expanded)) return true;
+      final other = entry.key;
+      if (identical(other, member)) continue;
+      Rect? otherRect = entry.value;
+      if (slot != null && slot.attached) {
+        final hooks = _hoistedSyncHooks[other];
+        if (hooks != null) {
+          final live = hooks.query(slot, checkLayerAttached: false);
+          if (live == null) {
+            // Peer scrolled out of the visible viewport or is no longer
+            // hoist-eligible this frame; ignore its stale cached rect.
+            continue;
+          }
+          otherRect = live.rectInHost;
+        }
+      }
+      if (otherRect.overlaps(expanded)) return true;
     }
     return false;
   }
 
   /// Registers or updates [member]'s hoisted Pass-1 [layer] at [rectInHost].
-  void setHoisted(RenderObject member, OffsetLayer layer, Rect rectInHost) {
+  ///
+  /// Optional [query], [apply], and [hide] hooks enable same-frame composite
+  /// synchronization when [member] translates without repainting (e.g. a
+  /// scrolling glass list inside `GlassBackdropGroup.hoisted`).
+  void setHoisted(
+    RenderObject member,
+    OffsetLayer layer,
+    Rect rectInHost, {
+    HoistCompositeQuery? query,
+    HoistCompositeApply? apply,
+    HoistCompositeHide? hide,
+  }) {
     final slot = _hoistSlot;
     if (slot == null || !slot.attached) return;
-    final wasSharingPass2 = _hoistedLayers.length >= 2;
+    final wasSharingPass2 = _hoistedRects.length >= 2;
     final prev = _hoistedLayers[member];
     if (prev != null && !identical(prev, layer)) {
       prev.remove();
     }
     _hoistedLayers[member] = layer;
     _hoistedRects[member] = rectInHost;
+    if (query != null && apply != null && hide != null) {
+      _hoistedSyncHooks[member] = _HoistedSyncHooks(
+        query: query,
+        apply: apply,
+        hide: hide,
+      );
+    } else {
+      _hoistedSyncHooks.remove(member);
+    }
     slot.attachHoistedLayer(layer);
-    if (!wasSharingPass2 && _hoistedLayers.length >= 2 && _members.isNotEmpty) {
+    if (!wasSharingPass2 && _hoistedRects.length >= 2 && _members.isNotEmpty) {
+      _repaintMembers();
+    }
+  }
+
+  /// Synchronizes all hoisted members with registered composite hooks before
+  /// [slot]'s container adds its Pass-1 children to the current frame's scene.
+  ///
+  /// - Moves Pass-1 layers in lockstep with scrolling / translating surfaces
+  ///   so `RenderLiquidGlassLayer._updateAtComposite()` avoids full post-frame
+  ///   repaints and 1-frame Pass-1/Pass-2 lag.
+  /// - Temporarily detaches Pass-1 layers whose render objects left the active
+  ///   scene (e.g. `ListView` `cacheExtent` items) so off-screen items never
+  ///   execute blur/frost passes or block visible cards with stale overlap rects.
+  /// - Evaluates overlaps against all members' updated rects simultaneously so
+  ///   co-moving list cards never trigger false self-overlaps against prior-frame
+  ///   rects.
+  void syncHoistedBeforeScene(RenderGlassBackdropHoistSlot slot) {
+    if (!identical(_hoistSlot, slot) || _hoistedSyncHooks.isEmpty) return;
+    final wasSharingPass2 = _hoistedRects.length >= 2;
+
+    final candidates = <(
+      RenderObject member,
+      OffsetLayer layer,
+      _HoistedSyncHooks hooks,
+      ({
+        Rect rectInHost,
+        Offset hostTranslation,
+        Matrix4 screenTransform,
+        Rect? passRect,
+        Rect? viewportClipInHost,
+      }) info,
+    )>[];
+
+    // Snapshot keys in case a hook mutates state defensively.
+    final hookedMembers = _hoistedSyncHooks.keys.toList(growable: false);
+    for (final member in hookedMembers) {
+      final layer = _hoistedLayers[member];
+      final hooks = _hoistedSyncHooks[member];
+      if (layer == null || hooks == null) continue;
+      final info = hooks.query(slot, checkLayerAttached: true);
+      if (info == null) {
+        // Off-screen (e.g. ListView cacheExtent) or ineligible this frame:
+        // detach Pass 1 from the hoist container and clear its overlap rect.
+        layer.remove();
+        _hoistedRects.remove(member);
+        hooks.hide();
+      } else {
+        candidates.add((member, layer, hooks, info));
+      }
+    }
+
+    // Build accepted rects seeded with any static (hookless) hoisted members.
+    final acceptedRects = <Rect>[];
+    for (final entry in _hoistedRects.entries) {
+      if (!_hoistedSyncHooks.containsKey(entry.key)) {
+        acceptedRects.add(entry.value);
+      }
+    }
+
+    for (final (member, layer, hooks, info) in candidates) {
+      final expanded = info.rectInHost.inflate(1.0);
+      var overlaps = false;
+      for (final other in acceptedRects) {
+        if (other.overlaps(expanded)) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (overlaps) {
+        layer.remove();
+        _hoistedRects.remove(member);
+        hooks.hide();
+        continue;
+      }
+      acceptedRects.add(info.rectInHost);
+      _hoistedRects[member] = info.rectInHost;
+      slot.attachHoistedLayer(layer);
+      hooks.apply(
+        hostTranslation: info.hostTranslation,
+        screenTransform: info.screenTransform,
+        passRect: info.passRect,
+        viewportClipInHost: info.viewportClipInHost,
+      );
+    }
+
+    final isSharingPass2 = _hoistedRects.length >= 2;
+    if (wasSharingPass2 != isSharingPass2 && _members.isNotEmpty) {
       _repaintMembers();
     }
   }
@@ -191,29 +377,41 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
 
   /// Removes [member]'s hoisted Pass-1 layer from the hoist container.
   void removeHoisted(RenderObject member) {
-    final wasSharingPass2 = _hoistedLayers.length >= 2;
+    final wasSharingPass2 = _hoistedRects.length >= 2;
     final prev = _hoistedLayers.remove(member);
     _hoistedRects.remove(member);
+    _hoistedSyncHooks.remove(member);
     if (prev != null) {
       prev.remove();
       _hoistSlot?.markHoistDirty();
-      if (wasSharingPass2 && _hoistedLayers.length < 2 && _members.isNotEmpty) {
+      if (wasSharingPass2 && _hoistedRects.length < 2 && _members.isNotEmpty) {
         _repaintMembers();
       }
     }
   }
 
-  /// Adds [member]. The others repaint, since whether they share depends on
-  /// how many there are.
+  /// Adds [member]. Repaints peers only when group sharing activates (`1 → 2`
+  /// members), so scrolling `ListView` items entering a multi-member group do
+  /// not force every visible card to repaint.
   void join(RenderObject member) {
-    if (_members.add(member)) _repaintMembers();
+    final wasSharing = _members.length >= 2;
+    if (!_members.add(member)) return;
+    if (!wasSharing && _members.length >= 2) _repaintMembers();
   }
 
-  /// Removes [member], and repaints the others.
+  /// Removes [member]. Repaints remaining peers only when group sharing
+  /// deactivates (`2 → 1`) or [allMembersWithoutPass1] flips.
   void leave(RenderObject member) {
     removeHoisted(member);
+    final wasSharing = _members.length >= 2;
+    final wasAllWithoutPass1 = allMembersWithoutPass1;
     _membersWithPass1.remove(member);
-    if (_members.remove(member)) _repaintMembers();
+    if (!_members.remove(member)) return;
+    final isSharing = _members.length >= 2;
+    if (wasSharing != isSharing ||
+        wasAllWithoutPass1 != allMembersWithoutPass1) {
+      _repaintMembers();
+    }
   }
 
   // Joins and leaves happen while painting, where marking another render
@@ -237,6 +435,7 @@ class RenderGlassBackdropGroupBoundary extends RenderProxyBox {
     }
     _hoistedLayers.clear();
     _hoistedRects.clear();
+    _hoistedSyncHooks.clear();
     _membersWithPass1.clear();
     _hoistSlot = null;
     _members.clear();
@@ -266,8 +465,8 @@ class GlassBackdropHoistSlot extends LeafRenderObjectWidget {
 /// Render object for [GlassBackdropHoistSlot].
 class RenderGlassBackdropHoistSlot extends RenderBox {
   RenderGlassBackdropGroupBoundary? _boundary;
-  final LayerHandle<OffsetLayer> _hoistContainerHandle =
-      LayerHandle<OffsetLayer>();
+  final LayerHandle<_HoistContainerLayer> _hoistContainerHandle =
+      LayerHandle<_HoistContainerLayer>();
 
   @override
   bool get alwaysNeedsCompositing => true;
@@ -281,8 +480,19 @@ class RenderGlassBackdropHoistSlot extends RenderBox {
   @override
   bool hitTestSelf(Offset position) => false;
 
-  OffsetLayer get _ensureContainer =>
-      _hoistContainerHandle.layer ??= OffsetLayer();
+  void _syncBeforeScene() {
+    if (!attached) return;
+    _boundary?.syncHoistedBeforeScene(this);
+  }
+
+  bool _hasHoisted() =>
+      attached && (_boundary?.hasHoistedRegistrations ?? false);
+
+  _HoistContainerLayer get _ensureContainer =>
+      _hoistContainerHandle.layer ??= _HoistContainerLayer(
+        onBeforeAddToScene: _syncBeforeScene,
+        hasHoisted: _hasHoisted,
+      );
 
   /// Attaches [layer] into this slot's [OffsetLayer] container so hoisted
   /// Pass-1 children paint in this slot's exact local coordinate space.
@@ -343,6 +553,29 @@ class RenderGlassBackdropHoistSlot extends RenderBox {
     _hoistContainerHandle.layer?.removeAllChildren();
     _hoistContainerHandle.layer = null;
     super.dispose();
+  }
+}
+
+/// Container layer owned by [RenderGlassBackdropHoistSlot] that synchronizes
+/// moving hoisted Pass-1 children right before they are added to the scene.
+class _HoistContainerLayer extends OffsetLayer {
+  _HoistContainerLayer({
+    required this.onBeforeAddToScene,
+    required this.hasHoisted,
+  });
+
+  final VoidCallback onBeforeAddToScene;
+  final bool Function() hasHoisted;
+
+  @override
+  bool get alwaysNeedsAddToScene => hasHoisted();
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    if (hasHoisted()) {
+      onBeforeAddToScene();
+    }
+    super.addToScene(builder);
   }
 }
 

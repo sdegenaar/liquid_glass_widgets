@@ -8,6 +8,7 @@
 
 // ignore_for_file: avoid_setters_without_getters, public_member_api_docs
 
+import 'dart:math' as math;
 import 'dart:ui';
 import 'dart:ui' as ui;
 
@@ -27,9 +28,11 @@ import 'glass_glow.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
 import 'liquid_glass_render_scope.dart';
 import 'liquid_glass_settings.dart';
+import 'liquid_shape.dart';
 import 'multi_shader_builder.dart';
 import 'render_liquid_glass_geometry.dart';
 import 'rendering/liquid_glass_render_object.dart';
+import 'shader_image_filter.dart';
 import 'shaders.dart';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -589,6 +592,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }
 
   void _clearHoisted() {
+    _hoistedSyncedTransform = null;
+    _hoistedSyncedPassRect = null;
     if (_isHoisted || _hoistedPass1Handle.layer != null) {
       _group?.removeHoisted(this);
       _hoistedPass1Handle.layer?.removeAllChildren();
@@ -596,6 +601,188 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       _hoistedPass1Handle.layer = null;
       _isHoisted = false;
     }
+  }
+
+  /// Intersects the clip rects of any clipping ancestors (e.g. scrolling
+  /// `RenderViewport`, `RenderClipRect`) between this layer and [hostBox],
+  /// expressed in [hostBox]-local coordinates, or `null` if unclipped.
+  Rect? _viewportClipInHost(RenderObject hostBox) {
+    Rect? clipInHost;
+    RenderObject? node = parent;
+    while (node != null && !identical(node, hostBox)) {
+      Rect? localClip;
+      if (node is RenderViewportBase) {
+        if (node.clipBehavior != Clip.none && node.hasSize) {
+          localClip = Offset.zero & node.size;
+        }
+      } else if (node is RenderAbstractViewport && node is RenderBox) {
+        final box = node as RenderBox;
+        if (box.hasSize) {
+          localClip = Offset.zero & box.size;
+        }
+      } else if (node is RenderClipRect &&
+          node.clipBehavior != Clip.none &&
+          node.hasSize) {
+        localClip =
+            node.clipper?.getClip(node.size) ?? (Offset.zero & node.size);
+      }
+      if (localClip != null) {
+        final Matrix4 toHost;
+        try {
+          toHost = node.getTransformTo(hostBox);
+        } catch (_) {
+          return null;
+        }
+        final transformed = MatrixUtils.transformRect(toHost, localClip);
+        clipInHost = clipInHost == null
+            ? transformed
+            : clipInHost.intersect(transformed);
+      }
+      node = node.parent;
+    }
+    return clipInHost;
+  }
+
+  /// Computes the tight viewport clip needed for [rectInHost] inside
+  /// [hostBox], returning `null` when [rectInHost] lies strictly inside all
+  /// ancestor clips, or [Rect.zero] when completely clipped out.
+  ({bool visible, Rect? straddleClip}) _resolveHoistViewportClip(
+    RenderObject hostBox,
+    Rect rectInHost,
+  ) {
+    final clip = _viewportClipInHost(hostBox);
+    if (clip == null) return (visible: true, straddleClip: null);
+    if (clip.isEmpty || !rectInHost.overlaps(clip)) {
+      return (visible: false, straddleClip: null);
+    }
+    final fullyInside = clip.left <= rectInHost.left &&
+        clip.top <= rectInHost.top &&
+        clip.right >= rectInHost.right &&
+        clip.bottom >= rectInHost.bottom;
+    return (visible: true, straddleClip: fullyInside ? null : clip);
+  }
+
+  ({
+    Rect rectInHost,
+    Offset hostTranslation,
+    Matrix4 screenTransform,
+    Rect? passRect,
+    Rect? viewportClipInHost,
+  })? _queryHoistComposite(
+    RenderGlassBackdropHoistSlot slot, {
+    required bool checkLayerAttached,
+  }) {
+    if (!attached ||
+        !_isHoisted ||
+        debugPaintLiquidGlassGeometry ||
+        geometryImage == null ||
+        captureImage != null ||
+        _hoistedPass1Handle.layer == null) {
+      return null;
+    }
+    // When a ListView child scrolls out of the paint extent into cacheExtent,
+    // RenderSliverList detaches its RepaintBoundary layer from the scene tree
+    // while keeping the RenderObject attached. Skip hoisting while detached.
+    if (checkLayerAttached) {
+      final trackingLayer = layer;
+      if (trackingLayer == null || !trackingLayer.attached) {
+        return null;
+      }
+    }
+    final Offset? hostTranslation;
+    try {
+      hostTranslation = _pureTranslationTo(slot);
+    } catch (_) {
+      return null;
+    }
+    if (hostTranslation == null) return null;
+    final rectInHost = paintBounds.shift(hostTranslation);
+    final clipInfo = _resolveHoistViewportClip(slot, rectInHost);
+    if (!clipInfo.visible) return null;
+
+    final passRect = enclosingBackdropPassRect();
+    if (passRect != null) return null;
+
+    final Matrix4 screenTransform;
+    try {
+      screenTransform = getTransformTo(null);
+    } catch (_) {
+      return null;
+    }
+    return (
+      rectInHost: rectInHost,
+      hostTranslation: hostTranslation,
+      screenTransform: screenTransform,
+      passRect: passRect,
+      viewportClipInHost: clipInfo.straddleClip,
+    );
+  }
+
+  void _applyHoistComposite({
+    required Offset hostTranslation,
+    required Matrix4 screenTransform,
+    required Rect? passRect,
+    required Rect? viewportClipInHost,
+  }) {
+    final hoistLayer = _hoistedPass1Handle.layer;
+    if (hoistLayer == null) {
+      _hoistedSyncedTransform = null;
+      _hoistedSyncedPassRect = null;
+      return;
+    }
+    final nextLocalClip = viewportClipInHost?.shift(-hostTranslation);
+    final moved = hoistLayer.offset != hostTranslation;
+    final clipChanged = hoistLayer.localClipRect != nextLocalClip;
+    if (moved) {
+      hoistLayer.offset = hostTranslation;
+    }
+    if (clipChanged) {
+      hoistLayer.localClipRect = nextLocalClip;
+    }
+    if (frostRowsBasePath case final prevBase?) {
+      final needsPhaseCheck = moved ||
+          _uniformsTransform == null ||
+          !MatrixUtils.matrixEquals(screenTransform, _uniformsTransform);
+      if (needsPhaseCheck) {
+        final resolved = resolveFrostRowsForComposite(
+          screenTransform: screenTransform,
+          passLogical: passRect,
+        );
+        final rowsLayer = _frostRowsLayerHandle.layer;
+        final rowsOffsetLayer = _frostRowsOffsetHandle.layer;
+        if (resolved == null || rowsLayer == null || rowsOffsetLayer == null) {
+          _hoistedSyncedTransform = null;
+          _hoistedSyncedPassRect = null;
+          return;
+        }
+        final baseChanged = !identical(resolved.base, prevBase);
+        final phaseChanged = resolved.phaseOffsetY != frostRowsPhaseOffsetY;
+        if (baseChanged || phaseChanged) {
+          frostRowsBasePath = resolved.base;
+          frostRowsPhaseOffsetY = resolved.phaseOffsetY;
+          _Recomposite.mark(hoistLayer);
+          if (!_Recomposite.mark(_frostClipLayerHandle.layer)) {
+            _hoistedSyncedTransform = null;
+            _hoistedSyncedPassRect = null;
+            return;
+          }
+          if (baseChanged) {
+            _Recomposite.mark(rowsOffsetLayer);
+            rowsLayer.clipPath = resolved.base;
+          }
+          if (phaseChanged) {
+            rowsOffsetLayer.offset = Offset(0, resolved.phaseOffsetY);
+          }
+        }
+      }
+    }
+    _hoistedSyncedTransform = screenTransform;
+    _hoistedSyncedPassRect = passRect;
+  }
+
+  void _hideHoistComposite() {
+    _hoistedSyncedTransform = null;
+    _hoistedSyncedPassRect = null;
   }
 
   /// Whether this surface has a visible backer pad painted beneath it (see
@@ -649,6 +836,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   Rect _bakedShadowBounds = Rect.zero;
   double _bakedShadowDpr = 0;
   double _bakedShadowOpacityScale = 1.0;
+  Path? _cachedShadowOutsideClip;
+  Path? _cachedShadowOutsideShapePath;
+  Rect? _cachedShadowOutsideArea;
+  bool _lastShadowWasAnalytical = false;
 
   final _shaderHandle = LayerHandle<BackdropFilterLayer>();
   final _blurLayerHandle = LayerHandle<BackdropFilterLayer>();
@@ -659,8 +850,11 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   final _frostClipLayerHandle = LayerHandle<ClipPathLayer>();
   final _frostRowsOffsetHandle = LayerHandle<OffsetLayer>();
   final _frostRowsLayerHandle = LayerHandle<ClipPathLayer>();
-  final _hoistedPass1Handle = LayerHandle<OffsetLayer>();
+  final _hoistedPass1Handle = LayerHandle<_HoistMemberLayer>();
   bool _lastFrostUsedRows = false;
+  bool _wasCulledOffscreen = false;
+  Matrix4? _hoistedSyncedTransform;
+  Rect? _hoistedSyncedPassRect;
 
   Path? _cachedShapePath;
   final List<GeometryCache> _cachedShapePathGeometries = [];
@@ -847,16 +1041,67 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @visibleForTesting
   Rect? get debugUniformsPassRect => _uniformsPassRect;
 
+  @override
+  void onCulledOffscreen() {
+    _wasCulledOffscreen = true;
+    _clearHoisted();
+    _group?.leave(this);
+    _group = null;
+    _sharesBackdrop = false;
+    _shaderHandle.layer = null;
+    _blurLayerHandle.layer = null;
+    _frostLayerHandle.layer = null;
+    _weightLayerHandle.layer = null;
+    _clipRectLayerHandle.layer = null;
+    _clipPathLayerHandle.layer = null;
+    _frostClipLayerHandle.layer = null;
+    _frostRowsOffsetHandle.layer = null;
+    _frostRowsLayerHandle.layer = null;
+    _lastFrostUsedRows = false;
+    _uniformsTransform = null;
+    _uniformsPassRect = null;
+    _cachedShadowOutsideClip = null;
+    _cachedShadowOutsideShapePath = null;
+    _cachedShadowOutsideArea = null;
+  }
+
   /// Moves the last paint's screen-space uniforms to where an ancestor moved
   /// this layer without repainting it (a reused repaint boundary: layout or a
   /// scroll that only translated it), or when an ancestor glass layer opened,
   /// closed, or resized its backdrop pass later in the same paint flush, in the
   /// frame being composited.
   bool _updateAtComposite() {
+    if (!attached) return false;
+    // Stay silent while far outside a clipping scrollable viewport so
+    // off-screen cards in SingleChildScrollView / wide cacheExtent never
+    // trigger shader filter allocations or post-frame repaints until they
+    // scroll into the pre-warm band.
+    if (captureImage == null &&
+        !debugPaintLiquidGlassGeometry &&
+        isFarOutsideViewport(paintBounds)) {
+      _hoistedSyncedTransform = null;
+      _hoistedSyncedPassRect = null;
+      return true;
+    }
+    if (_wasCulledOffscreen) {
+      // Previously culled while far off-screen, now inside the viewport
+      // pre-warm band (via scroll OR viewport expansion such as keyboard
+      // dismissal where this layer's own screen transform did not change).
+      _wasCulledOffscreen = false;
+      final binding = SchedulerBinding.instance;
+      if (binding.schedulerPhase
+          case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks) {
+        markNeedsPaint();
+      } else {
+        binding.addPostFrameCallback((_) {
+          if (attached) markNeedsPaint();
+        });
+      }
+      return true;
+    }
     final shaderLayer = _shaderHandle.layer;
     final clipLayer = _clipRectLayerHandle.layer;
-    if (!attached ||
-        debugPaintLiquidGlassGeometry ||
+    if (debugPaintLiquidGlassGeometry ||
         shaderLayer == null ||
         clipLayer == null ||
         geometryImage == null ||
@@ -888,6 +1133,22 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       return false;
     }
 
+    // For hoisted surfaces, Pass 1 lives in an earlier sibling
+    // (GlassBackdropHoistSlot). Its _HoistContainerLayer runs
+    // syncHoistedBeforeScene() right before adding Pass-1 layers to the scene:
+    // if Pass 1 was already synchronized to this exact transform and passRect
+    // without overlaps, we only need to update Pass 2's shader filter below.
+    // Otherwise (overlap, rotation/scale, new enclosing pass) fall back to a
+    // full paint so Pass 1 and Pass 2 stay in lockstep.
+    if (_isHoisted) {
+      final hoistSynced = _hoistedSyncedTransform != null &&
+          MatrixUtils.matrixEquals(_hoistedSyncedTransform, transform) &&
+          _hoistedSyncedPassRect == passRect;
+      if (!hoistSynced) {
+        return needsFullPaint();
+      }
+    }
+
     _uniformsTransform = null;
     _uniformsPassRect = null;
     final prevFrostActive = frostActive;
@@ -905,38 +1166,35 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     }
     // Re-add the clips around changed layers instead of their retained copy.
     if (!_Recomposite.mark(clipLayer)) return needsFullPaint();
-    // GlassBackdropHoistSlot is an earlier sibling in the layer tree, so it
-    // has already run addToScene() for this frame before our
-    // GeometryTransformTrackingLayer reaches _updateAtComposite(). Never
-    // mutate an earlier sibling during addToScene() — fall back to a normal
-    // repaint so Pass 1 frost stays in exact frame lockstep with Pass 2.
-    if (_isHoisted) {
-      return needsFullPaint();
-    }
-    if (frostRowsBasePath case final base?) {
-      final rowsLayer = _frostRowsLayerHandle.layer;
-      final rowsOffsetLayer = _frostRowsOffsetHandle.layer;
-      if (rowsLayer == null || rowsOffsetLayer == null) {
-        return needsFullPaint();
-      }
-      final baseChanged = !identical(base, prevFrostBase);
-      final phaseChanged = frostRowsPhaseOffsetY != prevFrostPhaseY;
-      if (baseChanged || phaseChanged) {
-        if (!_Recomposite.mark(_frostClipLayerHandle.layer)) {
+    if (!_isHoisted) {
+      if (frostRowsBasePath case final base?) {
+        final rowsLayer = _frostRowsLayerHandle.layer;
+        final rowsOffsetLayer = _frostRowsOffsetHandle.layer;
+        if (rowsLayer == null || rowsOffsetLayer == null) {
           return needsFullPaint();
         }
-        if (baseChanged) {
-          _Recomposite.mark(rowsOffsetLayer);
-          rowsLayer.clipPath = base;
-        }
-        if (phaseChanged) {
-          rowsOffsetLayer.offset = (_isHoisted ? Offset.zero : _paintOffset) +
-              Offset(0, frostRowsPhaseOffsetY);
+        final baseChanged = !identical(base, prevFrostBase);
+        final phaseChanged = frostRowsPhaseOffsetY != prevFrostPhaseY;
+        if (baseChanged || phaseChanged) {
+          if (!_Recomposite.mark(_frostClipLayerHandle.layer)) {
+            return needsFullPaint();
+          }
+          if (baseChanged) {
+            _Recomposite.mark(rowsOffsetLayer);
+            rowsLayer.clipPath = base;
+          }
+          if (phaseChanged) {
+            rowsOffsetLayer.offset =
+                _paintOffset + Offset(0, frostRowsPhaseOffsetY);
+          }
         }
       }
     }
     // The filter holds the uniforms it was created with.
-    shaderLayer.filter = ImageFilter.shader(renderShader!);
+    shaderLayer.filter = createShaderImageFilter(
+      renderShader!,
+      filterQuality: FilterQuality.low,
+    );
     _uniformsTransform = transform;
     _uniformsPassRect = passRect;
     return true;
@@ -965,6 +1223,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     Rect boundingBox,
   ) {
     if (!attached) return;
+    _wasCulledOffscreen = false;
     _paintOffset = offset;
     _uniformsTransform = lastPaintScreenTransform ?? getTransformTo(null);
     _uniformsPassRect = lastPaintPassRect;
@@ -972,12 +1231,32 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     // ── Pass 0: SDF Shadows ──────────────────────────────────────────────────
     if (shadows.isNotEmpty && geometryImage != null) {
-      _paintShadows(
-        context.canvas,
-        offset,
-        geometryImage!,
-        geometryLocalBounds,
-      );
+      final analyticalRRect = _resolveAnalyticalShadowRRect(shapes);
+      if (analyticalRRect != null) {
+        if (_bakedShadow != null) {
+          _bakedShadow!.dispose();
+          _bakedShadow = null;
+          _bakedShadowGeometry = null;
+          _lastShadowGeometry = null;
+        }
+        _paintAnalyticalShadows(
+          context.canvas,
+          offset,
+          analyticalRRect,
+          _shapePath(shapes),
+        );
+        _lastShadowWasAnalytical = true;
+      } else {
+        _paintShadows(
+          context.canvas,
+          offset,
+          geometryImage!,
+          geometryLocalBounds,
+        );
+        _lastShadowWasAnalytical = false;
+      }
+    } else {
+      _lastShadowWasAnalytical = false;
     }
 
     // ── Pass 1a: Blur ────────────────────────────────────────────────────────
@@ -1015,6 +1294,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // _group.glassKey (reducing N + 1 full-screen copies to 2 total).
     Offset? hostTranslation;
     Rect? rectInHost;
+    Rect? hoistViewportClipInHost;
     bool willHoist = false;
     if (shared &&
         _hoistAllowed &&
@@ -1032,7 +1312,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           // hostBox's local coordinates (whose _HoistContainerLayer carries
           // hostBox's own paint offset), so never add `offset` again.
           rectInHost = boundingBox.shift(hostTranslation);
-          if (!_group!.overlapsOtherHoisted(this, rectInHost)) {
+          final clipInfo = _resolveHoistViewportClip(hostBox, rectInHost);
+          if (clipInfo.visible &&
+              !_group!.overlapsOtherHoisted(this, rectInHost)) {
+            hoistViewportClipInHost = clipInfo.straddleClip;
             willHoist = true;
           }
         }
@@ -1065,11 +1348,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     PaintingContext pass1Context = context;
     Offset pass1Offset = offset;
-    OffsetLayer? hoistOffsetLayer;
+    _HoistMemberLayer? hoistOffsetLayer;
     _HoistPaintingContext? hoistPaintingContext;
     if (willHoist) {
-      hoistOffsetLayer = (_hoistedPass1Handle.layer ??= _OffsetLayer())
-        ..offset = hostTranslation!;
+      hoistOffsetLayer = (_hoistedPass1Handle.layer ??= _HoistMemberLayer())
+        ..offset = hostTranslation!
+        ..localClipRect = hoistViewportClipInHost?.shift(-hostTranslation);
       hoistOffsetLayer.removeAllChildren();
       hoistPaintingContext = _HoistPaintingContext(
         hoistOffsetLayer,
@@ -1248,8 +1532,17 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     if (willHoist) {
       hoistPaintingContext!.finish();
-      _group!.setHoisted(this, hoistOffsetLayer!, rectInHost!);
+      _group!.setHoisted(
+        this,
+        hoistOffsetLayer!,
+        rectInHost!,
+        query: _queryHoistComposite,
+        apply: _applyHoistComposite,
+        hide: _hideHoistComposite,
+      );
       _isHoisted = true;
+      _hoistedSyncedTransform = _uniformsTransform;
+      _hoistedSyncedPassRect = _uniformsPassRect;
     }
 
     // ── Pass 2: Glass refraction + lighting shader ────────────────────────────
@@ -1312,7 +1605,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     );
     final shaderLayer = (_shaderHandle.layer ??= BackdropFilterLayer())
       ..backdropKey = sharePass2 ? _group!.glassKey : null
-      ..filter = ImageFilter.shader(renderShader!);
+      ..filter = createShaderImageFilter(
+        renderShader!,
+        filterQuality: FilterQuality.low,
+      );
 
     _clipRectLayerHandle.layer = context.pushClipRect(
       needsCompositing,
@@ -1330,6 +1626,181 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       oldLayer: _clipRectLayerHandle.layer ?? _ClipRectLayer(),
     );
   }
+
+  /// Whether the most recent Pass 0 shadow draw used the zero-VRAM analytical
+  /// `RRectBlur` path instead of a geometry-matte `saveLayer` / baked image.
+  @visibleForTesting
+  bool get debugLastShadowWasAnalytical => _lastShadowWasAnalytical;
+
+  /// Returns a uniform positive 2D scale factor when [m] consists strictly of
+  /// uniform positive scale and 2D translation (zero rotation, skew, flip, or
+  /// perspective), or `null` otherwise.
+  static double? _uniformPositive2DScale(Matrix4 m) {
+    final s = m.storage;
+    const eps = 1e-4;
+    final sx = s[0];
+    final sy = s[5];
+    if (sx <= 0 ||
+        sy <= 0 ||
+        (sx - sy).abs() > eps ||
+        s[1].abs() > eps ||
+        s[2].abs() > eps ||
+        s[3].abs() > eps ||
+        s[4].abs() > eps ||
+        s[6].abs() > eps ||
+        s[7].abs() > eps ||
+        s[8].abs() > eps ||
+        s[9].abs() > eps ||
+        (s[10] - 1.0).abs() > eps ||
+        s[11].abs() > eps ||
+        s[14].abs() > eps ||
+        (s[15] - 1.0).abs() > eps) {
+      return null;
+    }
+    return sx;
+  }
+
+  /// Resolves a single layer-local uniform-radius [RRect] when [shapes]
+  /// qualifies for Impeller's closed-form analytical `RRectBlurContents`
+  /// shadow path (zero `saveLayer`, zero offscreen blur pass, zero VRAM).
+  ///
+  /// Falls back (`null`) for multi-shape blended metaballs, asymmetric corners,
+  /// non-circular ovals, rotated or non-uniformly-scaled shapes (e.g. 1D jelly),
+  /// or razor-sharp custom shadows (`blurSigma < 1 pt`) on superellipses.
+  RRect? _resolveAnalyticalShadowRRect(
+    List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> shapes,
+  ) {
+    (RenderLiquidGlassGeometry, GeometryCache, Matrix4)? single;
+    for (final entry in shapes) {
+      if (!entry.$1.attached) continue;
+      if (single != null) return null;
+      single = entry;
+    }
+    if (single == null) return null;
+    final (_, cache, geoToLayer) = single;
+    if (cache.shapes.length != 1) return null;
+    final shapeGeo = cache.shapes.single;
+
+    final geoScale = _uniformPositive2DScale(geoToLayer);
+    if (geoScale == null) return null;
+    final shapeScale = shapeGeo.shapeToGeometry == null
+        ? 1.0
+        : _uniformPositive2DScale(shapeGeo.shapeToGeometry!);
+    if (shapeScale == null) return null;
+    final totalScale = geoScale * shapeScale;
+
+    final rect = MatrixUtils.transformRect(geoToLayer, shapeGeo.shapeBounds);
+    if (rect.isEmpty) return null;
+
+    final double maxR = math.min(rect.width, rect.height) * 0.5;
+    for (final s in shadows) {
+      if (s.color.a > 0 && s.blurStyle != BlurStyle.normal) return null;
+    }
+    final shape = shapeGeo.shape;
+    final double radius;
+    switch (shape) {
+      case LiquidRoundedRectangle():
+        radius = (shapeGeo.rawCornerRadius * totalScale).clamp(0.0, maxR);
+      case LiquidRoundedSuperellipse():
+        for (final s in shadows) {
+          if (s.color.a > 0 && s.blurSigma < 1.0) return null;
+        }
+        radius = (shapeGeo.rawCornerRadius * totalScale).clamp(0.0, maxR);
+      case LiquidOval():
+        if ((rect.width - rect.height).abs() > 0.5) return null;
+        radius = maxR;
+      case LiquidVerticalRoundedRectangle():
+      case LiquidVerticalRoundedSuperellipse():
+        if ((shapeGeo.rawCornerRadius - shapeGeo.rawBottomCornerRadius).abs() >
+            0.5) {
+          return null;
+        }
+        if (shape is LiquidVerticalRoundedSuperellipse) {
+          for (final s in shadows) {
+            if (s.color.a > 0 && s.blurSigma < 1.0) return null;
+          }
+        }
+        radius = (shapeGeo.rawCornerRadius * totalScale).clamp(0.0, maxR);
+    }
+    return RRect.fromRectAndRadius(rect, Radius.circular(radius));
+  }
+
+  /// Draws [shadows] analytically via Impeller's `RRectBlurContents` (`drawRRect`
+  /// + `MaskFilter.blur`) clipped strictly outside [shapePath] via a cached
+  /// even-odd stencil path — avoiding `saveLayer`, offscreen blur passes, and
+  /// per-card baked shadow textures on Light-mode scrolling glass lists.
+  void _paintAnalyticalShadows(
+    Canvas canvas,
+    Offset offset,
+    RRect rrect,
+    Path shapePath,
+  ) {
+    final shadowScale = resolvedFaceOptics.shadowOpacityScale;
+    final rect = rrect.outerRect;
+    Rect? area;
+    for (final shadow in shadows) {
+      if (shadow.color.a == 0) continue;
+      final clip = _shadowClip(rect, shadow);
+      area = area == null ? clip : area.expandToInclude(clip);
+    }
+    if (area == null) return;
+    // Guarantee [shapePath] lies strictly inside [area] even under large
+    // shadow offsets so PathFillType.evenOdd punches out the full interior.
+    area = area.expandToInclude(rect.inflate(1.0));
+
+    final Path outsideClip;
+    if (identical(_cachedShadowOutsideShapePath, shapePath) &&
+        _cachedShadowOutsideArea == area &&
+        _cachedShadowOutsideClip != null) {
+      outsideClip = _cachedShadowOutsideClip!;
+    } else {
+      outsideClip = Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(area)
+        ..addPath(shapePath, Offset.zero);
+      _cachedShadowOutsideShapePath = shapePath;
+      _cachedShadowOutsideArea = area;
+      _cachedShadowOutsideClip = outsideClip;
+    }
+
+    canvas.save();
+    if (offset != Offset.zero) {
+      canvas.translate(offset.dx, offset.dy);
+    }
+    canvas.clipPath(outsideClip);
+    for (final shadow in shadows) {
+      if (shadow.color.a == 0) continue;
+      final Color effectiveColor = shadowScale >= 0.999
+          ? shadow.color
+          : shadow.color.withValues(
+              alpha: (shadow.color.a * shadowScale).clamp(0.0, 1.0),
+            );
+      final shiftedRect =
+          rect.shift(shadow.offset).inflate(shadow.spreadRadius);
+      if (shiftedRect.width <= 0 || shiftedRect.height <= 0) continue;
+      final maxR = math.min(shiftedRect.width, shiftedRect.height) * 0.5;
+      final r = (rrect.tlRadiusX + shadow.spreadRadius).clamp(0.0, maxR);
+      final paint = Paint()..color = effectiveColor;
+      if (shadow.blurSigma > 0) {
+        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, shadow.blurSigma);
+      }
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(shiftedRect, Radius.circular(r)),
+        paint,
+      );
+    }
+    canvas.restore();
+  }
+
+  /// Paints analytical RRect shadows directly, for pixel-parity tests.
+  @visibleForTesting
+  void debugPaintAnalyticalShadows(
+    Canvas canvas,
+    Offset offset,
+    RRect rrect,
+    Path shapePath,
+  ) =>
+      _paintAnalyticalShadows(canvas, offset, rrect, shapePath);
 
   /// Draws [shadows] under the glass.
   ///
@@ -1514,11 +1985,15 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _frostRowsOffsetHandle.layer = null;
     _frostRowsLayerHandle.layer = null;
     _lastFrostUsedRows = false;
+    _wasCulledOffscreen = false;
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShapePath = null;
     _cachedShapePathGeometries.clear();
     _cachedShapePathTransforms.clear();
+    _cachedShadowOutsideClip = null;
+    _cachedShadowOutsideShapePath = null;
+    _cachedShadowOutsideArea = null;
     backdropPassClipRectLocal = null;
     super.dispose();
   }
@@ -1548,6 +2023,41 @@ class _ClipRectLayer = ClipRectLayer with _Recomposite;
 class _ClipPathLayer = ClipPathLayer with _Recomposite;
 
 class _OffsetLayer = OffsetLayer with _Recomposite;
+
+/// Hoisted Pass-1 wrapper layer owned by a [RenderLiquidGlassLayer] and
+/// attached inside [RenderGlassBackdropHoistSlot]'s container.
+///
+/// Applies an optional hardware scissor clip ([localClipRect]) when the
+/// hoisted glass surface straddles a smaller clipping ancestor (such as an
+/// inset `ListView` viewport) so hoisted frost never bleeds past the viewport
+/// edge. When [localClipRect] is `null`, delegates straight to
+/// [OffsetLayer.addToScene] with zero extra scene commands.
+class _HoistMemberLayer extends OffsetLayer with _Recomposite {
+  Rect? _localClipRect;
+  Rect? get localClipRect => _localClipRect;
+  set localClipRect(Rect? value) {
+    if (_localClipRect == value) return;
+    _localClipRect = value;
+    markNeedsAddToScene();
+  }
+
+  @override
+  void addToScene(ui.SceneBuilder builder) {
+    final clip = _localClipRect;
+    if (clip == null) {
+      super.addToScene(builder);
+      return;
+    }
+    engineLayer = builder.pushOffset(
+      offset.dx,
+      offset.dy,
+    );
+    builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
+    addChildrenToScene(builder);
+    builder.pop();
+    builder.pop();
+  }
+}
 
 class _HoistPaintingContext extends PaintingContext {
   _HoistPaintingContext(super.containerLayer, super.estimatedBounds);

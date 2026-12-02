@@ -30,11 +30,14 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 const _rounds = int.fromEnvironment('BENCH_ROUNDS', defaultValue: 3);
 const _dark = bool.fromEnvironment('BENCH_DARK');
+const _modesEnv = String.fromEnvironment('BENCH_MODES');
 const _onlyConfigs = String.fromEnvironment('BENCH_CONFIGS');
 const _onlyScenes = String.fromEnvironment('BENCH_SCENES');
 const _pauseMs = int.fromEnvironment('BENCH_PAUSE_MS', defaultValue: 0);
 const _overlay = bool.fromEnvironment('BENCH_OVERLAY');
 const _noBarGroup = bool.fromEnvironment('BENCH_NO_BAR_GROUP');
+
+bool _activeDark = _dark;
 
 /// A glass configuration under test.
 class _Config {
@@ -48,37 +51,47 @@ class _Config {
   final bool group;
 }
 
-LiquidGlassSettings get _ios27 =>
-    _dark ? LiquidGlassSettings.ios27Dark : LiquidGlassSettings.ios27Light;
+LiquidGlassSettings _ios27For(bool dark) =>
+    dark ? LiquidGlassSettings.ios27Dark : LiquidGlassSettings.ios27Light;
 
-final _configs = <_Config>[
-  const _Config('standard', GlassQuality.standard, LiquidGlassSettings()),
-  const _Config('ios26', GlassQuality.premium, LiquidGlassSettings()),
-  _Config('ios27_nofrost', GlassQuality.premium, _ios27.copyWith(frost: 0)),
-  _Config(
-    'ios27_weight1',
-    GlassQuality.premium,
-    _ios27.copyWith(frostWeight: 1),
-  ),
-  _Config('ios27', GlassQuality.premium, _ios27),
-  _Config(
-    'ios27_legacy_face',
-    GlassQuality.premium,
-    _ios27.copyWith(sizeAdaptive: false),
-  ),
-  // No blur under the frost: the ghost runs at its floor sigma.
-  _Config('ios27_noblur', GlassQuality.premium, _ios27.copyWith(blur: 0)),
-  const _Config(
-    'ios26_group',
-    GlassQuality.premium,
-    LiquidGlassSettings(),
-    group: true,
-  ),
-  _Config('ios27_group', GlassQuality.premium, _ios27, group: true),
-]
-    .where(
-        (c) => _onlyConfigs.isEmpty || _onlyConfigs.split(',').contains(c.name))
-    .toList();
+LiquidGlassSettings _ios26StyleFor(bool dark) =>
+    dark ? LiquidGlassSettings.ios26Dark : LiquidGlassSettings.ios26Light;
+
+List<_Config> _configsFor(bool dark) {
+  final ios27 = _ios27For(dark);
+  final ios26Style = _ios26StyleFor(dark);
+  return <_Config>[
+    const _Config('standard', GlassQuality.standard, LiquidGlassSettings()),
+    const _Config('ios26', GlassQuality.premium, LiquidGlassSettings()),
+    _Config('ios26_style', GlassQuality.premium, ios26Style),
+    _Config('ios27_nofrost', GlassQuality.premium, ios27.copyWith(frost: 0)),
+    _Config(
+      'ios27_weight1',
+      GlassQuality.premium,
+      ios27.copyWith(frostWeight: 1),
+    ),
+    _Config('ios27', GlassQuality.premium, ios27),
+    _Config(
+      'ios27_legacy_face',
+      GlassQuality.premium,
+      ios27.copyWith(sizeAdaptive: false),
+    ),
+    // No blur under the frost: the ghost runs at its floor sigma.
+    _Config('ios27_noblur', GlassQuality.premium, ios27.copyWith(blur: 0)),
+    const _Config(
+      'ios26_group',
+      GlassQuality.premium,
+      LiquidGlassSettings(),
+      group: true,
+    ),
+    _Config('ios26_style_group', GlassQuality.premium, ios26Style, group: true),
+    _Config('ios27_group', GlassQuality.premium, ios27, group: true),
+  ]
+      .where(
+        (c) => _onlyConfigs.isEmpty || _onlyConfigs.split(',').contains(c.name),
+      )
+      .toList();
+}
 
 bool _runs(String scene, {bool optIn = false}) =>
     _onlyScenes.isEmpty ? !optIn : _onlyScenes.split(',').contains(scene);
@@ -127,19 +140,21 @@ class _BenchScreen extends StatelessWidget {
     super.key,
     required this.config,
     required this.cards,
+    this.largeCards = false,
     this.withMenu = false,
   });
 
   final _Config config;
   final bool cards;
+  final bool largeCards;
   final bool withMenu;
 
   @override
   Widget build(BuildContext context) {
-    final ink = _dark ? Colors.white : Colors.black;
+    final ink = _activeDark ? Colors.white : Colors.black;
     return Scaffold(
       backgroundColor:
-          _dark ? const Color(0xFF101014) : const Color(0xFFF4F2EE),
+          _activeDark ? const Color(0xFF101014) : const Color(0xFFF4F2EE),
       extendBody: true,
       extendBodyBehindAppBar: true,
       appBar: PreferredSize(
@@ -206,13 +221,36 @@ class _BenchScreen extends StatelessWidget {
           );
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: cards
+            child: largeCards
                 ? GlassContainer.card(
                     useOwnLayer: true,
-                    padding: const EdgeInsets.all(10),
-                    child: row,
+                    height: 172,
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        row,
+                        Text(
+                          'Extended article deck for large platter card $i '
+                          'spanning 172 pt height to exercise size-adaptive '
+                          'large-surface optics.',
+                          maxLines: 2,
+                          style: TextStyle(
+                            color: ink.withValues(alpha: 0.72),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
                   )
-                : row,
+                : cards
+                    ? GlassContainer.card(
+                        useOwnLayer: true,
+                        padding: const EdgeInsets.all(10),
+                        child: row,
+                      )
+                    : row,
           );
         },
       ),
@@ -274,10 +312,10 @@ class _ScaffoldBenchScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = _dark ? Colors.white : Colors.black;
+    final ink = _activeDark ? Colors.white : Colors.black;
     return GlassScaffold(
       backgroundColor:
-          _dark ? const Color(0xFF101014) : const Color(0xFFF4F2EE),
+          _activeDark ? const Color(0xFF101014) : const Color(0xFFF4F2EE),
       edgeFade: false,
       appBar: GlassAppBar(
         groupBackdrop: groupBars,
@@ -358,12 +396,93 @@ class _ScaffoldBenchScreen extends StatelessWidget {
   }
 }
 
+/// Scrolling premium glass cards hosted inside [GlassBackdropGroup.hoisted]
+/// over a colorful tiled photo backdrop. Exercises moving hoisted Pass-1
+/// surfaces and off-screen [ListView] `cacheExtent` behavior.
+class _HoistedCardsBenchScreen extends StatelessWidget {
+  const _HoistedCardsBenchScreen({
+    super.key,
+    required this.config,
+  });
+
+  final _Config config;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = _activeDark ? Colors.white : Colors.black;
+    return Scaffold(
+      backgroundColor:
+          _activeDark ? const Color(0xFF101014) : const Color(0xFFF4F2EE),
+      body: GlassBackdropGroup.hoisted(
+        backdrop: Positioned.fill(
+          child: Column(
+            children: [
+              for (var i = 0; i < 4; i++)
+                Expanded(
+                  child: Image.asset(
+                    _images[i % _images.length],
+                    fit: BoxFit.cover,
+                    width: double.infinity,
+                    cacheWidth: 420,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        overlay: Positioned.fill(
+          child: ListView.builder(
+            key: const ValueKey('bench-list'),
+            padding: const EdgeInsets.fromLTRB(16, 80, 16, 100),
+            itemCount: 120,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: GlassContainer.card(
+                useOwnLayer: true,
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  children: [
+                    Icon(CupertinoIcons.sparkles, color: ink),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Hoisted glass card $i',
+                            style: TextStyle(
+                              color: ink,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Scrolling inside GlassBackdropGroup.hoisted',
+                            style: TextStyle(
+                              color: ink.withValues(alpha: 0.7),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Widget _app(
   _Config config, {
   required bool cards,
+  bool largeCards = false,
   bool withMenu = false,
   bool useGlassScaffold = false,
   bool scaffoldGroupBars = true,
+  bool useHoistedCards = false,
 }) {
   final variant = GlassThemeVariant(
     settings: _themeSettings(config.settings),
@@ -375,23 +494,31 @@ Widget _app(
       debugShowCheckedModeBanner: false,
       showPerformanceOverlay: _overlay,
       theme: ThemeData(
-        brightness: _dark ? Brightness.dark : Brightness.light,
+        brightness: _activeDark ? Brightness.dark : Brightness.light,
       ),
-      home: useGlassScaffold
-          ? _ScaffoldBenchScreen(
-              key: ValueKey('scaffold-${config.name}-$scaffoldGroupBars'),
+      home: useHoistedCards
+          ? _HoistedCardsBenchScreen(
+              key: ValueKey('hoisted-cards-${config.name}-$_activeDark'),
               config: config,
-              groupBars: scaffoldGroupBars,
             )
-          : _BenchScreen(
-              key: ValueKey('${config.name}-$cards-$withMenu'),
-              config: config,
-              cards: cards,
-              withMenu: withMenu,
-            ),
+          : useGlassScaffold
+              ? _ScaffoldBenchScreen(
+                  key: ValueKey(
+                      'scaffold-${config.name}-$scaffoldGroupBars-$_activeDark'),
+                  config: config,
+                  groupBars: scaffoldGroupBars,
+                )
+              : _BenchScreen(
+                  key: ValueKey(
+                      '${config.name}-$cards-$largeCards-$withMenu-$_activeDark'),
+                  config: config,
+                  cards: cards,
+                  largeCards: largeCards,
+                  withMenu: withMenu,
+                ),
     ),
   );
-  return config.group && !useGlassScaffold
+  return config.group && !useGlassScaffold && !useHoistedCards
       ? GlassBackdropGroup(child: app)
       : app;
 }
@@ -429,18 +556,22 @@ void main() {
       _Config config,
       int round, {
       required bool cards,
+      bool largeCards = false,
       bool withMenu = false,
       bool useGlassScaffold = false,
       bool scaffoldGroupBars = true,
+      bool useHoistedCards = false,
       required Future<void> Function() action,
     }) async {
       await tester.pumpWidget(
         _app(
           config,
           cards: cards,
+          largeCards: largeCards,
           withMenu: withMenu,
           useGlassScaffold: useGlassScaffold,
           scaffoldGroupBars: scaffoldGroupBars,
+          useHoistedCards: useHoistedCards,
         ),
       );
       await _pumpFor(tester, const Duration(milliseconds: 1500));
@@ -458,152 +589,218 @@ void main() {
         driver.Timeline.fromJson(timeline.toJson()),
       ).summaryJson
         ..removeWhere((key, value) => value is List);
-      (binding.reportData ??= {})['$name|${config.name}|$round'] = summary;
+      final reportKey = '$name|${config.name}|$round';
+      (binding.reportData ??= {})[reportKey] = summary;
+      debugPrint(
+        '[BENCH] $reportKey '
+        'build=${(summary['average_frame_build_time_millis'] as num?)?.toStringAsFixed(2)}ms '
+        'raster=${(summary['average_frame_rasterizer_time_millis'] as num?)?.toStringAsFixed(2)}ms '
+        '(p90=${(summary['90th_percentile_frame_rasterizer_time_millis'] as num?)?.toStringAsFixed(2)}ms) '
+        'gpu=${(summary['average_gpu_frame_time'] as num?)?.toStringAsFixed(2)}ms '
+        '(p90=${(summary['90th_percentile_gpu_frame_time'] as num?)?.toStringAsFixed(2)}ms) '
+        'gpu%=${(summary['average_gpu_usage'] as num?)?.toStringAsFixed(1)}% '
+        'vram=${(summary['average_gpu_memory_mb'] as num?)?.toStringAsFixed(1)}MB',
+      );
       if (_pauseMs > 0) {
         await _pumpFor(tester, const Duration(milliseconds: _pauseMs));
       }
     }
 
-    for (var round = 0; round < _rounds; round++) {
-      // Rotate the order every round, so drift in device temperature doesn't
-      // always land on the same configuration.
-      final order = [
-        ..._configs.skip(round % _configs.length),
-        ..._configs.take(round % _configs.length),
-      ];
-      for (final config in order) {
-        if (_runs('scroll')) {
-          await scene('scroll', config, round, cards: false, action: () async {
-            for (var i = 0; i < 4; i++) {
-              await _fling(tester, 1400);
-              await _fling(tester, -1400);
-            }
-          });
-        }
-        if (_runs('scaffold_hoist', optIn: true)) {
-          await scene(
-            'scaffold_hoist',
-            config,
-            round,
-            cards: false,
-            useGlassScaffold: true,
-            scaffoldGroupBars: true,
-            action: () async {
+    final modes = _modesEnv.isEmpty
+        ? <bool>[_dark]
+        : _modesEnv
+            .split(',')
+            .map((m) => m.trim().toLowerCase() == 'dark')
+            .toList();
+
+    for (final modeDark in modes) {
+      _activeDark = modeDark;
+      final modeSuffix =
+          _modesEnv.isEmpty ? '' : (modeDark ? '|dark' : '|light');
+      final configs = _configsFor(modeDark);
+      for (var round = 0; round < _rounds; round++) {
+        // Rotate the order every round, so drift in device temperature doesn't
+        // always land on the same configuration.
+        final order = [
+          ...configs.skip(round % configs.length),
+          ...configs.take(round % configs.length),
+        ];
+        for (final config in order) {
+          final taggedName = _Config(
+            '${config.name}$modeSuffix',
+            config.quality,
+            config.settings,
+            group: config.group,
+          );
+          if (_runs('scroll')) {
+            await scene('scroll', taggedName, round, cards: false,
+                action: () async {
               for (var i = 0; i < 4; i++) {
                 await _fling(tester, 1400);
                 await _fling(tester, -1400);
               }
-            },
-          );
-        }
-        if (_runs('scaffold_nogroup', optIn: true)) {
-          await scene(
-            'scaffold_nogroup',
-            config,
-            round,
-            cards: false,
-            useGlassScaffold: true,
-            scaffoldGroupBars: false,
-            action: () async {
-              for (var i = 0; i < 4; i++) {
+            });
+          }
+          if (_runs('scaffold_hoist', optIn: true)) {
+            await scene(
+              'scaffold_hoist',
+              taggedName,
+              round,
+              cards: false,
+              useGlassScaffold: true,
+              scaffoldGroupBars: true,
+              action: () async {
+                for (var i = 0; i < 4; i++) {
+                  await _fling(tester, 1400);
+                  await _fling(tester, -1400);
+                }
+              },
+            );
+          }
+          if (_runs('scaffold_nogroup', optIn: true)) {
+            await scene(
+              'scaffold_nogroup',
+              taggedName,
+              round,
+              cards: false,
+              useGlassScaffold: true,
+              scaffoldGroupBars: false,
+              action: () async {
+                for (var i = 0; i < 4; i++) {
+                  await _fling(tester, 1400);
+                  await _fling(tester, -1400);
+                }
+              },
+            );
+          }
+          if (_runs('cards')) {
+            await scene('cards', taggedName, round, cards: true,
+                action: () async {
+              for (var i = 0; i < 3; i++) {
                 await _fling(tester, 1400);
                 await _fling(tester, -1400);
               }
-            },
-          );
-        }
-        if (_runs('cards')) {
-          await scene('cards', config, round, cards: true, action: () async {
-            for (var i = 0; i < 3; i++) {
-              await _fling(tester, 1400);
-              await _fling(tester, -1400);
-            }
-          });
-        }
-        if (_runs('modal')) {
-          await scene('modal', config, round, cards: false, action: () async {
-            final context = tester.element(find.byType(ListView));
-            for (var i = 0; i < 3; i++) {
+            });
+          }
+          if (_runs('large_cards', optIn: true)) {
+            await scene(
+              'large_cards',
+              taggedName,
+              round,
+              cards: true,
+              largeCards: true,
+              action: () async {
+                for (var i = 0; i < 3; i++) {
+                  await _fling(tester, 1400);
+                  await _fling(tester, -1400);
+                }
+              },
+            );
+          }
+          if (_runs('hoisted_cards', optIn: true)) {
+            await scene(
+              'hoisted_cards',
+              taggedName,
+              round,
+              cards: false,
+              useHoistedCards: true,
+              action: () async {
+                for (var i = 0; i < 3; i++) {
+                  await _fling(tester, 1400);
+                  await _fling(tester, -1400);
+                }
+              },
+            );
+          }
+          if (_runs('modal')) {
+            await scene('modal', taggedName, round, cards: false,
+                action: () async {
+              final context = tester.element(find.byType(ListView));
+              for (var i = 0; i < 3; i++) {
+                GlassModalSheet.show<void>(
+                  context: context,
+                  settings: config.settings,
+                  quality: config.quality,
+                  builder: (context) => const Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('Sheet'),
+                  ),
+                );
+                await _pumpFor(tester, const Duration(milliseconds: 1200));
+                Navigator.of(context).pop();
+                await _pumpFor(tester, const Duration(milliseconds: 900));
+              }
+            });
+          }
+          if (_runs('modal_sheet_drag')) {
+            await scene('modal_sheet_drag', taggedName, round, cards: false,
+                action: () async {
+              final context = tester.element(find.byType(ListView));
               GlassModalSheet.show<void>(
                 context: context,
                 settings: config.settings,
                 quality: config.quality,
-                builder: (context) => const Padding(
-                  padding: EdgeInsets.all(24),
-                  child: Text('Sheet'),
+                detents: const {
+                  GlassSheetDetent.medium,
+                  GlassSheetDetent.large
+                },
+                builder: (context) => SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          'Draggable Glass Sheet',
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      for (var i = 0; i < 6; i++)
+                        Padding(
+                          key: ValueKey('sheet-row-$i'),
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                          child: Text('Sheet item $i'),
+                        ),
+                    ],
+                  ),
                 ),
               );
-              await _pumpFor(tester, const Duration(milliseconds: 1200));
-              Navigator.of(context).pop();
               await _pumpFor(tester, const Duration(milliseconds: 900));
-            }
-          });
-        }
-        if (_runs('modal_sheet_drag')) {
-          await scene('modal_sheet_drag', config, round, cards: false,
-              action: () async {
-            final context = tester.element(find.byType(ListView));
-            GlassModalSheet.show<void>(
-              context: context,
-              settings: config.settings,
-              quality: config.quality,
-              detents: const {GlassSheetDetent.medium, GlassSheetDetent.large},
-              builder: (context) => SingleChildScrollView(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'Draggable Glass Sheet',
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    for (var i = 0; i < 6; i++)
-                      Padding(
-                        key: ValueKey('sheet-row-$i'),
-                        padding: const EdgeInsets.symmetric(vertical: 10),
-                        child: Text('Sheet item $i'),
-                      ),
-                  ],
-                ),
-              ),
-            );
-            await _pumpFor(tester, const Duration(milliseconds: 900));
-            final dragTarget = find.text('Draggable Glass Sheet');
-            for (var i = 0; i < 3; i++) {
-              await tester.timedDrag(
-                dragTarget,
-                const Offset(0, -260),
-                const Duration(milliseconds: 450),
-                warnIfMissed: false,
-              );
-              await _pumpFor(tester, const Duration(milliseconds: 400));
-              await tester.timedDrag(
-                dragTarget,
-                const Offset(0, 260),
-                const Duration(milliseconds: 450),
-                warnIfMissed: false,
-              );
-              await _pumpFor(tester, const Duration(milliseconds: 400));
-            }
-            Navigator.of(context).pop();
-            await _pumpFor(tester, const Duration(milliseconds: 700));
-          });
-        }
-        if (_runs('menu_morph')) {
-          await scene('menu_morph', config, round, cards: false, withMenu: true,
-              action: () async {
-            final trigger = find.byKey(const ValueKey('bench-menu-trigger'));
-            for (var i = 0; i < 3; i++) {
-              await tester.tap(trigger);
+              final dragTarget = find.text('Draggable Glass Sheet');
+              for (var i = 0; i < 3; i++) {
+                await tester.timedDrag(
+                  dragTarget,
+                  const Offset(0, -260),
+                  const Duration(milliseconds: 450),
+                  warnIfMissed: false,
+                );
+                await _pumpFor(tester, const Duration(milliseconds: 400));
+                await tester.timedDrag(
+                  dragTarget,
+                  const Offset(0, 260),
+                  const Duration(milliseconds: 450),
+                  warnIfMissed: false,
+                );
+                await _pumpFor(tester, const Duration(milliseconds: 400));
+              }
+              Navigator.of(context).pop();
               await _pumpFor(tester, const Duration(milliseconds: 700));
-              await tester.tap(find.text('Action 1'));
-              await _pumpFor(tester, const Duration(milliseconds: 700));
-            }
-          });
+            });
+          }
+          if (_runs('menu_morph')) {
+            await scene('menu_morph', taggedName, round,
+                cards: false, withMenu: true, action: () async {
+              final trigger = find.byKey(const ValueKey('bench-menu-trigger'));
+              for (var i = 0; i < 3; i++) {
+                await tester.tap(trigger);
+                await _pumpFor(tester, const Duration(milliseconds: 700));
+                await tester.tap(find.text('Action 1'));
+                await _pumpFor(tester, const Duration(milliseconds: 700));
+              }
+            });
+          }
         }
       }
     }
