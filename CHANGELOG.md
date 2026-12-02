@@ -1,4 +1,4 @@
-# Unreleased
+# 1.25.0
 
 A major GPU, memory, and scrolling performance release — cutting Light-mode GPU memory by up to 51% on scrolling glass lists and locking hoisted glass lists to 120 Hz on physical iPhone 16 Pro hardware, with no breaking changes and no visual regressions.
 
@@ -8,15 +8,17 @@ A major GPU, memory, and scrolling performance release — cutting Light-mode GP
 
 ## Performance
 
-- **Hardware bilinear backdrop sampling on Flutter `>=3.50.0`:** Automatically enables Impeller hardware bilinear filtering (`FilterQuality.low`) on `ImageFilter.shader` and captured glass backdrops when running on Flutter `3.50+` (keeping full compatibility with Flutter `>=3.41.0` via automatic fallback). Cuts backdrop texture fetches by **75%** on clear glass, lifted tab-bar / segmented-control lenses (`12 → 3 taps/px`), and curved glass rims (`4 → 1 tap/px`), while upgrading `LensContentWarp` and `ProgressiveBlur` to smooth hardware bilinear sampling.
-- **Single-pass frost for `GlassStyle.ios26` and large iOS 27 cards (`h >= 160 pt`):** Removes odd-row clip tessellation and drops fragment reads from `36 → 1` tap/px on flat interiors (1–4 on curved bevels) across all iOS 26 surfaces and large iOS 27 cards, while keeping small and medium iOS 27 controls (`h <= 64 pt`) and explicit caller overrides untouched.
-- **Tighter iOS 27 frost kernels on small & medium controls:** Replaces the 27/33-tap 5-row ghost blur kernels with 4-row Voronoi-weighted disks (**16 taps** at 2× DPR, **20 taps** at 3× DPR — **40% fewer texture reads** at 3× with `< 0.35/255` mean RGB difference).
-- **Zero-VRAM analytical Light-mode drop shadows:** Single uniform-radius glass surfaces (`GlassContainer.card`, buttons, bars, dialogs, menus, popovers) now render Light-mode drop shadows via Impeller's analytical rounded-rect blur clipped outside the glass shape — eliminating per-card `saveLayer` blur passes and baked shadow textures (cutting Light-mode scrolling VRAM by **~170–213 MB** to match Dark mode). Multi-shape blended metaballs and asymmetric sheets keep exact geometry-matte shadows.
-- **Zero-repaint scrolling hoisted lists & off-screen culling:** Moving surfaces inside `GlassBackdropGroup.hoisted` now sync Pass-1 frost in lockstep during compositing with zero post-frame repaints, detach off-screen `ListView` `cacheExtent` frost layers until re-entry, eliminate full-group repaint storms as list cards mount or unmount, and skip matte/shadow/backdrop work for far off-screen surfaces (`> 96 pt` outside clipping viewports).
-- **Measured on physical iPhone 16 Pro (120 Hz ProMotion, `flutter drive --profile`):**
+- **Hardware bilinear backdrop sampling on Flutter `>=3.50.0` (#586):** Automatically enables Impeller hardware bilinear filtering (`FilterQuality.low`) on `ImageFilter.shader` and captured glass backdrops when running on Flutter `3.50+` (keeping full compatibility with Flutter `>=3.41.0` via automatic fallback). Cuts backdrop texture fetches by **75%** on clear glass, lifted tab-bar / segmented-control lenses (`12 → 3 taps/px`), and curved glass rims (`4 → 1 tap/px`), while upgrading `LensContentWarp` and `ProgressiveBlur` to smooth hardware bilinear sampling.
+- **Single-pass frost for `GlassStyle.ios26` and large iOS 27 cards (`h >= 160 pt`) (#586):** Removes odd-row clip tessellation and drops fragment reads from `36 → 1` tap/px on flat interiors (1–4 on curved bevels) across all iOS 26 surfaces and large iOS 27 cards, while keeping small and medium iOS 27 controls (`h <= 64 pt`) and explicit caller overrides untouched.
+- **Tighter iOS 27 frost kernels on small & medium controls (#586):** Replaces the 27/33-tap 5-row ghost blur kernels with 4-row Voronoi-weighted disks (**16 taps** at 2× DPR, **20 taps** at 3× DPR — **40% fewer texture reads** at 3× with `< 0.35/255` mean RGB difference).
+- **Zero-VRAM analytical Light-mode drop shadows (#586):** Single uniform-radius glass surfaces (`GlassContainer.card`, buttons, bars, dialogs, menus, popovers) now render Light-mode drop shadows via Impeller's analytical rounded-rect blur clipped outside the glass shape — eliminating per-card `saveLayer` blur passes and baked shadow textures (cutting Light-mode scrolling VRAM by **~170–213 MB** to match Dark mode). Multi-shape blended metaballs and asymmetric sheets keep exact geometry-matte shadows.
+- **Zero-repaint scrolling hoisted lists & off-screen culling (#586):** Moving surfaces inside `GlassBackdropGroup.hoisted` now sync Pass-1 frost in lockstep during compositing with zero post-frame repaints, detach off-screen `ListView` `cacheExtent` frost layers until re-entry, eliminate full-group repaint storms as list cards mount or unmount, and skip matte/shadow/backdrop work for far off-screen surfaces (`> 96 pt` outside clipping viewports).
+- **Measured on physical iPhone 16 Pro (120 Hz ProMotion, `flutter drive --profile`) (#586):**
   - **Scrolling hoisted card lists (`GlassBackdropGroup.hoisted`):** **-84%** raster and **-77%** GPU on iOS 27 (`16.5 → 2.7 ms` light, `15.7 → 2.5 ms` dark, **462/437 → 0 missed frames**, 120 Hz locked); **-73% to -74%** raster on iOS 26 (**142/179 → 0 missed frames**, 120 Hz locked).
   - **Unhoisted glass card lists:** **-30% to -64%** raster (`24.5 → 8.9 ms` large Light iOS 27, `20.0 → 9.6 ms` large Dark iOS 27), dropping Light-mode missed 60 Hz frames from **636–723 → 0** and Dark-mode from **659–757 → 0–2**.
   - **Light-mode GPU memory (VRAM):** **-49% to -51%** (**171–213.5 MB saved**) on scrolling card lists (`347–418 MB → 172–208 MB`), matching Dark mode.
+
+Thanks to [@VinsonGuo](https://github.com/VinsonGuo) (#580) for the contribution.
 
 # 1.24.0
 

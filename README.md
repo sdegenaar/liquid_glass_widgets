@@ -75,7 +75,7 @@ Requires **Flutter ≥ 3.41.0** (Dart ≥ 3.5.0). Keep `cupertino_icons: ^1.0.8`
 
 ```yaml
 dependencies:
-  liquid_glass_widgets: ^1.24.0
+  liquid_glass_widgets: ^1.25.0
   cupertino_icons: ^1.0.8
 ```
 
