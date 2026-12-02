@@ -917,6 +917,8 @@ List<GlassNavBarGroup> fitGlassNavStripGroups(
           menuItems: entries,
           id: _overflowItemId,
           background: GlassBarItemBackground.separate,
+          useRootOverlay:
+              overflow.any((i) => i is GlassBarMenuItem && i.useRootOverlay),
         ),
       ],
       background: GlassBarItemBackground.separate,
@@ -2735,6 +2737,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
               settings: menuItem?.menuSettings,
               autoAdjustToScreen: true,
               platformViewBackdrop: platformViewBackdrop,
+              useRootOverlay: menuItem?.useRootOverlay ?? false,
               triggerBuilder: (context, _) => toGroup.glass
                   ? _buildShell(
                       cluster: cluster,

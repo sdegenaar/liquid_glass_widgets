@@ -252,6 +252,7 @@ sealed class GlassBarItem {
     GlassBarItemStyle style,
     Color? tintColor,
     GlassBarItemAxisBehavior axisBehavior,
+    bool useRootOverlay,
   }) = GlassBarMenuItem;
 
   /// An icon whose tap presents a `GlassModalSheet` that morphs out of the
@@ -531,6 +532,7 @@ final class GlassBarMenuItem extends GlassBarActionItem {
     super.style,
     super.tintColor,
     super.axisBehavior,
+    this.useRootOverlay = false,
   }) : super(onTap: GlassBarActionItem._noOp);
 
   /// The icon widget, typically an [Icon]. Conventionally an ellipsis.
@@ -556,6 +558,10 @@ final class GlassBarMenuItem extends GlassBarActionItem {
   ///
   /// Defaults to the glass of the capsule the menu morphs out of.
   final LiquidGlassSettings? menuSettings;
+
+  /// Whether to render the menu in the root [Overlay] instead of the nearest
+  /// enclosing [Overlay]. Forwarded to [GlassMenu.useRootOverlay].
+  final bool useRootOverlay;
 
   @override
   Widget get content => icon;

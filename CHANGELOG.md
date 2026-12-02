@@ -1,6 +1,10 @@
 # Unreleased
 
-A major GPU, memory, and scrolling performance release — cutting Light-mode GPU memory by up to 51% on scrolling glass lists and locking hoisted glass lists to 120 Hz on physical iPhone 16 Pro hardware, with no API changes and no visual regressions.
+A major GPU, memory, and scrolling performance release — cutting Light-mode GPU memory by up to 51% on scrolling glass lists and locking hoisted glass lists to 120 Hz on physical iPhone 16 Pro hardware, with no breaking changes and no visual regressions.
+
+## Features
+
+- **`useRootOverlay` on `GlassMenu`, `GlassPullDownButton`, `GlassBarItem.menu`, and `GlassButtonGroupItem.menu` (#580):** Portals the menu into the root `Overlay` instead of the nearest one, so a menu whose trigger lives inside a nested `Navigator` or a clipped pane can expand over outer chrome — a sidebar pane's app bar, a hosted route's tab bar — instead of being confined to that navigator's box. The morph still runs: the portal's overlay child lands in the root theater while the trigger stays where it is on screen, and the panel is measured against the target overlay so it still grows out of the capsule. Defaults to `false`, which keeps the nearest overlay and every existing call site unchanged. `GlassBarItem.menu` forwards it through `GlassNavigationShell`'s hoisted chrome, through an in-route `GlassAppBar.pinned` (`GlassButtonGroupItem.menu`), and through the overflow capsule a bar folds its items into.
 
 ## Performance
 

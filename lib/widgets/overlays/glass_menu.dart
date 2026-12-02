@@ -352,6 +352,14 @@ class GlassMenu extends StatefulWidget {
   /// [GlassMenuController.setFollowOffset].
   final void Function(int depth, double height)? onLevelChanged;
 
+  /// Whether to render the menu in the root [Overlay] instead of the nearest
+  /// enclosing [Overlay].
+  ///
+  /// Set to `true` when the trigger lives inside a nested [Navigator] or
+  /// clipped pane so the menu can expand above outer chrome. Defaults to
+  /// `false`.
+  final bool useRootOverlay;
+
   /// Creates a liquid glass menu.
   const GlassMenu({
     super.key,
@@ -395,6 +403,7 @@ class GlassMenu extends StatefulWidget {
     this.semanticLabel,
     this.menuSemanticLabel,
     this.onLevelChanged,
+    this.useRootOverlay = false,
   })  : assert(maxStackHeight == null || maxStackHeight > 0),
         assert(trigger != null || triggerBuilder != null,
             'Either trigger or triggerBuilder must be provided');

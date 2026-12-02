@@ -614,6 +614,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
                     menuWidth: item.menuWidth,
                     menuHeight: item.menuHeight,
                     menuSettings: item.menuSettings,
+                    useRootOverlay: item.useRootOverlay,
                     label: item.label,
                   )
                 else
