@@ -25,7 +25,7 @@
 // Fix: every uShapeData[] access uses a literal integer index only.
 // getShapeSDFFromArray() is gone; sdf0()…sdf15() helpers expand each
 // shape slot with hardcoded literal offsets so glslang sees only constants.
-// sceneSDF is fully unrolled — no for-loops, no dynamic indexing.
+// All backends keep constant uniform-array indices, including the Vulkan loop.
 //
 // ── Backward pass correctness ─────────────────────────────────────────────────
 // The symmetric bidirectional blend is a left-fold in both directions:
@@ -318,19 +318,45 @@ vec3 getShapeSDFGrad(float type, vec2 p, vec2 center, vec2 size, float rTop, flo
 // Stride: 7 floats per shape (was 6). Slot +6 is the bottom corner radius;
 // see the layout comment near the top of this file.
 
-#define SDF_SHAPE_N(BASE) \
-    getShapeSDF(uShapeData[BASE], p, \
-                vec2(uShapeData[BASE+1], uShapeData[BASE+2]), \
-                vec2(uShapeData[BASE+3], uShapeData[BASE+4]), \
-                uShapeData[BASE+5], \
-                uShapeData[BASE+6])
+#define SHAPE_FIELDS(BASE) \
+    vec2(uShapeData[BASE+1], uShapeData[BASE+2]), \
+    vec2(uShapeData[BASE+3], uShapeData[BASE+4]), \
+    uShapeData[BASE+5], uShapeData[BASE+6]
 
-#define SDF_GRAD_N(BASE) \
-    getShapeSDFGrad(uShapeData[BASE], p, \
-                    vec2(uShapeData[BASE+1], uShapeData[BASE+2]), \
-                    vec2(uShapeData[BASE+3], uShapeData[BASE+4]), \
-                    uShapeData[BASE+5], \
-                    uShapeData[BASE+6])
+#define SDF_SHAPE_N(BASE) getShapeSDF(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
+#define SDF_GRAD_N(BASE) getShapeSDFGrad(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
+
+#ifdef VULKAN
+struct SdfShape {
+    float type;
+    vec2 center;
+    vec2 size;
+    float rTop;
+    float rBottom;
+};
+
+// Select only the parameters here. Inlining the full distance and gradient
+// calculation for every slot exceeds some mobile Vulkan drivers' link budget.
+#define SHAPE_AT(BASE) SdfShape(uShapeData[BASE], SHAPE_FIELDS(BASE))
+SdfShape shapeAt(int index) {
+    if (index == 0) return SHAPE_AT(0);
+    if (index == 1) return SHAPE_AT(7);
+    if (index == 2) return SHAPE_AT(14);
+    if (index == 3) return SHAPE_AT(21);
+    if (index == 4) return SHAPE_AT(28);
+    if (index == 5) return SHAPE_AT(35);
+    if (index == 6) return SHAPE_AT(42);
+    if (index == 7) return SHAPE_AT(49);
+    if (index == 8) return SHAPE_AT(56);
+    if (index == 9) return SHAPE_AT(63);
+    if (index == 10) return SHAPE_AT(70);
+    if (index == 11) return SHAPE_AT(77);
+    if (index == 12) return SHAPE_AT(84);
+    if (index == 13) return SHAPE_AT(91);
+    if (index == 14) return SHAPE_AT(98);
+    return SHAPE_AT(105);
+}
+#endif
 
 float sdf0(vec2 p)  { return SDF_SHAPE_N(0);   }
 
@@ -353,7 +379,7 @@ vec3 sdfGrad14(vec2 p) { return SDF_GRAD_N(98);  }
 vec3 sdfGrad15(vec2 p) { return SDF_GRAD_N(105); }
 #endif
 
-// ── sceneSDF — O(N) 2-nearest normal-weighted union, fully unrolled ──────────
+// ── sceneSDF — O(N) 2-nearest normal-weighted union ──────────
 //
 // Tracks the two closest shapes (near1, near2) with their analytical unit
 // outward normals in a single literal-indexed O(N) pass (16 shapes on
@@ -378,6 +404,15 @@ float sceneSDF(vec2 p, int n, float k) {
     vec3 near1 = sdfGrad0(p);
     vec3 near2 = vec3(1e9, 0.0, 1.0);
 
+#ifdef VULKAN
+    for (int i = 1; i < MAX_SHAPES; ++i) {
+        if (i >= n) break;
+        SdfShape shape = shapeAt(i);
+        vec3 candidate = getShapeSDFGrad(shape.type, p, shape.center,
+                                         shape.size, shape.rTop, shape.rBottom);
+        TRACK_NEAR2(candidate);
+    }
+#else
     vec3 s1 = sdfGrad1(p);
     TRACK_NEAR2(s1);
     if (n > 2) { vec3 s2 = sdfGrad2(p); TRACK_NEAR2(s2); }
@@ -395,6 +430,7 @@ float sceneSDF(vec2 p, int n, float k) {
     if (n > 13) { vec3 s13 = sdfGrad13(p); TRACK_NEAR2(s13); }
     if (n > 14) { vec3 s14 = sdfGrad14(p); TRACK_NEAR2(s14); }
     if (n > 15) { vec3 s15 = sdfGrad15(p); TRACK_NEAR2(s15); }
+#endif
 #endif
 
     if (k <= 0.0) return near1.x;

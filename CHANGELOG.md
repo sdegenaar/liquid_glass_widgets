@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- Fixed missing premium glass and thick gray rims on lifted tab indicators with Impeller Vulkan on Adreno 830. The geometry shader reuses the shape-distance calculation across shapes and samples each side of the bevel independently.
+
 # 1.25.0
 
 A major GPU, memory, and scrolling performance release — cutting Light-mode GPU memory by up to 51% on scrolling glass lists and locking hoisted glass lists to 120 Hz on physical iPhone 16 Pro hardware, with no breaking changes and no visual regressions.
