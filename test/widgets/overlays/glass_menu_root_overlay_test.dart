@@ -147,6 +147,108 @@ void main() {
       expect(inRoot.top, moreOrLessEquals(inPane.top, epsilon: 0.5));
       expect(inRoot.size, inPane.size);
     });
+
+    testWidgets(
+        'clamps against root MediaQuery rather than a split-view pane override',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 0,
+                  top: 0,
+                  width: 220,
+                  height: 300,
+                  child: Builder(
+                    builder: (context) => MediaQuery(
+                      data: MediaQuery.of(context)
+                          .copyWith(size: const Size(220, 300)),
+                      child: Overlay.wrap(
+                        child: Align(
+                          alignment: Alignment.topRight,
+                          child: Padding(
+                            padding: const EdgeInsets.only(top: 16, right: 12),
+                            child: GlassMenu(
+                              useRootOverlay: true,
+                              menuWidth: 250,
+                              menuAlignment: GlassMenuAlignment.topLeft,
+                              trigger: const SizedBox(
+                                width: 44,
+                                height: 44,
+                                child: Text('Open'),
+                              ),
+                              items: [
+                                GlassMenuItem(
+                                    title: 'Wide Action', onTap: () {}),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      // Trigger starts at x = 220 - 12 - 44 = 164; topLeft menu extends right
+      // past the 220 pt split-view pane into the 800 pt root overlay without
+      // getting clamped back to x = 220.
+      final itemRect = tester.getRect(find.text('Wide Action'));
+      expect(itemRect.right, greaterThan(220));
+    });
+
+    testWidgets(
+        'survives nested Overlay replacement after closing without stale '
+        'BuildContext errors', (tester) async {
+      final menuKey = GlobalKey();
+      final controller = GlassMenuController();
+
+      Widget buildHost(Key overlayKey) => MaterialApp(
+            home: Scaffold(
+              body: Overlay.wrap(
+                key: overlayKey,
+                child: Center(
+                  child: GlassMenu(
+                    key: menuKey,
+                    controller: controller,
+                    useRootOverlay: false,
+                    trigger: const SizedBox(
+                      width: 80,
+                      height: 40,
+                      child: Text('Open'),
+                    ),
+                    items: [
+                      GlassMenuItem(title: 'Action', onTap: () {}),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+
+      await tester.pumpWidget(buildHost(const ValueKey('overlay-1')));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Action'), findsOneWidget);
+
+      controller.close();
+      await tester.pumpAndSettle();
+      expect(find.text('Action'), findsNothing);
+
+      // Replace the nested Overlay while preserving the GlobalKey'd GlassMenu:
+      // rebuilding must never touch the unmounted previous Overlay's context.
+      await tester.pumpWidget(buildHost(const ValueKey('overlay-2')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('forwarding', () {
