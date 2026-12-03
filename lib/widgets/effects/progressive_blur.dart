@@ -4,6 +4,8 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
+import '../../src/engine/rendering/liquid_glass_render_object.dart'
+    show findEnclosingImageFilterTransform;
 import '../../src/engine/shader_image_filter.dart';
 
 /// The edge a [ProgressiveBlur] is *strongest* at; it eases to perfectly sharp
@@ -415,8 +417,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
       return;
     }
     // The offset in the backdrop layer's own coordinate space — which is what
-    // the shader's FlutterFragCoord() is expressed in.
-    final origin = localToGlobal(Offset.zero);
+    // the shader's FlutterFragCoord() is expressed in. When enclosed by a
+    // RenderTransform with filterQuality != null (e.g. CupertinoSheetRoute's
+    // ScaleTransition), FlutterFragCoord() lives in that transform child's
+    // unscaled pre-filter subpass space rather than root screen space.
+    final filterChild = findEnclosingImageFilterTransform(this)?.child;
+    final origin = localToGlobal(Offset.zero, ancestor: filterChild);
     var filter = _cachedFilter;
     if (filter == null || _cachedOrigin != origin || _cachedSize != size) {
       _configure(_hShader, 0, origin);

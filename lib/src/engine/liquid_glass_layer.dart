@@ -370,7 +370,21 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
         as RenderBox?;
     final Offset pos;
     if (layerBox != null && layerBox.attached && layerBox.hasSize) {
-      pos = layerBox.localToGlobal(v.position);
+      // Express the touch point in the same coordinate space as
+      // LiquidGlassRenderObject.computePassTransform() so uTouchPosition
+      // matches FlutterFragCoord() inside ImageFilterLayer transforms
+      // (e.g. CupertinoSheetRoute's ScaleTransition with filterQuality).
+      final filterChild = findEnclosingImageFilterTransform(ro)?.child;
+      if (filterChild != null &&
+          isRenderObjectAncestor(filterChild, layerBox)) {
+        pos = layerBox.localToGlobal(v.position, ancestor: filterChild);
+      } else if (filterChild is RenderBox &&
+          filterChild.attached &&
+          filterChild.hasSize) {
+        pos = filterChild.globalToLocal(layerBox.localToGlobal(v.position));
+      } else {
+        pos = layerBox.localToGlobal(v.position);
+      }
     } else {
       pos = v.position;
     }
@@ -705,7 +719,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
     final Matrix4 screenTransform;
     try {
-      screenTransform = getTransformTo(null);
+      screenTransform = computePassTransform();
     } catch (_) {
       return null;
     }
@@ -1005,12 +1019,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }
 
   @override
-  Matrix4 get matteTransform => resolveMatteTransform(getTransformTo(null));
+  Matrix4 get matteTransform => resolveMatteTransform(computePassTransform());
 
   @override
   Offset get captureOriginInScreenSpace {
     if (_unscaledCaptureOrigin case final frozen?
-        when _hasScale(getTransformTo(null))) {
+        when _hasScale(computePassTransform())) {
       return frozen;
     }
     return super.captureOriginInScreenSpace;
@@ -1108,7 +1122,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         captureImage != null) {
       return false;
     }
-    final transform = layer?.currentTransform ?? getTransformTo(null);
+    final filterTransform = enclosingImageFilterTransform();
+    final transform = filterTransform != null
+        ? getTransformTo(filterTransform.child)
+        : (layer?.currentTransform ?? getTransformTo(null));
     final passRect = enclosingBackdropPassRect();
     // Painted this frame where it is now and in the same backdrop pass:
     // the layers are already current.
@@ -1203,9 +1220,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!attached) return;
-    // Compute screenTransform ONCE for this paint pass and reuse it across
+    // Compute pass transform ONCE for this paint pass and reuse it across
     // _updateScaleState, writeScreenUniformsWith, and paintLiquidGlass.
-    final screenTransform = getTransformTo(null);
+    final screenTransform = computePassTransform();
     _updateScaleState(screenTransform, super.captureOriginInScreenSpace);
     paintScreenTransformHint = screenTransform;
     try {
@@ -1225,7 +1242,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     if (!attached) return;
     _wasCulledOffscreen = false;
     _paintOffset = offset;
-    _uniformsTransform = lastPaintScreenTransform ?? getTransformTo(null);
+    _uniformsTransform = lastPaintScreenTransform ?? computePassTransform();
     _uniformsPassRect = lastPaintPassRect;
     final shared = _resolveSharing(inNestedPass: _uniformsPassRect != null);
 

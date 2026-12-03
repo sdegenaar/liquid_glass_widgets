@@ -25,6 +25,40 @@ import '../render_liquid_glass_geometry.dart';
 import '../shader_image_filter.dart';
 import '../snap_rect_to_pixels.dart';
 
+/// Returns the nearest ancestor [RenderTransform] of [node] that paints via an
+/// [ImageFilterLayer] (`filterQuality != null`), such as Flutter's
+/// `CupertinoSheetRoute` `ScaleTransition`.
+///
+/// When `filterQuality != null`, [RenderTransform.paint] rasterizes its child
+/// into an unscaled offscreen subpass via `ImageFilter.matrix` and scales the
+/// result afterwards, even though [RenderTransform.applyPaintTransform] still
+/// multiplies the scale into `getTransformTo(null)`.
+RenderTransform? findEnclosingImageFilterTransform(RenderObject node) {
+  RenderObject? cursor = node.parent;
+  while (cursor != null) {
+    if (cursor is RenderTransform &&
+        cursor.filterQuality != null &&
+        cursor.child != null &&
+        cursor.hasSize) {
+      return cursor;
+    }
+    cursor = cursor.parent;
+  }
+  return null;
+}
+
+/// Returns `true` when [ancestor] is on [node]'s parent chain (or identical to
+/// [node]), making it safe to pass as `ancestor:` to `localToGlobal` /
+/// `getTransformTo`.
+bool isRenderObjectAncestor(RenderObject ancestor, RenderObject node) {
+  RenderObject? cursor = node;
+  while (cursor != null) {
+    if (identical(cursor, ancestor)) return true;
+    cursor = cursor.parent;
+  }
+  return false;
+}
+
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
 /// render them to the screen with the liquid glass effect.
 abstract class LiquidGlassRenderObject extends RenderProxyBox {
@@ -221,51 +255,103 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   void onCulledOffscreen() {}
 
+  /// Returns the nearest enclosing [RenderTransform] that paints via an
+  /// [ImageFilterLayer] (`filterQuality != null`), such as Flutter's
+  /// `CupertinoSheetRoute` push-back `ScaleTransition`.
+  ///
+  /// When `filterQuality != null`, [RenderTransform.paint] rasterizes its child
+  /// into an unscaled offscreen subpass via `ImageFilter.matrix` and scales the
+  /// result afterwards, even though [RenderTransform.applyPaintTransform] still
+  /// multiplies the scale into `getTransformTo(null)`.
+  @protected
+  RenderTransform? enclosingImageFilterTransform() =>
+      findEnclosingImageFilterTransform(this);
+
+  /// Transform from this render object's local coordinate space into the
+  /// coordinate space of the Impeller render pass it actually paints into.
+  ///
+  /// Equals `getTransformTo(null)` (root screen space) in the common case, or
+  /// `getTransformTo(filterTransform.child)` (pre-filter subpass space) when
+  /// inside a [RenderTransform] with non-null [RenderTransform.filterQuality].
+  @protected
+  Matrix4 computePassTransform() {
+    final filterTransform = enclosingImageFilterTransform();
+    if (filterTransform != null) {
+      return getTransformTo(filterTransform.child);
+    }
+    return getTransformTo(null);
+  }
+
   /// Screen-space (logical) rect of the nearest enclosing Impeller compositor
   /// pass that a [BackdropFilterLayer] in this subtree samples from, or null
   /// when that pass is the root surface.
   ///
-  /// On Impeller, every [BackdropFilterLayer] renders its subtree into an
-  /// offscreen pass sized to its clip. [FlutterFragCoord()] inside any shader
-  /// nested in that subtree is relative to the pass, not the screen, and the
-  /// backdrop texture the nested shader samples IS that pass — not the full
-  /// screen. The live-path uniforms (uSize, uGeometryOffset, uTouchPosition)
-  /// must therefore be expressed against this rect rather than the screen.
+  /// On Impeller, every [BackdropFilterLayer] — and every [RenderTransform]
+  /// with non-null `filterQuality` (which pushes an [ImageFilterLayer]) —
+  /// renders its subtree into an offscreen pass. [FlutterFragCoord()] inside
+  /// any shader nested in that subtree is relative to the pass, not the screen,
+  /// and the backdrop texture the nested shader samples IS that pass. The
+  /// live-path uniforms (`uSize`, `uGeometryOffset`, `uTouchPosition`) must
+  /// therefore be expressed against this rect rather than the screen.
   ///
-  /// Recognises two pass sources:
+  /// Recognises three pass sources:
   ///   1. Flutter's own [RenderBackdropFilter] (any BackdropFilter widget).
   ///   2. A [LiquidGlassRenderObject] whose [backdropPassClipRectLocal] is
   ///      non-null (any own-layer glass surface on the live/backdrop path)
   ///      when the querying node is inside a [RenderLiquidGlass] shape (or
   ///      when [encloseDirectChildrenInPass] is true).
+  ///   3. A [RenderTransform] with non-null `filterQuality` (e.g.
+  ///      `CupertinoSheetRoute`'s delegated `ScaleTransition`), whose subpass
+  ///      lives in `filterTransform.child`'s unscaled coordinate space.
   ///
   /// Returns null (→ uniforms reduce to current behaviour) when no such
   /// ancestor is found, i.e. the glass composes directly into the root pass.
   Rect? enclosingBackdropPassRect() {
     RenderObject? node = parent;
     bool passedThroughGlassShape = false;
+    RenderObject? passNode;
+    Rect? passLocal;
+    RenderTransform? filterTransform;
     while (node != null) {
-      Rect? local;
-      if (node is RenderBackdropFilter) {
-        // Flutter's BackdropFilter opens a pass scoped to its own logical size.
-        local = Offset.zero & node.size;
-      } else if (node is RenderLiquidGlass) {
-        passedThroughGlassShape = true;
-      } else if (node is LiquidGlassRenderObject) {
-        if (passedThroughGlassShape || node.encloseDirectChildrenInPass) {
-          local = node.backdropPassClipRectLocal;
-        }
-        passedThroughGlassShape = false;
+      if (node is RenderTransform &&
+          node.filterQuality != null &&
+          node.child != null &&
+          node.hasSize) {
+        filterTransform = node;
+        break;
       }
-      if (local != null) {
-        final global = MatrixUtils.transformRect(
-          node.getTransformTo(null),
-          local,
-        );
-        // Coverage never exceeds the root surface.
-        return global.intersect(Offset.zero & desiredMatteSize);
+      if (passNode == null) {
+        Rect? local;
+        if (node is RenderBackdropFilter) {
+          // Flutter's BackdropFilter opens a pass scoped to its own logical size.
+          local = Offset.zero & node.size;
+        } else if (node is RenderLiquidGlass) {
+          passedThroughGlassShape = true;
+        } else if (node is LiquidGlassRenderObject) {
+          if (passedThroughGlassShape || node.encloseDirectChildrenInPass) {
+            local = node.backdropPassClipRectLocal;
+          }
+          passedThroughGlassShape = false;
+        }
+        if (local != null) {
+          passNode = node;
+          passLocal = local;
+        }
       }
       node = node.parent;
+    }
+    if (passNode != null) {
+      final global = MatrixUtils.transformRect(
+        passNode.getTransformTo(filterTransform?.child),
+        passLocal!,
+      );
+      final surfaceSize =
+          filterTransform != null ? filterTransform.size : desiredMatteSize;
+      // Coverage never exceeds the enclosing surface.
+      return global.intersect(Offset.zero & surfaceSize);
+    }
+    if (filterTransform != null) {
+      return Offset.zero & filterTransform.size;
     }
     return null;
   }
@@ -711,7 +797,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         }
 
         final screenTransform =
-            paintScreenTransformHint ?? getTransformTo(null);
+            paintScreenTransformHint ?? computePassTransform();
         final passRect = enclosingBackdropPassRect();
         lastPaintScreenTransform = screenTransform;
         lastPaintPassRect = passRect;
@@ -753,7 +839,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   void writeScreenUniforms() {
     writeScreenUniformsWith(
-      screenTransform: getTransformTo(null),
+      screenTransform: computePassTransform(),
       passLogical: enclosingBackdropPassRect(),
     );
   }
