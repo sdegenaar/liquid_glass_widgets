@@ -59,6 +59,125 @@ bool isRenderObjectAncestor(RenderObject ancestor, RenderObject node) {
   return false;
 }
 
+Rect? _saveLayerClipRect(RenderObject node) {
+  bool saves(Clip clip) => clip == Clip.antiAliasWithSaveLayer;
+  if (node is! RenderBox || !node.hasSize) return null;
+  return switch (node) {
+    RenderClipRect(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderClipRRect(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderClipRSuperellipse(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderClipOval(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderClipPath(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderPhysicalModel(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    RenderPhysicalShape(:final clipBehavior) when saves(clipBehavior) =>
+      Offset.zero & node.size,
+    _ => null,
+  };
+}
+
+Size _rootSurfaceSizeOf(RenderObject node) => switch (node.owner?.rootNode) {
+      final RenderView rv => rv.size,
+      final RenderBox rb => rb.size,
+      _ => Size.zero,
+    };
+
+/// Logical rect of the nearest enclosing Impeller compositor pass that a
+/// [BackdropFilterLayer] inside [node] samples from, or `null` when that pass
+/// is the root surface.
+///
+/// The returned rect is in root screen coordinates unless [node] sits inside a
+/// [RenderTransform] with non-null `filterQuality` (an [ImageFilterLayer]
+/// subpass), in which case it is expressed in that transform child's unscaled
+/// pre-filter coordinate space.
+///
+/// Recognises:
+///   1. Flutter's [RenderBackdropFilter].
+///   2. A [LiquidGlassRenderObject] whose `backdropPassClipRectLocal` is
+///      non-null when [node] is inside a [RenderLiquidGlass] shape (or when
+///      `encloseDirectChildrenInPass` is true).
+///   3. A [RenderShaderMask] (e.g. `GlassModalSheet`'s expanded top-fade mask).
+///   4. A translucent [RenderOpacity] / [RenderAnimatedOpacityMixin]
+///      (`0 < alpha < 255`) or a clip/physical widget with
+///      [Clip.antiAliasWithSaveLayer].
+///   5. A [RenderTransform] with non-null `filterQuality` (e.g.
+///      `CupertinoSheetRoute`'s `ScaleTransition`).
+Rect? findEnclosingBackdropPassRect(
+  RenderObject node, {
+  Size? rootSurfaceSize,
+}) {
+  RenderObject? cursor = node.parent;
+  bool passedThroughGlassShape = false;
+  RenderObject? passNode;
+  Rect? passLocal;
+  RenderTransform? filterTransform;
+  while (cursor != null) {
+    if (cursor is RenderTransform &&
+        cursor.filterQuality != null &&
+        cursor.child != null &&
+        cursor.hasSize) {
+      filterTransform = cursor;
+      break;
+    }
+    if (passNode == null) {
+      Rect? local;
+      if (cursor is RenderBackdropFilter && cursor.hasSize) {
+        // Flutter's BackdropFilter opens a pass scoped to its own logical size.
+        local = Offset.zero & cursor.size;
+      } else if (cursor is RenderLiquidGlass) {
+        passedThroughGlassShape = true;
+      } else if (cursor is LiquidGlassRenderObject) {
+        if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
+          local = cursor.backdropPassClipRectLocal;
+        }
+        passedThroughGlassShape = false;
+      } else if (cursor is RenderShaderMask && cursor.hasSize) {
+        local = Offset.zero & cursor.size;
+      } else if (cursor is RenderOpacity && cursor.hasSize) {
+        final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity);
+        if (alpha > 0 && alpha < 255) {
+          local = Offset.zero & cursor.size;
+        }
+      } else if (cursor is RenderAnimatedOpacityMixin && cursor is RenderBox) {
+        final RenderBox box = cursor as RenderBox;
+        if (box.hasSize) {
+          final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity.value);
+          if (alpha > 0 && alpha < 255) {
+            local = Offset.zero & box.size;
+          }
+        }
+      } else if (_saveLayerClipRect(cursor) case final clipRect?) {
+        local = clipRect;
+      }
+      if (local != null) {
+        passNode = cursor;
+        passLocal = local;
+      }
+    }
+    cursor = cursor.parent;
+  }
+  if (passNode != null) {
+    final global = MatrixUtils.transformRect(
+      passNode.getTransformTo(filterTransform?.child),
+      passLocal!,
+    );
+    final surfaceSize = filterTransform != null
+        ? filterTransform.size
+        : (rootSurfaceSize ?? _rootSurfaceSizeOf(node));
+    // Coverage never exceeds the enclosing surface.
+    return global.intersect(Offset.zero & surfaceSize);
+  }
+  if (filterTransform != null) {
+    return Offset.zero & filterTransform.size;
+  }
+  return null;
+}
+
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
 /// render them to the screen with the liquid glass effect.
 abstract class LiquidGlassRenderObject extends RenderProxyBox {
@@ -306,55 +425,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   ///
   /// Returns null (→ uniforms reduce to current behaviour) when no such
   /// ancestor is found, i.e. the glass composes directly into the root pass.
-  Rect? enclosingBackdropPassRect() {
-    RenderObject? node = parent;
-    bool passedThroughGlassShape = false;
-    RenderObject? passNode;
-    Rect? passLocal;
-    RenderTransform? filterTransform;
-    while (node != null) {
-      if (node is RenderTransform &&
-          node.filterQuality != null &&
-          node.child != null &&
-          node.hasSize) {
-        filterTransform = node;
-        break;
-      }
-      if (passNode == null) {
-        Rect? local;
-        if (node is RenderBackdropFilter) {
-          // Flutter's BackdropFilter opens a pass scoped to its own logical size.
-          local = Offset.zero & node.size;
-        } else if (node is RenderLiquidGlass) {
-          passedThroughGlassShape = true;
-        } else if (node is LiquidGlassRenderObject) {
-          if (passedThroughGlassShape || node.encloseDirectChildrenInPass) {
-            local = node.backdropPassClipRectLocal;
-          }
-          passedThroughGlassShape = false;
-        }
-        if (local != null) {
-          passNode = node;
-          passLocal = local;
-        }
-      }
-      node = node.parent;
-    }
-    if (passNode != null) {
-      final global = MatrixUtils.transformRect(
-        passNode.getTransformTo(filterTransform?.child),
-        passLocal!,
-      );
-      final surfaceSize =
-          filterTransform != null ? filterTransform.size : desiredMatteSize;
-      // Coverage never exceeds the enclosing surface.
-      return global.intersect(Offset.zero & surfaceSize);
-    }
-    if (filterTransform != null) {
-      return Offset.zero & filterTransform.size;
-    }
-    return null;
-  }
+  Rect? enclosingBackdropPassRect() =>
+      findEnclosingBackdropPassRect(this, rootSurfaceSize: desiredMatteSize);
 
   late GeometryRenderLink _link;
   GeometryRenderLink get link => _link;

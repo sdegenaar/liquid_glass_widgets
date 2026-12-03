@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Fixed misaligned / non-tapering `ProgressiveBlur` (`GlassScrollEdgeStyle.blur`) inside `GlassModalSheet`, `BackdropFilter`, `ShaderMask`, translucent `Opacity`, and `Clip.antiAliasWithSaveLayer` passes (#594):** `_RenderProgressiveBlur` previously passed root screen-space `origin` into `uRegionOriginPx`, causing `FlutterFragCoord() - uRegionOriginPx` to clamp to uniform maximum blur at the top edge (and zero blur at the bottom edge) whenever an enclosing compositor pass shifted `FlutterFragCoord()` to the sheet/pass origin. Extracted `findEnclosingBackdropPassRect()` (recognizing `RenderBackdropFilter`, own-layer `LiquidGlassRenderObject`, `RenderShaderMask`, translucent `RenderOpacity` / `RenderAnimatedOpacityMixin`, `Clip.antiAliasWithSaveLayer`, and `RenderTransform(filterQuality != null)`), updated `ProgressiveBlur` to express `uRegionOriginPx` in the enclosing pass's physical coordinates, and added composite-time pass reconciliation. Thanks to [@yuanzhihong1](https://github.com/yuanzhihong1) for the report and detailed screenshots.
+
 # 1.25.1
 
 A targeted bug-fix release restoring Android Impeller Vulkan glass on Adreno 830, fixing live blur over iOS `UiKitView` PlatformViews, preserving highlight contrast on iOS 26/27 light glass over white backdrops, aligning glass/glow/blur inside `ImageFilterLayer` transforms such as `showCupertinoSheet`, and fixing `GlassSegmentedControl.scrollable` screen-reader semantics.

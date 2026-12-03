@@ -710,6 +710,137 @@ void main() {
         const Rect.fromLTWH(20, 30, 180, 160),
       );
     });
+
+    testWidgets(
+        'recognizes ShaderMask, translucent Opacity (< 1.0), and '
+        'Clip.antiAliasWithSaveLayer — ignoring Opacity(1.0) and Clip.antiAlias (#594)',
+        (tester) async {
+      final shaderMaskRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+      final translucentRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+      final opaqueRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+      final saveLayerClipRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+      final plainClipRo = _TestLiquidGlassRenderObject(
+        link: GeometryRenderLink(),
+        renderShader: null,
+        settings: const LiquidGlassSettings(),
+        devicePixelRatio: 1.0,
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Stack(
+              children: [
+                Positioned(
+                  left: 10,
+                  top: 40,
+                  width: 200,
+                  height: 150,
+                  child: ShaderMask(
+                    shaderCallback: (bounds) => const LinearGradient(
+                      colors: [Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
+                    ).createShader(bounds),
+                    child: _TestLiquidGlassWidget(
+                      renderObject: shaderMaskRo,
+                      child: const SizedBox(width: 80, height: 40),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 20,
+                  top: 200,
+                  width: 180,
+                  height: 120,
+                  child: Opacity(
+                    opacity: 0.8,
+                    child: _TestLiquidGlassWidget(
+                      renderObject: translucentRo,
+                      child: const SizedBox(width: 80, height: 40),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 220,
+                  top: 200,
+                  width: 180,
+                  height: 120,
+                  child: Opacity(
+                    opacity: 1.0,
+                    child: _TestLiquidGlassWidget(
+                      renderObject: opaqueRo,
+                      child: const SizedBox(width: 80, height: 40),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 30,
+                  top: 340,
+                  width: 160,
+                  height: 100,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAliasWithSaveLayer,
+                    child: _TestLiquidGlassWidget(
+                      renderObject: saveLayerClipRo,
+                      child: const SizedBox(width: 80, height: 40),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 220,
+                  top: 340,
+                  width: 160,
+                  height: 100,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: _TestLiquidGlassWidget(
+                      renderObject: plainClipRo,
+                      child: const SizedBox(width: 80, height: 40),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        shaderMaskRo.enclosingBackdropPassRect(),
+        const Rect.fromLTWH(10, 40, 200, 150),
+      );
+      expect(
+        translucentRo.enclosingBackdropPassRect(),
+        const Rect.fromLTWH(20, 200, 180, 120),
+      );
+      expect(opaqueRo.enclosingBackdropPassRect(), isNull);
+      expect(
+        saveLayerClipRo.enclosingBackdropPassRect(),
+        const Rect.fromLTWH(30, 340, 160, 100),
+      );
+      expect(plainClipRo.enclosingBackdropPassRect(), isNull);
+    });
   });
 
   group('Physical pass rect calculation math', () {
