@@ -1386,12 +1386,17 @@ class _GlassPopoverState extends State<GlassPopover>
     // never join or hoist into an enclosing GlassBackdropGroup (even when
     // OverlayPortal reparents them inside a nested Navigator under an outer
     // GlassScaffold).
-    return OverlaySemanticsHost(
-      child: Semantics(
-        textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        child: GlassBackdropGroup(
-          enabled: false,
-          child: overlay,
+    // Escape does what a barrier tap does (see OverlayEscapeScope).
+    return OverlayEscapeScope(
+      active: !_morphController.isClosing,
+      onDismiss: widget.barrierDismissible ? _closePopover : null,
+      child: OverlaySemanticsHost(
+        child: Semantics(
+          textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+          child: GlassBackdropGroup(
+            enabled: false,
+            child: overlay,
+          ),
         ),
       ),
     );
