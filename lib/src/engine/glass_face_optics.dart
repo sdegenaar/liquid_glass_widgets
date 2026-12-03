@@ -296,8 +296,13 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
       bleedSign = -1.0;
     } else {
       faceBlack = 0.40;
-      faceWhite = 1.03;
-      faceMaxLuma = 0.94;
+      // Keep faceWhite == faceMaxLuma (0.97) in sRGB SDR so bright backdrops
+      // and frost-lifted grey text/cards on white pages retain a continuous
+      // non-zero luminance slope all the way to white (~249/255 bg, ~6% ghost
+      // contrast matching live iOS 27 Notes) instead of flat-clipping every
+      // luma above 0.857 to a uniform fill (#588).
+      faceWhite = 0.97;
+      faceMaxLuma = 0.97;
       faceFillAlpha = 0.20;
       faceChroma = 1.20;
       bleedStrength = 0.50 * largeT;
@@ -314,7 +319,7 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
       bleedSign = -1.0;
     } else {
       faceBlack = _lerp(0.36, 0.42, largeT);
-      faceWhite = 1.00;
+      faceWhite = 0.97;
       faceMaxLuma = 0.97;
       faceFillAlpha = _lerp(0.22, 0.44, largeT);
       faceChroma = _lerp(1.15, 0.95, largeT);
