@@ -165,5 +165,72 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(GlassMenu), findsWidgets);
     });
+
+    testWidgets(
+        'platformViewBackdrop uses plain ImageFilter.blur (no compose) and '
+        'frost-scaled blur sigma for iOS 27 / iOS 26 presets (#589)',
+        (tester) async {
+      for (final (label, settings) in [
+        ('ios27Light', LiquidGlassSettings.ios27Light),
+        ('ios27Dark', LiquidGlassSettings.ios27Dark),
+        ('ios26Light', LiquidGlassSettings.ios26Light),
+      ]) {
+        await tester.pumpWidget(_wrap(SizedBox(
+          width: 120,
+          height: 48,
+          child: GlassButton(
+            icon: const Icon(Icons.map),
+            onTap: () {},
+            useOwnLayer: true,
+            quality: GlassQuality.premium,
+            platformViewBackdrop: true,
+            settings: settings,
+          ),
+        )));
+        await tester.pump();
+
+        final backdrop = tester.widget<BackdropFilter>(
+          find.byType(BackdropFilter),
+        );
+        final desc = backdrop.filter.toString();
+        expect(
+          desc,
+          contains('ImageFilter.blur('),
+          reason: '$label over PlatformView must use a plain blur filter',
+        );
+        expect(
+          desc,
+          isNot(contains('compose')),
+          reason:
+              '$label over PlatformView must not wrap blur in ImageFilter.compose (flutter#138443)',
+        );
+        final match = RegExp(r'ImageFilter\.blur\(([^,]+),').firstMatch(desc);
+        expect(match, isNotNull);
+        final sigmaX = double.parse(match!.group(1)!);
+        expect(
+          sigmaX,
+          closeTo(settings.frost * settings.frostOpacity, 1e-4),
+          reason: '$label over PlatformView should promote frost*frostOpacity',
+        );
+      }
+
+      // Non-PlatformView minimal fallback still composes saturation when != 1.
+      await tester.pumpWidget(_wrap(const SizedBox(
+        width: 120,
+        height: 48,
+        child: GlassContainer(
+          useOwnLayer: true,
+          quality: GlassQuality.minimal,
+          platformViewBackdrop: false,
+          settings: LiquidGlassSettings.ios27Light,
+          child: SizedBox.expand(),
+        ),
+      )));
+      await tester.pump();
+      final minimalBackdrop = tester.widget<BackdropFilter>(
+        find.byType(BackdropFilter),
+      );
+      expect(minimalBackdrop.filter.toString(), contains('compose'));
+    });
   });
 }

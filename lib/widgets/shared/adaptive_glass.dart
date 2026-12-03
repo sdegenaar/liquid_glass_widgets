@@ -863,7 +863,17 @@ class _FrostedFallback extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = settings.effectiveBlur.clamp(0.0, 40.0);
+    final double visibility = settings.visibility.clamp(0.0, 1.0);
+    // Over a PlatformView (e.g. iOS UiKitView map/WebView), _FrostedFallback is
+    // the sole blur surface (no refractive shader or frost cloud runs), so
+    // scale the preset's frost sigma by frostOpacity (4.0 pt for ios27Light,
+    // 5.2 pt for ios27Dark, ~11.5 pt for ios26Light) rather than dropping to
+    // the 0.25x GlassFrostBudget floor.
+    final double platformFrostBlur = platformViewBackdrop && settings.frost > 0
+        ? settings.frost * settings.frostOpacity.clamp(0.0, 1.0) * visibility
+        : 0.0;
+    final blur =
+        math.max(settings.effectiveBlur, platformFrostBlur).clamp(0.0, 40.0);
     // Whiten veil: lift the tint toward white by a ramp of
     // [LiquidGlassSettings.whitenStrength], matching the Standard path
     // (lightweight_liquid_glass.dart). This is why minimal-tier controls
@@ -871,7 +881,6 @@ class _FrostedFallback extends StatelessWidget {
     // ramp uses the same gain as the Standard path so a single whitenStrength
     // value reads consistently across tiers. Minimal's tint is already a
     // uniform flat fill, so this lerp is the whole whiten here.
-    final double visibility = settings.visibility.clamp(0.0, 1.0);
     const double kWhitenVeilGain = 1.5;
     final double whiten = settings.whitenStrength.clamp(0.0, 1.0).toDouble();
     final double veil = whiten <= 0.0
@@ -922,7 +931,14 @@ class _FrostedFallback extends StatelessWidget {
     );
 
     final sat = settings.effectiveSaturation;
-    final bool needsSaturation = (sat - 1.0).abs() > 0.01;
+    // On iOS, Flutter's platform_view_layer_conversion.mm only applies a
+    // BackdropFilter over a UiKitView when `filter->asBlur()` succeeds
+    // (flutter/flutter#138443). Composing a ColorFilter.matrix saturation pass
+    // into the ImageFilter causes iOS to drop the entire blur over maps,
+    // WebViews, and video — so keep a plain ImageFilter.blur whenever
+    // platformViewBackdrop is true.
+    final bool needsSaturation =
+        !platformViewBackdrop && (sat - 1.0).abs() > 0.01;
 
     // ── Layer stack (bottom to top) ─────────────────────────────────────────
     //
