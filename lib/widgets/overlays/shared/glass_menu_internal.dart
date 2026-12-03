@@ -1608,6 +1608,16 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     return rect;
   }
 
+  /// Escape closes the innermost open level: the top submenu card if there is
+  /// one, otherwise the whole menu.
+  void _dismissFromKeyboard() {
+    if (_submenuStack.isNotEmpty) {
+      _popSubmenu();
+    } else {
+      _closeMenu();
+    }
+  }
+
   void _closeMenu() {
     if (!_overlayController.isShowing || _morphController.isClosing) return;
     final bool hasPrevPlatter = _morphController.isShowing &&
@@ -2248,13 +2258,20 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // never join or hoist into an enclosing GlassBackdropGroup (even when
     // OverlayPortal reparents them inside a nested Navigator under an outer
     // GlassScaffold).
-    return OverlaySemanticsHost(
-      enabled: widget.showDismissBarrier,
-      child: Semantics(
-        textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-        child: GlassBackdropGroup(
-          enabled: false,
-          child: overlay,
+    //
+    // Escape does what a barrier tap does (see OverlayEscapeScope), so a menu
+    // without a barrier leaves it to its external owner as well.
+    return OverlayEscapeScope(
+      active: widget.showDismissBarrier && !_morphController.isClosing,
+      onDismiss: _dismissFromKeyboard,
+      child: OverlaySemanticsHost(
+        enabled: widget.showDismissBarrier,
+        child: Semantics(
+          textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+          child: GlassBackdropGroup(
+            enabled: false,
+            child: overlay,
+          ),
         ),
       ),
     );

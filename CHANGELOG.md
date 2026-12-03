@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Escape closes `GlassPopover` and `GlassMenu` (and `GlassPullDownButton`, `GlassBarItem.menu`, `GlassButtonGroupItem.menu`):** The `OverlayPortal` overlays now handle `DismissIntent` the way a barrier tap does, as routes already did. The open overlay takes focus and hands it back on close, unless focus sits in a text field outside it, so typing is never interrupted. `barrierDismissible: false` and `showDismissBarrier: false` keep the overlay open, an open submenu closes before its menu, and a popover inside a dialog closes before the dialog.
+
 # 1.25.1
 
 A targeted bug-fix release restoring Android Impeller Vulkan glass on Adreno 830, fixing live blur over iOS `UiKitView` PlatformViews, preserving highlight contrast on iOS 26/27 light glass over white backdrops, aligning glass/glow/blur inside `ImageFilterLayer` transforms such as `showCupertinoSheet`, and fixing `GlassSegmentedControl.scrollable` screen-reader semantics.
