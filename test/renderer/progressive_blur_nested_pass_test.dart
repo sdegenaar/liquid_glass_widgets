@@ -456,6 +456,7 @@ void main() {
 
       final configs = [
         (GlassSurfaceStyle.glass, GlassSheetState.half),
+        (GlassSurfaceStyle.glass, GlassSheetState.full),
         (GlassSurfaceStyle.solid, GlassSheetState.half),
         (GlassSurfaceStyle.solid, GlassSheetState.full),
       ];
@@ -545,6 +546,16 @@ void main() {
             reason:
                 'style=$surfaceStyle state=$initialState inBarContrast=$inBarContrast belowBarContrast=$belowBarContrast',
           );
+          // Once settled, idle frames must not schedule redundant repaints.
+          for (var i = 0; i < 3; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(
+              tester.binding.hasScheduledFrame,
+              isFalse,
+              reason:
+                  'style=$surfaceStyle state=$initialState frame $i scheduled an idle repaint',
+            );
+          }
         } finally {
           image?.dispose();
         }

@@ -434,7 +434,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
   /// is unchanged avoids redundant repaints while dragging an enclosing sheet.
   bool _reconcilePassAtComposite() {
     if (!attached || _cachedOriginPx == null || !hasSize) return true;
-    final currentOriginPx = _computeOriginPx();
+    final Offset currentOriginPx;
+    try {
+      currentOriginPx = _computeOriginPx();
+    } catch (_) {
+      return true;
+    }
     if (currentOriginPx == _cachedOriginPx) {
       return true;
     }
