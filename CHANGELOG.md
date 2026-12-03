@@ -1,3 +1,13 @@
+# Unreleased
+
+## Bug Fixes
+
+- Fixed faint repeated copies of text and thin lines near the strong edge of `ProgressiveBlur` at larger `maxSigma` values ([flutter/flutter#197664](https://github.com/flutter/flutter/issues/197664)). Blur taps are now at most 2 device pixels apart, and the number of taps follows the blur radius.
+
+## Other
+
+- `shaders/progressive_blur.frag` is now under the Flutter Authors' BSD-style license, the same as its copy in flutter/packages (`cupertino_ui`). The license text is in `THIRD_PARTY_NOTICES`.
+
 # 1.25.1
 
 A targeted bug-fix release restoring Android Impeller Vulkan glass on Adreno 830, fixing live blur over iOS `UiKitView` PlatformViews, preserving highlight contrast on iOS 26/27 light glass over white backdrops, aligning glass/glow/blur inside `ImageFilterLayer` transforms such as `showCupertinoSheet`, and fixing `GlassSegmentedControl.scrollable` screen-reader semantics.
