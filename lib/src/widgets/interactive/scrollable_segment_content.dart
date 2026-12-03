@@ -1036,6 +1036,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     );
 
     return RawGestureDetector(
+      // Screen readers act on each segment's own node (TabBarItem) and
+      // scroll through the SingleChildScrollView. Left in, this detector
+      // adds an unnamed control-wide node whose tap selects by position.
+      excludeFromSemantics: true,
       gestures: {
         HorizontalDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<
             HorizontalDragGestureRecognizer>(
@@ -1316,7 +1320,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                 // measurement (_tabKeys), and semantics layer.
                                 // Opacity(0.0) short-circuits paint() with zero
                                 // saveLayer while preserving exact layout and
-                                // pointer hit-testing across all segments.
+                                // pointer hit-testing across all segments;
+                                // alwaysIncludeSemantics keeps the segments in
+                                // the semantics tree, which a zero opacity
+                                // otherwise drops.
                                 NotificationListener<ScrollStartNotification>(
                                   onNotification: (_) {
                                     if (_isDown) {
@@ -1330,6 +1337,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                     physics: physics,
                                     child: Opacity(
                                       opacity: 0.0,
+                                      alwaysIncludeSemantics: true,
                                       child: safeTabLabels,
                                     ),
                                   ),
@@ -1777,15 +1785,26 @@ class TabBarItem extends StatelessWidget {
       content = const SizedBox.shrink();
     }
 
+    // One node per segment, as GlassFocusRegion gives the fixed control: the
+    // tap lives on the Semantics below rather than on the detector, and a
+    // segment that names itself excludes its visible text, or the node reads
+    // the label and the text back to back.
+    final semanticLabel = tab.semanticLabel ?? tab.label;
+    final hasSemanticLabel = semanticLabel != null && semanticLabel.isNotEmpty;
+
     return GestureDetector(
+      excludeFromSemantics: true,
       onTap: enabled ? onTap : null,
       onTapDown: enabled ? (_) => onTapDown() : null,
       behavior: HitTestBehavior.opaque,
       child: Semantics(
+        container: true,
         button: true,
         enabled: enabled,
         selected: isSelected,
-        label: tab.semanticLabel ?? tab.label,
+        label: semanticLabel,
+        onTap: enabled ? onTap : null,
+        excludeSemantics: hasSemanticLabel,
         child: Container(
           padding: padding,
           alignment: Alignment.center,
