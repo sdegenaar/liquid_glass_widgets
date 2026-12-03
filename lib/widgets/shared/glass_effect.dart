@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
+import '../../src/engine/rendering/liquid_glass_render_object.dart'
+    show findEnclosingImageFilterTransform, isRenderObjectAncestor;
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 
@@ -315,8 +317,33 @@ class _GlassEffectState extends State<GlassEffect>
     if (!boundary.hasSize) return;
 
     final currentSize = boundary.size;
-    final currentPos = (key.currentContext?.findRenderObject() as RenderBox?)
-        ?.localToGlobal(Offset.zero);
+    final boundaryBox = key.currentContext?.findRenderObject() as RenderBox?;
+    // Express the capture origin in the same coordinate space as
+    // RenderLiquidGlassLayer.matteTransform (pre-filter subpass space when
+    // inside a RenderTransform with filterQuality != null, such as
+    // CupertinoSheetRoute's ScaleTransition).
+    Offset? currentPos;
+    if (boundaryBox != null) {
+      final selfRo = context.findRenderObject();
+      final filterChild = selfRo != null
+          ? findEnclosingImageFilterTransform(selfRo)?.child
+          : null;
+      if (filterChild != null &&
+          isRenderObjectAncestor(filterChild, boundaryBox)) {
+        currentPos = boundaryBox.localToGlobal(
+          Offset.zero,
+          ancestor: filterChild,
+        );
+      } else if (filterChild is RenderBox &&
+          filterChild.attached &&
+          filterChild.hasSize) {
+        currentPos = filterChild.globalToLocal(
+          boundaryBox.localToGlobal(Offset.zero),
+        );
+      } else {
+        currentPos = boundaryBox.localToGlobal(Offset.zero);
+      }
+    }
 
     final bool isInteracting = widget.interactionIntensity > 0.05;
     final bool geometryChanged = _backgroundImage == null ||

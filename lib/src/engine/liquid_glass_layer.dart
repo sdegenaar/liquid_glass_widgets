@@ -370,7 +370,21 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
         as RenderBox?;
     final Offset pos;
     if (layerBox != null && layerBox.attached && layerBox.hasSize) {
-      pos = layerBox.localToGlobal(v.position);
+      // Express the touch point in the same coordinate space as
+      // LiquidGlassRenderObject.computePassTransform() so uTouchPosition
+      // matches FlutterFragCoord() inside ImageFilterLayer transforms
+      // (e.g. CupertinoSheetRoute's ScaleTransition with filterQuality).
+      final filterChild = findEnclosingImageFilterTransform(ro)?.child;
+      if (filterChild != null &&
+          isRenderObjectAncestor(filterChild, layerBox)) {
+        pos = layerBox.localToGlobal(v.position, ancestor: filterChild);
+      } else if (filterChild is RenderBox &&
+          filterChild.attached &&
+          filterChild.hasSize) {
+        pos = filterChild.globalToLocal(layerBox.localToGlobal(v.position));
+      } else {
+        pos = layerBox.localToGlobal(v.position);
+      }
     } else {
       pos = v.position;
     }

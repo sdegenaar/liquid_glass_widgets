@@ -5,6 +5,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/engine/glass_glow.dart';
+import 'package:liquid_glass_widgets/src/engine/liquid_glass.dart';
+import 'package:liquid_glass_widgets/src/engine/liquid_glass_layer.dart';
+import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 /// Measures the bounding box of non-white pixels (the dark glass pill) in a
 /// captured RGBA image, in logical pixels.
@@ -803,4 +807,454 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'GlassEffect captureImage path stays aligned under offset Transform with filterQuality (#591)',
+    skip: skip,
+    (tester) async {
+      const dpr = 2.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+      );
+
+      final boundaryKey = GlobalKey();
+      final bgKey = GlobalKey();
+      final pillKey = GlobalKey();
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: const CupertinoThemeData(brightness: Brightness.light),
+          home: RepaintBoundary(
+            key: boundaryKey,
+            child: ColoredBox(
+              color: const Color(0xFFFFFFFF),
+              child: Stack(
+                children: [
+                  // Offset by (0, 80) just like CupertinoSheetRoute's topGap,
+                  // and scaled via ImageFilterLayer (filterQuality: .medium).
+                  Positioned(
+                    left: 0,
+                    top: 80,
+                    width: 400,
+                    height: 240,
+                    child: Transform.scale(
+                      scale: 0.85,
+                      alignment: Alignment.topCenter,
+                      filterQuality: FilterQuality.medium,
+                      child: Stack(
+                        children: [
+                          // Captured background: bright BLUE on top half
+                          // (y = 0..120), bright RED on bottom half (y = 120..240).
+                          RepaintBoundary(
+                            key: bgKey,
+                            child: const Column(
+                              children: [
+                                Expanded(
+                                  child: ColoredBox(
+                                    color: Color(0xFF0000FF),
+                                    child: SizedBox.expand(),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: ColoredBox(
+                                    color: Color(0xFFFF0000),
+                                    child: SizedBox.expand(),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          // GlassEffect pill sitting squarely inside the RED
+                          // bottom half (y = 140..188). If captureOrigin were
+                          // shifted by the +80 top offset, it would sample BLUE
+                          // from the top half instead of RED.
+                          Positioned(
+                            left: 140,
+                            top: 140,
+                            width: 120,
+                            height: 48,
+                            child: GlassEffect(
+                              key: pillKey,
+                              backgroundKey: bgKey,
+                              quality: GlassQuality.premium,
+                              interactionIntensity: 1.0,
+                              settings: const LiquidGlassSettings(
+                                blur: 0,
+                                thickness: 12,
+                                refractiveIndex: 1.08,
+                                glassColor: Color(0x10FFFFFF),
+                              ),
+                              shape: const LiquidRoundedSuperellipse(
+                                borderRadius: 24,
+                              ),
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      // Let GlassEffect's capture ticker fire and populate _backgroundImage.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final pillRect = tester.getRect(find.byKey(pillKey));
+      final boundary = boundaryKey.currentContext!.findRenderObject()!
+          as RenderRepaintBoundary;
+      final image =
+          await tester.runAsync(() => boundary.toImage(pixelRatio: dpr));
+      final bytes = await tester.runAsync(
+        () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      addTearDown(() => image?.dispose());
+
+      // Sample the center pixel of the GlassEffect pill on screen.
+      final cx = (pillRect.center.dx * dpr).round().clamp(0, image!.width - 1);
+      final cy = (pillRect.center.dy * dpr).round().clamp(0, image.height - 1);
+      final idx = (cy * image.width + cx) * 4;
+      final data = bytes!.buffer.asUint8List();
+      final r = data[idx];
+      final b = data[idx + 2];
+      // Must sample RED (not BLUE shifted down by 80pt!).
+      expect(
+        r,
+        greaterThan(180),
+        reason:
+            'center RGB=($r,${data[idx + 1]},$b) at ($cx,$cy) for pillRect=$pillRect',
+      );
+      expect(
+        b,
+        lessThan(100),
+        reason:
+            'center RGB=($r,${data[idx + 1]},$b) at ($cx,$cy) for pillRect=$pillRect',
+      );
+    },
+  );
+
+  testWidgets(
+    'Touch specular glow coordinates stay in pre-filter subpass space under offset Transform with filterQuality (#591)',
+    skip: skip,
+    (tester) async {
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+      );
+      final glowLayerKey = GlobalKey<GlassGlowLayerState>();
+      final glassKey = GlobalKey();
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: const CupertinoThemeData(brightness: Brightness.dark),
+          home: ColoredBox(
+            color: const Color(0xFFFFFFFF),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 50,
+                  top: 80,
+                  width: 300,
+                  height: 300,
+                  child: Transform.scale(
+                    scale: 0.80,
+                    alignment: Alignment.topLeft,
+                    filterQuality: FilterQuality.medium,
+                    child: GlassGlowLayer(
+                      key: glowLayerKey,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: 20,
+                            top: 30,
+                            width: 80,
+                            height: 48,
+                            child: LiquidGlassLayer(
+                              key: glassKey,
+                              settings: LiquidGlassSettings.ios27Dark,
+                              child: const LiquidGlass.grouped(
+                                shape: LiquidRoundedSuperellipse(
+                                  borderRadius: 24,
+                                ),
+                                child: SizedBox.expand(),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Trigger touch at (60, 54) in GlassGlowLayer-local (= Transform.child)
+      // space. In root screen space this would be (50 + 60*0.8, 80 + 54*0.8) =
+      // (98, 123.2); in Transform.child pre-filter subpass space it must stay
+      // (60, 54).
+      glowLayerKey.currentState!.updateTouch(
+        const Offset(60, 54),
+        radius: 60,
+        color: const Color(0xFFFFFFFF),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Find the RenderLiquidGlassLayer inside LiquidGlassLayer.
+      RenderLiquidGlassLayer? layerRo;
+      void visit(RenderObject node) {
+        if (node is RenderLiquidGlassLayer) {
+          layerRo = node;
+          return;
+        }
+        node.visitChildren(visit);
+      }
+
+      visit(tester.renderObject(find.byKey(glassKey)));
+      expect(layerRo, isNotNull);
+      expect(layerRo!.touchPosition.dx, moreOrLessEquals(60.0, epsilon: 1.0));
+      expect(layerRo!.touchPosition.dy, moreOrLessEquals(54.0, epsilon: 1.0));
+
+      glowLayerKey.currentState!.removeTouch();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
+    'ProgressiveBlur gradient aligns with its box under offset Transform with filterQuality (#591)',
+    skip: skip,
+    (tester) async {
+      const dpr = 2.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+      );
+      await tester.runAsync(() => ProgressiveBlur.preload());
+
+      final boundaryKey = GlobalKey();
+      final blurKey = GlobalKey();
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: RepaintBoundary(
+            key: boundaryKey,
+            child: ColoredBox(
+              color: const Color(0xFFFFFFFF),
+              child: Stack(
+                children: [
+                  // Offset by top: 100 and scaled via ImageFilterLayer.
+                  Positioned(
+                    left: 0,
+                    top: 100,
+                    width: 400,
+                    height: 240,
+                    child: Transform.scale(
+                      scale: 0.85,
+                      alignment: Alignment.topCenter,
+                      filterQuality: FilterQuality.medium,
+                      child: Stack(
+                        children: [
+                          // Alternating 4pt vertical black/white stripes.
+                          Positioned.fill(
+                            child: CustomPaint(painter: _StripePainter()),
+                          ),
+                          // Top-to-bottom ProgressiveBlur over y = 0..100 in
+                          // Transform.child space: strong blur at top, sharp at bottom.
+                          Positioned(
+                            left: 0,
+                            top: 0,
+                            right: 0,
+                            height: 100,
+                            child: ProgressiveBlur(
+                              key: blurKey,
+                              direction: ProgressiveBlurDirection.topToBottom,
+                              maxSigma: 14,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final blurRect = tester.getRect(find.byKey(blurKey));
+      final boundary = boundaryKey.currentContext!.findRenderObject()!
+          as RenderRepaintBoundary;
+      final image =
+          await tester.runAsync(() => boundary.toImage(pixelRatio: dpr));
+      final bytes = await tester.runAsync(
+        () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      addTearDown(() => image?.dispose());
+
+      // Measure horizontal luma range across the middle 50% of a scanline.
+      // Blurred stripes have small contrast; sharp stripes have ~255 contrast.
+      double rowContrast(double logicalY) {
+        final y = (logicalY * dpr).round().clamp(0, image!.height - 1);
+        final x0 = ((blurRect.left + blurRect.width * 0.25) * dpr).round();
+        final x1 = ((blurRect.left + blurRect.width * 0.75) * dpr).round();
+        final data = bytes!.buffer.asUint8List();
+        var minL = 255.0;
+        var maxL = 0.0;
+        for (var x = x0; x < x1; x++) {
+          final i = (y * image.width + x) * 4;
+          final l =
+              0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+          if (l < minL) minL = l;
+          if (l > maxL) maxL = l;
+        }
+        return maxL - minL;
+      }
+
+      final topContrast = rowContrast(blurRect.top + blurRect.height * 0.12);
+      final bottomContrast = rowContrast(blurRect.top + blurRect.height * 0.92);
+      // Top must be heavily blurred (low contrast), bottom must be sharp.
+      expect(
+        topContrast,
+        lessThan(60.0),
+        reason: 'topContrast=$topContrast bottomContrast=$bottomContrast',
+      );
+      expect(
+        bottomContrast,
+        greaterThan(160.0),
+        reason: 'topContrast=$topContrast bottomContrast=$bottomContrast',
+      );
+    },
+  );
+
+  testWidgets(
+    'GlassScaffold (hoisted GlassBackdropGroup) transitions cleanly when pushed back by showCupertinoSheet (#591)',
+    skip: skip,
+    (tester) async {
+      const dpr = 2.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(400 * dpr, 800 * dpr);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+      );
+
+      final boundaryKey = GlobalKey();
+      final sheetScaffoldKey = GlobalKey();
+      final sheetButtonKey = GlobalKey();
+      late BuildContext homeContext;
+
+      await tester.pumpWidget(
+        RepaintBoundary(
+          key: boundaryKey,
+          child: CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.dark),
+            home: Builder(
+              builder: (context) {
+                homeContext = context;
+                return GlassScaffold(
+                  backgroundColor: const Color(0xFFFFFFFF),
+                  appBar: GlassAppBar(
+                    title: const Text('Home'),
+                    actions: [
+                      GlassButton(
+                        icon: const Icon(CupertinoIcons.add),
+                        label: 'Add',
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                  body: const SizedBox.expand(),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      showCupertinoSheet<void>(
+        context: homeContext,
+        builder: (context) => CupertinoPageScaffold(
+          key: sheetScaffoldKey,
+          backgroundColor: const Color(0xFFFFFFFF),
+          child: Stack(
+            children: [
+              Positioned(
+                left: 40,
+                top: 60,
+                child: GlassContainer(
+                  key: sheetButtonKey,
+                  width: 80,
+                  height: 48,
+                  useOwnLayer: true,
+                  quality: GlassQuality.premium,
+                  settings: LiquidGlassSettings.ios27Dark,
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 24),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+
+      // Mid-transition and settled must render with zero exceptions and
+      // accurate pill bounds.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pumpAndSettle();
+
+      final sheetRect = tester.getRect(find.byKey(sheetScaffoldKey));
+      final expected = tester.getRect(find.byKey(sheetButtonKey));
+      final boundary = boundaryKey.currentContext!.findRenderObject()!
+          as RenderRepaintBoundary;
+      final image =
+          await tester.runAsync(() => boundary.toImage(pixelRatio: dpr));
+      final bytes = await tester.runAsync(
+        () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+      );
+      addTearDown(() => image?.dispose());
+
+      final actual = _findGlassPixelBounds(
+        image!,
+        bytes!,
+        dpr,
+        searchRect: sheetRect.deflate(20),
+      );
+      expect(actual.isEmpty, isFalse);
+      expect(
+          actual.center.dx, moreOrLessEquals(expected.center.dx, epsilon: 2.0));
+      expect(
+          actual.center.dy, moreOrLessEquals(expected.center.dy, epsilon: 2.0));
+      expect(actual.width, moreOrLessEquals(expected.width, epsilon: 4.0));
+    },
+  );
+}
+
+class _StripePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final white = Paint()..color = const Color(0xFFFFFFFF);
+    final black = Paint()..color = const Color(0xFF000000);
+    canvas.drawRect(Offset.zero & size, white);
+    const stripeW = 4.0;
+    for (double x = 0; x < size.width; x += stripeW * 2) {
+      canvas.drawRect(Rect.fromLTWH(x, 0, stripeW, size.height), black);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }

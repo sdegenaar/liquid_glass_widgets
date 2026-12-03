@@ -25,6 +25,40 @@ import '../render_liquid_glass_geometry.dart';
 import '../shader_image_filter.dart';
 import '../snap_rect_to_pixels.dart';
 
+/// Returns the nearest ancestor [RenderTransform] of [node] that paints via an
+/// [ImageFilterLayer] (`filterQuality != null`), such as Flutter's
+/// `CupertinoSheetRoute` `ScaleTransition`.
+///
+/// When `filterQuality != null`, [RenderTransform.paint] rasterizes its child
+/// into an unscaled offscreen subpass via `ImageFilter.matrix` and scales the
+/// result afterwards, even though [RenderTransform.applyPaintTransform] still
+/// multiplies the scale into `getTransformTo(null)`.
+RenderTransform? findEnclosingImageFilterTransform(RenderObject node) {
+  RenderObject? cursor = node.parent;
+  while (cursor != null) {
+    if (cursor is RenderTransform &&
+        cursor.filterQuality != null &&
+        cursor.child != null &&
+        cursor.hasSize) {
+      return cursor;
+    }
+    cursor = cursor.parent;
+  }
+  return null;
+}
+
+/// Returns `true` when [ancestor] is on [node]'s parent chain (or identical to
+/// [node]), making it safe to pass as `ancestor:` to `localToGlobal` /
+/// `getTransformTo`.
+bool isRenderObjectAncestor(RenderObject ancestor, RenderObject node) {
+  RenderObject? cursor = node;
+  while (cursor != null) {
+    if (identical(cursor, ancestor)) return true;
+    cursor = cursor.parent;
+  }
+  return false;
+}
+
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
 /// render them to the screen with the liquid glass effect.
 abstract class LiquidGlassRenderObject extends RenderProxyBox {
@@ -230,19 +264,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// result afterwards, even though [RenderTransform.applyPaintTransform] still
   /// multiplies the scale into `getTransformTo(null)`.
   @protected
-  RenderTransform? enclosingImageFilterTransform() {
-    RenderObject? node = parent;
-    while (node != null) {
-      if (node is RenderTransform &&
-          node.filterQuality != null &&
-          node.child != null &&
-          node.hasSize) {
-        return node;
-      }
-      node = node.parent;
-    }
-    return null;
-  }
+  RenderTransform? enclosingImageFilterTransform() =>
+      findEnclosingImageFilterTransform(this);
 
   /// Transform from this render object's local coordinate space into the
   /// coordinate space of the Impeller render pass it actually paints into.
