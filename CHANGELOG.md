@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded `AdaptiveGlass` backdrop so tall or infinite lists never blow up shader/texture memory.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
