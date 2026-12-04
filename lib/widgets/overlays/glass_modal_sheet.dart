@@ -466,6 +466,10 @@ class GlassModalSheet extends StatefulWidget {
   /// slide transition is untouched. [morphSpeed] tunes the spring profile; the
   /// default [MorphSpeed.normal] is the 375 ms native-parity profile.
   ///
+  /// [morphFollowsFingerSideways] lets a morphed sheet being swiped away
+  /// follow the finger left and right, as iOS 26 does. Pass false to keep the
+  /// swipe-away on the vertical axis: the card only falls and shrinks.
+  ///
   /// [sheetAnimationStyle] sets the slide's durations and curves; the slide
   /// otherwise takes 500 ms each way on [Curves.easeOutQuart]. A null
   /// `reverseDuration` takes `duration`, and a null `reverseCurve` takes
@@ -556,6 +560,7 @@ class GlassModalSheet extends StatefulWidget {
     GlassMorphAnchor? morphFrom,
     Rect? morphFromRect,
     MorphSpeed morphSpeed = MorphSpeed.normal,
+    bool morphFollowsFingerSideways = true,
     AnimationStyle? sheetAnimationStyle,
   }) {
     assert(
@@ -748,6 +753,7 @@ class GlassModalSheet extends StatefulWidget {
             triggerRect: morphTriggerRect,
             anchor: morphFrom,
             speed: morphSpeed,
+            followsFingerSideways: morphFollowsFingerSideways,
             restingState: resolvedInitialState,
             controller: effectiveController,
             // Built from the same inputs as the sheet's own _buildGeometry, so

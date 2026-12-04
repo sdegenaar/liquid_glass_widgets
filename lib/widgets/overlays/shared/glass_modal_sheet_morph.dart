@@ -691,7 +691,12 @@ class GlassSheetMorphPresenter extends StatefulWidget {
     this.surfaceStyle = GlassSurfaceStyle.glass,
     this.barrierColor,
     this.placement = GlassSheetPlacement.automatic,
+    this.followsFingerSideways = true,
   });
+
+  /// Whether the card follows the finger sideways while it is swiped away.
+  /// See [GlassModalSheet.show]'s `morphFollowsFingerSideways`.
+  final bool followsFingerSideways;
 
   /// The presenting route's animation. Watched for [AnimationStatus.reverse]
   /// so the closing morph starts the moment the route begins popping.
@@ -1321,6 +1326,7 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
   /// sheet has left the detent — when it is already a shrinking card on its way
   /// out — that iOS lets it be pushed around the screen.
   void _trackHorizontal(double pointerX) {
+    if (!widget.followsFingerSideways) return;
     final travel = _dismissTravel();
     if (travel <= _horizontalUnlockTravel()) {
       if (_horizontalAnchor == null) return;
