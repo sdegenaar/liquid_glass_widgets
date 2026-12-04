@@ -1260,4 +1260,103 @@ void main() {
       expect(closing.contentOpacity, closeTo(0.7, 1e-9));
     });
   });
+
+  group('LiquidMorphPhysics — open content warp (computeOpenContentWarp)', () {
+    test('returns zero displacement before onset lag and at/after settle', () {
+      for (final t in [-0.05, 0.0, 0.01, 0.02, 0.42, 0.50, 10.0]) {
+        final w = LiquidMorphPhysics.computeOpenContentWarp(elapsedSeconds: t);
+        expect(w.displacement, equals(0.0), reason: 'at t=$t');
+        expect(w.bevel, equals(1.0), reason: 'at t=$t');
+      }
+    });
+
+    test(
+        'matches live iOS 27 LensingSDFLayer peak around elapsedSeconds = 0.12',
+        () {
+      // τ = elapsedSeconds - 0.02s onset lag → τ = 0.10s at elapsedSeconds = 0.12s.
+      final peak = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+      );
+      expect(peak.displacement, closeTo(-38.22, 0.5));
+      expect(peak.bevel, closeTo(46.23, 0.5));
+    });
+
+    test('remains active during row reveal and decays monotonically to 0', () {
+      final atReveal = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.16,
+      );
+      final atFullOpacity = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.22,
+      );
+      final atTail = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.34,
+      );
+      final atSettle = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.42,
+      );
+
+      expect(atReveal.displacement, lessThan(-25.0));
+      expect(atFullOpacity.displacement, lessThan(-15.0));
+      expect(atFullOpacity.displacement, greaterThan(atReveal.displacement));
+      expect(atTail.displacement, lessThan(-1.0));
+      expect(atTail.displacement, greaterThan(atFullOpacity.displacement));
+      expect(atSettle.displacement, equals(0.0));
+      expect(atSettle.bevel, equals(1.0));
+
+      // Verify smooth monotonic decay past the analytical peak (~125 ms) to settle.
+      double prevMag = double.infinity;
+      for (int ms = 130; ms <= 420; ms += 10) {
+        final w = LiquidMorphPhysics.computeOpenContentWarp(
+          elapsedSeconds: ms / 1000.0,
+        );
+        final mag = -w.displacement;
+        expect(mag, greaterThanOrEqualTo(0.0));
+        expect(mag, lessThanOrEqualTo(prevMag + 1e-6),
+            reason:
+                'displacement magnitude must decay monotonically at ${ms}ms');
+        expect(w.bevel, greaterThanOrEqualTo(1.0));
+        prevMag = mag;
+      }
+    });
+
+    test('scales down proportionally for compact menus (< 180 pt)', () {
+      final full = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+        restingSize: const Size(250.0, 272.0),
+      );
+      final compact = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+        restingSize: const Size(220.0, 108.0),
+      );
+      final tiny = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+        restingSize: const Size(120.0, 60.0),
+      );
+
+      expect(compact.displacement.abs(),
+          closeTo(full.displacement.abs() * (108.0 / 180.0), 0.1));
+      expect(tiny.displacement.abs(),
+          closeTo(full.displacement.abs() * 0.45, 0.1));
+    });
+
+    test('attenuates on partial mid-close reopens and zeroes at progress = 1',
+        () {
+      final fresh = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+      );
+      final halfReopen = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.05,
+        openStartProgress: 0.5,
+      );
+      final alreadyOpen = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+        openStartProgress: 1.0,
+      );
+
+      expect(halfReopen.displacement, lessThan(0.0));
+      expect(halfReopen.displacement.abs(), lessThan(fresh.displacement.abs()));
+      expect(alreadyOpen.displacement, equals(0.0));
+      expect(alreadyOpen.bevel, equals(1.0));
+    });
+  });
 }

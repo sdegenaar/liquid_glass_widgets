@@ -177,6 +177,7 @@ class _LensContentWarpState extends State<LensContentWarp> {
             // shifts index or remounts when warping toggles, while avoiding
             // 1/255 alpha overdraw over the resting pill.
             child: ClipRect(
+              clipBehavior: warping ? Clip.hardEdge : Clip.none,
               child: Stack(
                 fit: StackFit.expand,
                 children: [

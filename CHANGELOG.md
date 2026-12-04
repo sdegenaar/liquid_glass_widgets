@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`GlassMenu` opening animation edge refraction (#593):** During the opening morph, `GlassMenu` now applies an inward-folding rim refraction pulse to its internal menu content via `LensContentWarp`, calibrated against live iOS 27.0 (`24A434`) `UIMenu` `AnimationKit.LensingSDFLayer` (`CASDFGlassDisplacementEffect`, `gradientOvalization = 0.5`, zero chromatic aberration; `RMSE = 0.068 pt` on `inputAmount` peaking at `−38.2 pt` and `0.152 pt` on rim `height` peaking at `46.2 pt` at `τ = 100 ms`). Automatically gated on `GlassQuality.premium`, Impeller shader filter support (`ImageFilter.isShaderFilterSupported`), reduced motion / reduced transparency, and non-opaque glass surfaces; automatically skipped on closing and nested submenus (matching UIKit), and settles to `ImageFiltered(enabled: false)` with `Clip.none` and zero GPU or alpha-overdraw cost at rest.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
