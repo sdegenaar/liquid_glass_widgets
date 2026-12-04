@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`morphFollowsFingerSideways` on `GlassModalSheet.show`:** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
