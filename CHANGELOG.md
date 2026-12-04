@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- Fixed faint stripes in `ProgressiveBlur` near its sharp edge, where text comes back into focus. Since 1.25.2 the blur spaced its taps 2 device pixels apart even where it used to space them closer. Taps are now never further apart than before 1.25.2, and still at most 2 device pixels apart for larger blurs.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
