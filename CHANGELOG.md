@@ -4,6 +4,11 @@
 
 - **Escape closes `GlassPopover` and `GlassMenu` (and `GlassPullDownButton`, `GlassBarItem.menu`, `GlassButtonGroupItem.menu`):** The `OverlayPortal` overlays now handle `DismissIntent` the way a barrier tap does, as routes already did. The open overlay takes focus and hands it back on close, unless focus sits in a text field outside it, so typing is never interrupted. `barrierDismissible: false` and `showDismissBarrier: false` keep the overlay open, an open submenu closes before its menu, and a popover inside a dialog closes before the dialog.
 - **Fixed misaligned / non-tapering `ProgressiveBlur` (`GlassScrollEdgeStyle.blur`) inside `GlassModalSheet`, `BackdropFilter`, `ShaderMask`, translucent `Opacity`, and `Clip.antiAliasWithSaveLayer` passes (#594):** `_RenderProgressiveBlur` previously passed root screen-space `origin` into `uRegionOriginPx`, causing `FlutterFragCoord() - uRegionOriginPx` to clamp to uniform maximum blur at the top edge (and zero blur at the bottom edge) whenever an enclosing compositor pass shifted `FlutterFragCoord()` to the sheet/pass origin. Extracted `findEnclosingBackdropPassRect()` (recognizing `RenderBackdropFilter`, own-layer `LiquidGlassRenderObject`, `RenderShaderMask`, translucent `RenderOpacity` / `RenderAnimatedOpacityMixin`, `Clip.antiAliasWithSaveLayer`, and `RenderTransform(filterQuality != null)`), updated `ProgressiveBlur` to express `uRegionOriginPx` in the enclosing pass's physical coordinates, and added composite-time pass reconciliation. Thanks to [@yuanzhihong1](https://github.com/yuanzhihong1) for the report and detailed screenshots.
+- Fixed faint repeated copies of text and thin lines near the strong edge of `ProgressiveBlur` at larger `maxSigma` values ([flutter/flutter#197664](https://github.com/flutter/flutter/issues/197664), #601). Blur taps are now at most 2 device pixels apart, and the number of taps follows the blur radius.
+
+## Other
+
+- `shaders/progressive_blur.frag` is now under the Flutter Authors' BSD-style license, the same as its copy in flutter/packages (`cupertino_ui`) (#601). The license text is in `THIRD_PARTY_NOTICES`.
 
 # 1.25.1
 
