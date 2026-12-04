@@ -31,7 +31,8 @@ import '../widgets/shared/glass_accessibility_scope.dart';
 ///   oscillator fitted to `_UILiquidLensView` stretches the pill on speed-up
 ///   ([maxDragStretch], [dragThinning]), relaxes back to rest at steady drag
 ///   speed, and squishes narrower while bulging vertically on deceleration or
-///   direction reversal.
+///   direction reversal. Set [dragVelocityThinning] to add opt-in sustained
+///   vertical flattening proportional to smoothed drag speed.
 ///
 /// Lengths are fractions of the lens width.
 @immutable
@@ -58,6 +59,7 @@ class IndicatorJellyPhysics {
     this.dragTrailingDuration = const Duration(milliseconds: 140),
     this.maxDragStretch = 0.12,
     this.dragThinning = 0.65,
+    this.dragVelocityThinning = 0.0,
   })  : assert(travelStretchBounce >= -1.0 && travelStretchBounce < 1.0,
             'travelStretchBounce must be in [-1.0, 1.0)'),
         assert(trailingBounce >= -1.0 && trailingBounce < 1.0,
@@ -66,7 +68,9 @@ class IndicatorJellyPhysics {
             'squishAnchor must be in [0.0, 1.0]'),
         assert(maxCompression >= 0.0 && maxCompression <= 0.9,
             'maxCompression must be in [0.0, 0.9]'),
-        assert(maxDragStretch >= 0.0, 'maxDragStretch must be non-negative');
+        assert(maxDragStretch >= 0.0, 'maxDragStretch must be non-negative'),
+        assert(dragVelocityThinning >= 0.0 && dragVelocityThinning <= 0.5,
+            'dragVelocityThinning must be in [0.0, 0.5]');
 
   /// The measured native motion (the default).
   static const IndicatorJellyPhysics native = IndicatorJellyPhysics();
@@ -138,6 +142,20 @@ class IndicatorJellyPhysics {
   /// Vertical thinning per unit of drag stretch.
   final double dragThinning;
 
+  /// Maximum opt-in vertical thinning fraction sustained by steady drag speed
+  /// (`0.0`–`0.5`).
+  ///
+  /// Defaults to `0.0` in [IndicatorJellyPhysics.native], matching measured
+  /// iOS 27 `_UILiquidLensView` traces where constant-velocity drags relax
+  /// back toward resting height (`scaleY ≈ 0.99`).
+  ///
+  /// Set a positive value (for example `0.14`) via [copyWith] to keep the
+  /// lens visibly flattened during fast steady scrubs — thinning increases
+  /// smoothly with smoothed drag speed via soft saturation toward this cap,
+  /// releases through zero on pause or direction reversal (so deceleration
+  /// bulge still reads cleanly), and decays to zero on finger lift.
+  final double dragVelocityThinning;
+
   SpringDescription get _travelStretchSpring =>
       SpringDescription.withDurationAndBounce(
         duration: travelStretchDuration,
@@ -186,6 +204,7 @@ class IndicatorJellyPhysics {
     Duration? dragTrailingDuration,
     double? maxDragStretch,
     double? dragThinning,
+    double? dragVelocityThinning,
   }) {
     return IndicatorJellyPhysics(
       enabled: enabled ?? this.enabled,
@@ -211,6 +230,7 @@ class IndicatorJellyPhysics {
       dragTrailingDuration: dragTrailingDuration ?? this.dragTrailingDuration,
       maxDragStretch: maxDragStretch ?? this.maxDragStretch,
       dragThinning: dragThinning ?? this.dragThinning,
+      dragVelocityThinning: dragVelocityThinning ?? this.dragVelocityThinning,
     );
   }
 
@@ -235,7 +255,8 @@ class IndicatorJellyPhysics {
       other.maxCompression == maxCompression &&
       other.dragTrailingDuration == dragTrailingDuration &&
       other.maxDragStretch == maxDragStretch &&
-      other.dragThinning == dragThinning;
+      other.dragThinning == dragThinning &&
+      other.dragVelocityThinning == dragVelocityThinning;
 
   @override
   int get hashCode => Object.hashAll([
@@ -258,6 +279,7 @@ class IndicatorJellyPhysics {
         dragTrailingDuration,
         maxDragStretch,
         dragThinning,
+        dragVelocityThinning,
       ]);
 }
 
@@ -326,6 +348,11 @@ class IndicatorJelly {
       ..translateByDouble(-center.dx, -center.dy, 0.0, 1.0);
   }
 
+  /// Reference drag speed (cells/second) at which opt-in
+  /// [IndicatorJellyPhysics.dragVelocityThinning] reaches ≈76% (`tanh(1)`) of
+  /// its cap, calibrated so both 2-tab and 5-tab scrubs respond smoothly.
+  static const double _velocityThinningRefSpeed = 4.0;
+
   /// Computes the deformation from the springs driven by
   /// `IndicatorJellyBuilder`.
   ///
@@ -344,6 +371,8 @@ class IndicatorJelly {
   ///   (positive = accelerating stretch, negative = decelerating/reversal
   ///   squish & vertical bulge). When `null` while [dragging], falls back to
   ///   trailing-edge lag from [lead] and [trail].
+  /// * [dragSpeed] — optional smoothed absolute drag speed in cells per second
+  ///   driving opt-in [IndicatorJellyPhysics.dragVelocityThinning].
   static IndicatorJelly resolve({
     required double lead,
     required double trail,
@@ -353,6 +382,7 @@ class IndicatorJelly {
     double stretch = 0.0,
     double flatten = 0.0,
     double? dragDeformation,
+    double dragSpeed = 0.0,
     IndicatorJellyPhysics physics = IndicatorJellyPhysics.native,
   }) {
     if (!physics.enabled ||
@@ -361,6 +391,7 @@ class IndicatorJelly {
         !trail.isFinite ||
         !stretch.isFinite ||
         !flatten.isFinite ||
+        !dragSpeed.isFinite ||
         (dragDeformation != null && !dragDeformation.isFinite)) {
       return identity;
     }
@@ -435,6 +466,12 @@ class IndicatorJelly {
         final past = (-1 - lead) * cells - left;
         if (past > 0) left += past;
       }
+    }
+
+    if (physics.dragVelocityThinning > 0 && dragSpeed > 0) {
+      final rawThinning = physics.dragVelocityThinning *
+          (dragSpeed / _velocityThinningRefSpeed);
+      scaleY -= _softLimit(rawThinning, physics.dragVelocityThinning);
     }
 
     return IndicatorJelly(
@@ -761,6 +798,7 @@ class _IndicatorJellyBuilderState extends State<IndicatorJellyBuilder>
       flatten: _flatten.value,
       dragDeformation:
           (widget.dragging || _dragOsc.isActive) ? _dragOsc.value : null,
+      dragSpeed: (widget.dragging || _dragOsc.isActive) ? _dragOsc.speed : 0.0,
       physics: _physics,
     );
   }
@@ -862,6 +900,8 @@ class _DragJellyOscillator {
   bool _primed = false;
 
   double get value => _u;
+
+  double get speed => _vSmooth.abs();
 
   bool get isActive =>
       _u.abs() >= 2e-4 ||

@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Opt-in steady-drag vertical thinning on `IndicatorJellyPhysics` (`dragVelocityThinning`) (#585):** Adds `dragVelocityThinning` (`0.0`–`0.5`, default `0.0`) to `IndicatorJellyPhysics` (plus optional `dragSpeed` on `IndicatorJelly.resolve`). `IndicatorJellyPhysics.native` stays faithful to measured iOS 27 `_UILiquidLensView` traces (where constant-velocity drags relax back toward resting height), while apps wanting sustained flattening during fast scrubs (e.g. two-tab bars) can opt in via `IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.14)`. Velocity thinning saturates smoothly with smoothed drag speed, releases through zero on pause or direction reversal so deceleration bulge stays crisp, and settles to zero idle ticks on finger lift.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
