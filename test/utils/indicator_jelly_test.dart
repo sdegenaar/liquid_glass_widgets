@@ -130,6 +130,81 @@ void main() {
       );
       expect(j.isIdentity, isTrue);
     });
+
+    test(
+        'dragVelocityThinning defaults to 0.0 on native and soft-limits '
+        'steady-drag vertical thinning when opted in', () {
+      expect(IndicatorJellyPhysics.native.dragVelocityThinning, 0.0);
+
+      // Native preset stays faithful to measured UIKit steady-drag relaxation
+      // (zero sustained velocity thinning when dragDeformation == 0).
+      final nativeSteady = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.0,
+        dragSpeed: 8.0,
+      );
+      expect(nativeSteady.isIdentity, isTrue);
+
+      final tuned =
+          IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.16);
+      final slow = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.0,
+        dragSpeed: 1.5,
+        physics: tuned,
+      );
+      final medium = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.0,
+        dragSpeed: 4.0,
+        physics: tuned,
+      );
+      final extreme = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.0,
+        dragSpeed: 1000.0,
+        physics: tuned,
+      );
+
+      expect(slow.scaleX, 1.0);
+      expect(slow.offsetX, 0.0);
+      expect(slow.scaleY, lessThan(1.0));
+      expect(medium.scaleY, lessThan(slow.scaleY));
+      expect(extreme.scaleY, lessThan(medium.scaleY));
+      // Soft-limited cleanly toward (1 - dragVelocityThinning).
+      expect(extreme.scaleY, closeTo(1.0 - 0.16, 1e-6));
+
+      // Non-finite dragSpeed safely falls back to identity.
+      expect(
+        IndicatorJelly.resolve(
+          lead: 0.0,
+          trail: 0.0,
+          itemCount: 5,
+          travelDirection: 1,
+          dragging: true,
+          dragDeformation: 0.0,
+          dragSpeed: double.nan,
+          physics: tuned,
+        ).isIdentity,
+        isTrue,
+      );
+    });
   });
 
   group('IndicatorJelly geometry', () {
@@ -186,6 +261,16 @@ void main() {
       expect(
         IndicatorJellyPhysics.native.copyWith(),
         IndicatorJellyPhysics.native,
+      );
+      final withVelThin =
+          IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.14);
+      expect(withVelThin.dragVelocityThinning, 0.14);
+      expect(withVelThin, isNot(IndicatorJellyPhysics.native));
+      expect(
+        withVelThin.hashCode,
+        IndicatorJellyPhysics.native
+            .copyWith(dragVelocityThinning: 0.14)
+            .hashCode,
       );
     });
 
@@ -390,6 +475,94 @@ void main() {
         () => IndicatorJellyPhysics(maxDragStretch: -0.1),
         throwsAssertionError,
       );
+      expect(
+        () => IndicatorJellyPhysics(dragVelocityThinning: -0.05),
+        throwsAssertionError,
+      );
+      expect(
+        () => IndicatorJellyPhysics(dragVelocityThinning: 0.51),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets(
+        'opt-in dragVelocityThinning sustains vertical flattening during '
+        'steady drag, bulges on stop, and settles cleanly with 0 idle frames',
+        (tester) async {
+      Future<({double steadyScaleY, double stopBulgeY, IndicatorJelly finalJ})>
+          runSteadyDrag(IndicatorJellyPhysics physics,
+              {int itemCount = 5}) async {
+        final jellies = <IndicatorJelly>[];
+        Widget build(double pos, bool dragging) => Directionality(
+              textDirection: TextDirection.ltr,
+              child: IndicatorJellyBuilder(
+                target: pos,
+                lead: pos,
+                itemCount: itemCount,
+                dragging: dragging,
+                physics: physics,
+                builder: (context, jelly, _) {
+                  jellies.add(jelly);
+                  return const SizedBox();
+                },
+              ),
+            );
+
+        await tester.pumpWidget(build(-1.0, false));
+        await tester.pumpWidget(build(-1.0, true), duration: _frame);
+
+        // Steady constant-velocity drag across the bar (~5 cells/s for ~0.75 s
+        // = 90 frames at 120 Hz) so the acceleration high-pass oscillator
+        // relaxes well before the end of the drag.
+        final cellsPerUnit = (itemCount - 1) / 2.0;
+        const speedCellsPerSec = 5.0;
+        final dt = _frame.inMicroseconds / Duration.microsecondsPerSecond;
+        final stepAlign = (speedCellsPerSec * dt) / cellsPerUnit;
+
+        double x = -1.0;
+        for (var i = 0; i < 90; i++) {
+          x += stepAlign;
+          await tester.pumpWidget(build(x, true), duration: _frame);
+        }
+        final steadyScaleY = jellies.last.scaleY;
+
+        // Hold still mid-drag -> deceleration squish + vertical bulge.
+        double maxBulgeY = 1.0;
+        for (var i = 0; i < 35; i++) {
+          await tester.pumpWidget(build(x, true), duration: _frame);
+          if (jellies.last.scaleY > maxBulgeY) maxBulgeY = jellies.last.scaleY;
+        }
+
+        // Release and settle -> ticker stops cleanly.
+        await tester.pumpWidget(build(x, false), duration: _frame);
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        return (
+          steadyScaleY: steadyScaleY,
+          stopBulgeY: maxBulgeY,
+          finalJ: jellies.last,
+        );
+      }
+
+      // Native preset relaxes back toward 1.0 at steady velocity.
+      final nativeRun = await runSteadyDrag(IndicatorJellyPhysics.native);
+      expect(nativeRun.steadyScaleY, greaterThan(0.985));
+      expect(nativeRun.finalJ.isIdentity, isTrue);
+
+      // Opt-in dragVelocityThinning stays visibly flattened during steady drag,
+      // still bulges vertically on deceleration, and returns cleanly to rest.
+      final flatPhysics =
+          IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.16);
+      final flatRun = await runSteadyDrag(flatPhysics);
+      expect(flatRun.steadyScaleY, lessThan(0.89));
+      expect(flatRun.stopBulgeY, greaterThan(1.04));
+      expect(flatRun.finalJ.isIdentity, isTrue);
+
+      // Works consistently on 2-tab bars as well.
+      final twoTabRun = await runSteadyDrag(flatPhysics, itemCount: 2);
+      expect(twoTabRun.steadyScaleY, lessThan(0.89));
+      expect(twoTabRun.finalJ.isIdentity, isTrue);
     });
 
     testWidgets('mid-flight reduceMotion toggle snaps immediately and stops',
