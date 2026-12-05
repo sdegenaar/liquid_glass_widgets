@@ -2443,11 +2443,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // and non-opaque glass surfaces. Mounted stably while the menu overlay is
     // open so its child list never remounts when the warp settles; at rest
     // lift == 0 disables ImageFiltered with zero GPU/clip/overdraw overhead.
-    final bool shaderFilterSupported =
-        GlassMenu.debugOpenWarpSupported ?? ImageFilter.isShaderFilterSupported;
     final bool canUseOpenWarp = effectiveQuality == GlassQuality.premium &&
         !widget.platformViewBackdrop &&
-        shaderFilterSupported &&
+        LensContentWarp.isMenuOpenWarpSupported &&
         !a11y.reduceMotion &&
         !a11y.reduceTransparency &&
         !_morphController.disableAnimations &&
@@ -2463,6 +2461,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         ? LiquidMorphPhysics.computeOpenContentWarp(
             elapsedSeconds: phaseT,
             restingSize: Size(menuWidth, _targetBodyHeight()),
+            currentSize: Size(currentWidth, currentHeight),
             openStartProgress: _morphController.openStartProgress,
           )
         : (displacement: 0.0, bevel: 1.0);

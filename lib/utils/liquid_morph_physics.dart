@@ -625,18 +625,31 @@ class LiquidMorphPhysics {
   /// Smoothly fades to exact `0.0` by `τ = 0.40 s` (`elapsedSeconds = 0.42 s`)
   /// so a settled menu disables its `ImageFilter` with zero visual pop and
   /// strict zero resting overhead. Compact menus (`min(w, h) < 180 pt`) scale
-  /// proportionally down to `0.45×` so tiny popups do not invert their center.
+  /// proportionally down to `0.45×`, and when [currentSize] is supplied, both
+  /// `|displacement|` (`≤ 0.45 × min(currentSize)`) and `bevel`
+  /// (`≤ 0.50 × min(currentSize)`) are clamped to the live platter dimensions
+  /// so `morphFromZero: true` and small live frames never invert or blank the
+  /// lens center. Mid-close reopens (`openStartProgress > 0`) ramp from `0.0`
+  /// via `1 − exp(−22·t)` for C⁰ continuity with the zero-warp close phase.
   static ({double displacement, double bevel}) computeOpenContentWarp({
     required double elapsedSeconds,
     Size restingSize = const Size(250.0, 272.0),
+    Size? currentSize,
     double openStartProgress = 0.0,
   }) {
-    final remaining = 1.0 - openStartProgress.clamp(0.0, 1.0);
+    final clampedStart = openStartProgress.clamp(0.0, 1.0);
+    final remaining = 1.0 - clampedStart;
     if (remaining <= 0.001) {
       return (displacement: 0.0, bevel: 1.0);
     }
+    final liveMin = currentSize != null
+        ? math.min(currentSize.width, currentSize.height)
+        : math.min(restingSize.width, restingSize.height);
+    if (liveMin <= 2.0) {
+      return (displacement: 0.0, bevel: 1.0);
+    }
     final tau = elapsedSeconds +
-        openStartProgress.clamp(0.0, 1.0) * _openWarpSettleSeconds -
+        clampedStart * _openWarpSettleSeconds -
         _openOnsetLagSeconds;
     if (tau <= 0.0 || tau >= _openWarpSettleSeconds) {
       return (displacement: 0.0, bevel: 1.0);
@@ -649,9 +662,13 @@ class LiquidMorphPhysics {
     final minResting = math.min(restingSize.width, restingSize.height);
     final sizeScale =
         minResting > 0.0 ? (minResting / 180.0).clamp(0.45, 1.0) : 1.0;
-    final scale = tailFade * remaining * sizeScale;
+    final reopenRamp = clampedStart > 0.001
+        ? 1.0 - math.exp(-22.0 * math.max(0.0, elapsedSeconds))
+        : 1.0;
+    final scale = tailFade * remaining * sizeScale * reopenRamp;
 
-    final mag = _openWarpDisplacementAmp * pulse * scale;
+    final rawMag = _openWarpDisplacementAmp * pulse * scale;
+    final mag = math.min(rawMag, liveMin * 0.45);
     if (mag < 0.05) {
       return (displacement: 0.0, bevel: 1.0);
     }
@@ -660,7 +677,7 @@ class LiquidMorphPhysics {
             scale;
     return (
       displacement: -mag,
-      bevel: math.max(rawBevel, 1.0),
+      bevel: math.max(math.min(rawBevel, liveMin * 0.5), 1.0),
     );
   }
 

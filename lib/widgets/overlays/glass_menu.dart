@@ -413,11 +413,6 @@ class GlassMenu extends StatefulWidget {
 
   @override
   State<GlassMenu> createState() => _GlassMenuState();
-
-  /// Test hook overriding `ImageFilter.isShaderFilterSupported` for opening
-  /// edge refraction tests on headless test runners without Impeller.
-  @visibleForTesting
-  static bool? debugOpenWarpSupported;
 }
 
 /// Drives a [GlassMenu] imperatively, bypassing the trigger tap.

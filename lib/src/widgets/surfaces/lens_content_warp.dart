@@ -80,10 +80,20 @@ class LensContentWarp extends StatefulWidget {
     }();
   }
 
+  /// Test hook overriding `ImageFilter.isShaderFilterSupported` for `GlassMenu`
+  /// opening edge refraction tests on headless test runners without Impeller.
+  @visibleForTesting
+  static bool? debugMenuOpenWarpSupported;
+
+  /// Whether shader-backed `GlassMenu` opening edge refraction is available.
+  static bool get isMenuOpenWarpSupported =>
+      debugMenuOpenWarpSupported ?? ui.ImageFilter.isShaderFilterSupported;
+
   @visibleForTesting
   static void resetForTesting() {
     _program = null;
     _loading = null;
+    debugMenuOpenWarpSupported = null;
   }
 
   @override

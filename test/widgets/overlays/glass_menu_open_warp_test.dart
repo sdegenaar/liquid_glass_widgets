@@ -8,7 +8,7 @@ import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart
 
 void main() {
   tearDown(() {
-    GlassMenu.debugOpenWarpSupported = null;
+    LensContentWarp.debugMenuOpenWarpSupported = null;
   });
 
   List<Widget> sampleItems({bool includeSubmenu = false}) => [
@@ -55,6 +55,7 @@ void main() {
     bool? reduceMotion,
     bool? reduceTransparency,
     bool includeSubmenu = false,
+    bool morphFromZero = false,
   }) {
     Widget body = Align(
       alignment: Alignment.topRight,
@@ -65,6 +66,7 @@ void main() {
           quality: quality,
           platformViewBackdrop: platformViewBackdrop,
           opaqueColor: opaqueColor,
+          morphFromZero: morphFromZero,
           triggerBuilder: (context, toggle) => GlassButton(
             icon: const Icon(CupertinoIcons.ellipsis),
             onTap: toggle,
@@ -93,7 +95,7 @@ void main() {
       'applies calibrated inward LensContentWarp mid-open and settles to '
       'strict zero cost without remounting menu content',
       (tester) async {
-        GlassMenu.debugOpenWarpSupported = true;
+        LensContentWarp.debugMenuOpenWarpSupported = true;
         final controller = GlassMenuController();
 
         await tester.pumpWidget(buildHost(controller: controller));
@@ -163,21 +165,21 @@ void main() {
         expect(settledWarp.lift, equals(0.0));
         expect(settledWarp.optics.enabled, isFalse);
 
-        final filter = tester.widget<ImageFiltered>(
-          find.descendant(
-            of: find.byType(LensContentWarp),
-            matching: find.byType(ImageFiltered),
-          ),
-        );
-        expect(filter.enabled, isFalse);
-
+        // Inspect LensContentWarp's own ClipPath -> ImageFiltered -> ClipRect
+        // chain (descendant SingleChildScrollView may mount its own
+        // StretchingOverscrollIndicator ImageFiltered under Impeller).
         final clipPath = tester.widget<ClipPath>(
-          find.descendant(
-            of: find.byType(LensContentWarp),
-            matching: find.byType(ClipPath),
-          ),
+          find
+              .descendant(
+                of: find.byType(LensContentWarp),
+                matching: find.byType(ClipPath),
+              )
+              .first,
         );
         expect(clipPath.clipBehavior, equals(Clip.none));
+
+        final filter = clipPath.child! as ImageFiltered;
+        expect(filter.enabled, isFalse);
 
         final clipRect = filter.child! as ClipRect;
         expect(clipRect.clipBehavior, equals(Clip.none));
@@ -200,7 +202,7 @@ void main() {
     testWidgets(
       'keeps LensContentWarp disabled throughout close animation',
       (tester) async {
-        GlassMenu.debugOpenWarpSupported = true;
+        LensContentWarp.debugMenuOpenWarpSupported = true;
         final controller = GlassMenuController();
 
         await tester.pumpWidget(buildHost(controller: controller));
@@ -246,7 +248,7 @@ void main() {
 
     testWidgets('omits LensContentWarp on GlassQuality.standard',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -257,7 +259,7 @@ void main() {
 
     testWidgets('omits LensContentWarp on GlassQuality.minimal',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -268,7 +270,7 @@ void main() {
 
     testWidgets('omits LensContentWarp when shader filters are unsupported',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = false;
+      LensContentWarp.debugMenuOpenWarpSupported = false;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -279,7 +281,7 @@ void main() {
 
     testWidgets('omits LensContentWarp when platformViewBackdrop is true',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -290,7 +292,7 @@ void main() {
 
     testWidgets('omits LensContentWarp under MediaQuery disableAnimations',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -302,7 +304,7 @@ void main() {
     testWidgets(
         'omits LensContentWarp under GlassAccessibilityScope reduceMotion',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -313,7 +315,7 @@ void main() {
 
     testWidgets('omits LensContentWarp under reduceTransparency',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -324,7 +326,7 @@ void main() {
 
     testWidgets('omits LensContentWarp when opaqueColor is provided',
         (tester) async {
-      GlassMenu.debugOpenWarpSupported = true;
+      LensContentWarp.debugMenuOpenWarpSupported = true;
       final c = GlassMenuController();
       await expectNoOpenWarp(
         tester,
@@ -339,7 +341,7 @@ void main() {
       'preserves GlassBackdropGroup eligibility when closed and isolates '
       'open menu overlay with GlassBackdropGroup(enabled: false)',
       (tester) async {
-        GlassMenu.debugOpenWarpSupported = true;
+        LensContentWarp.debugMenuOpenWarpSupported = true;
         final controller = GlassMenuController();
 
         await tester.pumpWidget(
@@ -410,7 +412,7 @@ void main() {
       'composes with OverlayEscapeScope and nested submenus (zero warp on '
       'submenu cards, Escape pops submenu before closing root menu)',
       (tester) async {
-        GlassMenu.debugOpenWarpSupported = true;
+        LensContentWarp.debugMenuOpenWarpSupported = true;
         final controller = GlassMenuController();
 
         await tester.pumpWidget(
@@ -460,6 +462,54 @@ void main() {
         await tester.pumpAndSettle();
         expect(controller.isOpen, isFalse);
         expect(find.byType(LensContentWarp), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'morphFromZero: true keeps displacement and bevel bounded within live '
+      'LensContentWarp dimensions across every opening frame',
+      (tester) async {
+        LensContentWarp.debugMenuOpenWarpSupported = true;
+        final controller = GlassMenuController();
+
+        await tester.pumpWidget(
+          buildHost(controller: controller, morphFromZero: true),
+        );
+        await tester.pumpAndSettle();
+
+        controller.open();
+        var sawActiveWarp = false;
+        for (var i = 0; i < 20; i++) {
+          await tester.pump(const Duration(milliseconds: 16));
+          final warpFinder = find.byType(LensContentWarp);
+          if (warpFinder.evaluate().isNotEmpty) {
+            final warp = tester.widget<LensContentWarp>(warpFinder);
+            final size = tester.getSize(warpFinder);
+            final minSide = size.width < size.height ? size.width : size.height;
+            if (warp.lift > 0.5) {
+              sawActiveWarp = true;
+              expect(
+                warp.optics.contentDisplacement.abs(),
+                lessThanOrEqualTo(minSide * 0.45 + 0.5),
+                reason:
+                    'Frame $i: displacement must stay within 45% of live $size',
+              );
+              expect(
+                warp.optics.contentBevel,
+                lessThanOrEqualTo(minSide * 0.5 + 0.5),
+                reason: 'Frame $i: bevel must stay within 50% of live $size',
+              );
+            }
+          }
+        }
+        expect(sawActiveWarp, isTrue);
+
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<LensContentWarp>(find.byType(LensContentWarp)).lift,
+          equals(0.0),
+        );
+        expect(tester.binding.hasScheduledFrame, isFalse);
       },
     );
   });

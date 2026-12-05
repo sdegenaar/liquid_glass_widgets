@@ -1344,6 +1344,13 @@ void main() {
       final fresh = LiquidMorphPhysics.computeOpenContentWarp(
         elapsedSeconds: 0.12,
       );
+      // C0 continuity: at elapsedSeconds == 0.0 on a mid-close reopen, warp
+      // starts smoothly at 0.0 (matching the zero-warp close phase) rather than
+      // popping instantaneously to a large inward displacement.
+      final reopenFrame0 = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.0,
+        openStartProgress: 0.5,
+      );
       final halfReopen = LiquidMorphPhysics.computeOpenContentWarp(
         elapsedSeconds: 0.05,
         openStartProgress: 0.5,
@@ -1353,10 +1360,38 @@ void main() {
         openStartProgress: 1.0,
       );
 
+      expect(reopenFrame0.displacement, equals(0.0));
       expect(halfReopen.displacement, lessThan(0.0));
       expect(halfReopen.displacement.abs(), lessThan(fresh.displacement.abs()));
       expect(alreadyOpen.displacement, equals(0.0));
       expect(alreadyOpen.bevel, equals(1.0));
+    });
+
+    test(
+        'clamps displacement and bevel to live currentSize so small frames '
+        'never invert or blank the lens center', () {
+      // Degenerate / sub-2pt early frames disable warp safely.
+      for (final tiny in const [Size.zero, Size(1.5, 40.0), Size(40.0, 2.0)]) {
+        final w = LiquidMorphPhysics.computeOpenContentWarp(
+          elapsedSeconds: 0.12,
+          currentSize: tiny,
+        );
+        expect(w.displacement, equals(0.0));
+        expect(w.bevel, equals(1.0));
+      }
+
+      // Small live frame (e.g. morphFromZero early inflate at 30x30) clamps
+      // |displacement| <= 0.45 * minSide and bevel <= 0.50 * minSide.
+      final smallLive = LiquidMorphPhysics.computeOpenContentWarp(
+        elapsedSeconds: 0.12,
+        restingSize: const Size(250.0, 272.0),
+        currentSize: const Size(30.0, 30.0),
+      );
+      expect(smallLive.displacement, lessThan(0.0));
+      expect(
+          smallLive.displacement.abs(), lessThanOrEqualTo(30.0 * 0.45 + 1e-9));
+      expect(smallLive.bevel, lessThanOrEqualTo(30.0 * 0.5 + 1e-9));
+      expect(smallLive.bevel, greaterThanOrEqualTo(1.0));
     });
   });
 }
