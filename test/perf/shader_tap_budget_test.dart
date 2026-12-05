@@ -323,13 +323,17 @@ void main() {
       expect(bilinear, contains('clamp(uv, halfTexel'));
     });
 
-    test('progressive_blur stops at 3*sigma with taps at most 2 px apart', () {
+    test('progressive_blur stops at 3*sigma with taps never wider than 2 px',
+        () {
       expect(progBlur, contains('const float kMaxStride = 2.0;'));
       expect(progBlur, contains('float reach = 3.0 * sigma;'));
       expect(
         progBlur,
-        contains(
-            'float taps = min(ceil(reach / kMaxStride), float(kMaxTaps));'),
+        contains('float stride = clamp(reach / 24.0, 1.0, kMaxStride);'),
+      );
+      expect(
+        progBlur,
+        contains('float taps = min(ceil(reach / stride), float(kMaxTaps));'),
       );
       expect(progBlur, contains('if (float(i) > taps) {'));
     });
