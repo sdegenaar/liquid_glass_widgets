@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -6,11 +7,13 @@ Widget _wrapScrollView(
   List<Widget> slivers, {
   Brightness brightness = Brightness.light,
   ScrollController? controller,
+  Axis scrollDirection = Axis.vertical,
   bool reverse = false,
   CupertinoUserInterfaceLevelData? elevation,
 }) {
   Widget body = CustomScrollView(
     controller: controller,
+    scrollDirection: scrollDirection,
     reverse: reverse,
     slivers: slivers,
   );
@@ -635,6 +638,408 @@ void main() {
         expect(selected0, isTrue);
         expect(
             find.byIcon(CupertinoIcons.checkmark_circle_fill), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      '.fixedExtent paints non-interactive separator behind row so bottom '
+      'edge taps reach the tile and swipe drawers cover the hairline',
+      (tester) async {
+        var tileTapped = false;
+        var sepTapped = false;
+
+        await tester.pumpWidget(
+          _wrapScrollView([
+            SliverGlassGroupedSection.fixedExtent(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              itemExtent: 56,
+              itemCount: 2,
+              itemBuilder: (_, index) => GlassListTile(
+                key: ValueKey('fixed-row-$index'),
+                title: Text('Row $index'),
+                onTap: () {
+                  if (index == 0) tileTapped = true;
+                },
+              ),
+              separatorBuilder: (_, __) => GestureDetector(
+                onTap: () => sepTapped = true,
+                child: const SizedBox(height: 16),
+              ),
+            ),
+          ]),
+        );
+
+        // Separator sits BEFORE row in Stack (paints behind row & swipe
+        // drawers) and is wrapped in IgnorePointer.
+        final rowStack = tester.widget<Stack>(
+          find
+              .descendant(
+                of: find.byType(SliverFixedExtentList),
+                matching: find.byType(Stack),
+              )
+              .first,
+        );
+        expect(rowStack.children, hasLength(2));
+        expect(rowStack.children.first, isA<Positioned>());
+        expect((rowStack.children.first as Positioned).child,
+            isA<IgnorePointer>());
+        expect(rowStack.children.last, isA<InheritedGlassSectionRow>());
+
+        // Tapping right on the bottom 4 px edge (over the 16 px custom
+        // separator) still hits the GlassListTile and never the separator.
+        final tileRect = tester.getRect(find.byType(GlassListTile).first);
+        await tester.tapAt(Offset(tileRect.center.dx, tileRect.bottom - 4.0));
+        await tester.pump();
+        expect(tileTapped, isTrue);
+        expect(sepTapped, isFalse);
+      },
+    );
+  });
+
+  group('SliverGlassGroupedSection scroll stability, isolation & reverse', () {
+    testWidgets(
+      'keeps tall glass backdrop height strictly constant across scroll '
+      'positions so Impeller geometry mattes never rebuild mid-scroll',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapScrollView(
+            [
+              const SliverToBoxAdapter(child: SizedBox(height: 200)),
+              SliverGlassGroupedSection.fixedExtent(
+                surfaceStyle: GlassSurfaceStyle.glass,
+                quality: GlassQuality.minimal,
+                margin: EdgeInsets.zero,
+                itemExtent: 56,
+                itemCount: 100,
+                itemBuilder: (_, index) =>
+                    GlassListTile(title: Text('Stable $index')),
+              ),
+              const SliverToBoxAdapter(child: SizedBox(height: 200)),
+            ],
+            controller: scrollController,
+          ),
+        );
+
+        final viewportHeight =
+            tester.getSize(find.byType(CustomScrollView)).height;
+        // Default glass radius is 12 -> edgePad = max(24, 64) = 64.
+        final expectedConstantHeight = viewportHeight + 2.0 * 64.0;
+        final glassBox =
+            tester.renderObject<RenderBox>(find.byType(AdaptiveGlass));
+
+        final maxScroll = scrollController.position.maxScrollExtent;
+        final probeOffsets = <double>[
+          0.0,
+          100.0,
+          200.0,
+          230.0,
+          264.0,
+          1500.0,
+          maxScroll - 300.0,
+          maxScroll - 100.0,
+          maxScroll,
+        ];
+
+        for (final offset in probeOffsets) {
+          scrollController.jumpTo(offset);
+          await tester.pump();
+          expect(
+            glassBox.size.height,
+            closeTo(expectedConstantHeight, 0.5),
+            reason:
+                'Backdrop height changed at scroll=$offset (would thrash SDF '
+                'geometry matte texture on Impeller).',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'keeps short glass sections grouped in ancestor LiquidGlassLayer, '
+      'auto-promotes tall sections to useOwnLayer with zero frame-0 bleed, '
+      'and isolates unbounded sections immediately',
+      (tester) async {
+        // 1. Short section inside LiquidGlassLayer stays grouped (useOwnLayer: false).
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: LiquidGlassLayer(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverGlassGroupedSection.fixedExtent(
+                      surfaceStyle: GlassSurfaceStyle.glass,
+                      quality: GlassQuality.minimal,
+                      margin: EdgeInsets.zero,
+                      itemExtent: 50,
+                      itemCount: 3,
+                      itemBuilder: (_, i) =>
+                          GlassListTile(title: Text('Short $i')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+        final shortGlass =
+            tester.widget<AdaptiveGlass>(find.byType(AdaptiveGlass));
+        expect(shortGlass.useOwnLayer, isFalse);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 2. Tall section inside LiquidGlassLayer with useOwnLayer: false clamps
+        //    tightly to visibleRect on frame 0 (zero overhang bleed), then
+        //    promotes to useOwnLayer: true on frame 1 with ClipRectLayer.
+        await tester.pumpWidget(
+          CupertinoApp(
+            key: const ValueKey('tall-in-layer'),
+            home: CupertinoPageScaffold(
+              child: LiquidGlassLayer(
+                child: CustomScrollView(
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 150)),
+                    SliverGlassGroupedSection.fixedExtent(
+                      surfaceStyle: GlassSurfaceStyle.glass,
+                      quality: GlassQuality.minimal,
+                      margin: EdgeInsets.zero,
+                      itemExtent: 56,
+                      itemCount: 100,
+                      itemBuilder: (_, i) =>
+                          GlassListTile(title: Text('Tall $i')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final viewportHeight =
+            tester.getSize(find.byType(CustomScrollView)).height;
+        final frame0Box =
+            tester.renderObject<RenderBox>(find.byType(AdaptiveGlass));
+        // Frame 0: visible height is viewportHeight - 150 (no overhang past sliver).
+        expect(frame0Box.size.height, closeTo(viewportHeight - 150.0, 0.5));
+
+        // Frame 1: promoted to own layer with constant buffered backdrop + clip.
+        await tester.pump();
+        final promotedGlass =
+            tester.widget<AdaptiveGlass>(find.byType(AdaptiveGlass));
+        expect(promotedGlass.useOwnLayer, isTrue);
+        expect(
+          frame0Box.size.height,
+          closeTo(viewportHeight + 128.0, 0.5),
+        );
+        expect(
+          tester.layers.whereType<ClipRectLayer>(),
+          isNotEmpty,
+        );
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        // 3. Unbounded section (itemCount: null) starts in own layer on frame 0.
+        await tester.pumpWidget(
+          CupertinoApp(
+            key: const ValueKey('unbounded-in-layer'),
+            home: CupertinoPageScaffold(
+              child: LiquidGlassLayer(
+                child: CustomScrollView(
+                  slivers: [
+                    SliverGlassGroupedSection.builder(
+                      surfaceStyle: GlassSurfaceStyle.glass,
+                      quality: GlassQuality.minimal,
+                      itemBuilder: (_, i) =>
+                          GlassListTile(title: Text('Unbounded $i')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        final unboundedGlass =
+            tester.widget<AdaptiveGlass>(find.byType(AdaptiveGlass));
+        expect(unboundedGlass.useOwnLayer, isTrue);
+      },
+    );
+
+    testWidgets(
+      'aligns glass backdrop, clipping, and row corners accurately when '
+      'scrolled in reverse: true (AxisDirection.up) and horizontal reverse '
+      '(AxisDirection.left)',
+      (tester) async {
+        final captured = <int, BorderRadius?>{};
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          _wrapScrollView(
+            [
+              SliverGlassGroupedSection.fixedExtent(
+                surfaceStyle: GlassSurfaceStyle.glass,
+                quality: GlassQuality.minimal,
+                clipBehavior: Clip.antiAlias,
+                margin: EdgeInsets.zero,
+                itemExtent: 50,
+                itemCount: 40,
+                itemBuilder: (_, index) => Builder(
+                  builder: (context) {
+                    captured[index] = InheritedGlassSectionRow.maybeOf(context);
+                    return GlassListTile(title: Text('Rev $index'));
+                  },
+                ),
+              ),
+            ],
+            controller: scrollController,
+            reverse: true,
+          ),
+        );
+
+        final viewportRect = tester.getRect(find.byType(CustomScrollView));
+        final glassBox =
+            tester.renderObject<RenderBox>(find.byType(AdaptiveGlass));
+
+        // Item 0 sits at the bottom of a reversed vertical list -> bottom corners.
+        expect(
+          captured[0],
+          const BorderRadius.vertical(bottom: Radius.circular(12)),
+        );
+        // Backdrop covers the entire visible viewport and aligns its bottom
+        // edge with the viewport bottom (item 0's true trailing edge).
+        final bgRectAtStart =
+            glassBox.localToGlobal(Offset.zero) & glassBox.size;
+        expect(bgRectAtStart.bottom, closeTo(viewportRect.bottom, 0.5));
+        expect(bgRectAtStart.top, lessThanOrEqualTo(viewportRect.top));
+
+        // Mid-list scroll: backdrop covers full viewport with overhang on both sides.
+        scrollController.jumpTo(500);
+        await tester.pump();
+        final bgRectMid = glassBox.localToGlobal(Offset.zero) & glassBox.size;
+        expect(bgRectMid.top, lessThan(viewportRect.top));
+        expect(bgRectMid.bottom, greaterThan(viewportRect.bottom));
+        expect(
+          glassBox.size.height,
+          closeTo(viewportRect.height + 128.0, 0.5),
+        );
+
+        // Scroll all the way to the top (item 39): item 39 gets top corners and
+        // backdrop top aligns cleanly with viewport top.
+        scrollController.jumpTo(scrollController.position.maxScrollExtent);
+        await tester.pump();
+        expect(
+          captured[39],
+          const BorderRadius.vertical(top: Radius.circular(12)),
+        );
+        final bgRectEnd = glassBox.localToGlobal(Offset.zero) & glassBox.size;
+        expect(bgRectEnd.top, closeTo(viewportRect.top, 0.5));
+        expect(bgRectEnd.bottom, greaterThanOrEqualTo(viewportRect.bottom));
+
+        // Horizontal reverse (AxisDirection.left): vertical GlassDivider &
+        // horizontal right/left row corners.
+        final horizCaptured = <int, BorderRadius?>{};
+        final horizController = ScrollController();
+        addTearDown(horizController.dispose);
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            key: const ValueKey('horiz-reverse-app'),
+            home: CupertinoPageScaffold(
+              child: CustomScrollView(
+                controller: horizController,
+                scrollDirection: Axis.horizontal,
+                reverse: true,
+                slivers: [
+                  SliverGlassGroupedSection.fixedExtent(
+                    surfaceStyle: GlassSurfaceStyle.glass,
+                    quality: GlassQuality.minimal,
+                    clipBehavior: Clip.antiAlias,
+                    margin: EdgeInsets.zero,
+                    itemExtent: 120,
+                    itemCount: 20,
+                    itemBuilder: (_, index) => Builder(
+                      builder: (context) {
+                        horizCaptured[index] =
+                            InheritedGlassSectionRow.maybeOf(context);
+                        return Center(child: Text('H $index'));
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          horizCaptured[0],
+          const BorderRadius.horizontal(right: Radius.circular(12)),
+        );
+        final firstDivider =
+            tester.widget<GlassDivider>(find.byType(GlassDivider).first);
+        expect(firstDivider.axis, Axis.vertical);
+
+        horizController.jumpTo(horizController.position.maxScrollExtent);
+        await tester.pump();
+        expect(
+          horizCaptured[19],
+          const BorderRadius.horizontal(left: Radius.circular(12)),
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'scrolls GlassQuality.premium tall glass section inside LiquidGlassLayer '
+      'cleanly under both Skia and Impeller with constant backdrop height',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: LiquidGlassLayer(
+                child: CustomScrollView(
+                  controller: scrollController,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                    SliverGlassGroupedSection.fixedExtent(
+                      surfaceStyle: GlassSurfaceStyle.glass,
+                      quality: GlassQuality.premium,
+                      margin: EdgeInsets.zero,
+                      itemExtent: 56,
+                      itemCount: 80,
+                      itemBuilder: (_, index) =>
+                          GlassListTile(title: Text('Premium $index')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        // Settle promotion to own layer & shader pre-warm.
+        await tester.pumpAndSettle();
+
+        final viewportHeight =
+            tester.getSize(find.byType(CustomScrollView)).height;
+        final expectedHeight = viewportHeight + 128.0;
+        final glassBox =
+            tester.renderObject<RenderBox>(find.byType(AdaptiveGlass));
+        final glassWidget =
+            tester.widget<AdaptiveGlass>(find.byType(AdaptiveGlass));
+        expect(glassWidget.useOwnLayer, isTrue);
+        expect(glassBox.size.height, closeTo(expectedHeight, 0.5));
+
+        for (final pos in [100.0, 200.0, 1200.0, 3000.0]) {
+          scrollController.jumpTo(pos);
+          await tester.pump();
+          expect(glassBox.size.height, closeTo(expectedHeight, 0.5));
+        }
+        expect(tester.takeException(), isNull);
       },
     );
   });

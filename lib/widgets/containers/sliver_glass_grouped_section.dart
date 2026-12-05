@@ -8,6 +8,7 @@ import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
 import '../shared/adaptive_glass.dart';
+import '../shared/glass_isolation_scope.dart';
 import '../shared/glass_solid_surface.dart';
 import '../shared/inherited_liquid_glass.dart';
 import 'glass_container.dart';
@@ -97,10 +98,13 @@ class SliverGlassGroupedSection extends StatelessWidget {
   ///
   /// Every row occupies exactly [itemExtent] logical pixels along the main
   /// axis. Separators (from [separatorBuilder] or the default [GlassDivider])
-  /// are positioned at the trailing edge of each non-final row's slot so the
-  /// fixed extent invariant is preserved and row interactions (such as
-  /// [GlassListTile] swipe actions and context-menu lift previews) exclude the
-  /// separator.
+  /// are positioned non-interactively behind the trailing edge of each
+  /// non-final row's slot so the fixed extent invariant is preserved, swipe
+  /// drawers and press highlights paint cleanly over separators, and row
+  /// interactions (such as [GlassListTile] swipe actions and context-menu lift
+  /// previews) exclude the separator. Pass [itemCount] whenever the list length
+  /// is finite so the final row receives rounded trailing corners and omits the
+  /// trailing separator.
   const SliverGlassGroupedSection.fixedExtent({
     super.key,
     required double this.itemExtent,
@@ -135,6 +139,10 @@ class SliverGlassGroupedSection extends StatelessWidget {
   final NullableIndexedWidgetBuilder itemBuilder;
 
   /// Total number of items in the section, or `null` for an unbounded list.
+  ///
+  /// Whenever the list length is finite, prefer supplying [itemCount] so the
+  /// final row receives rounded trailing [InheritedGlassSectionRow] corners and
+  /// [SliverGlassGroupedSection.fixedExtent] omits the trailing separator.
   final int? itemCount;
 
   /// Optional fixed main-axis extent per row for
@@ -196,8 +204,13 @@ class SliverGlassGroupedSection extends StatelessWidget {
 
   /// Whether the glass backdrop creates its own glass layer.
   ///
-  /// Defaults to `false` (grouped mode). Ignored when [surfaceStyle] is
-  /// [GlassSurfaceStyle.solid].
+  /// Defaults to `false` (grouped mode) so short sections batch cleanly into an
+  /// enclosing [LiquidGlassLayer]. Sections taller than the viewport (or
+  /// unbounded lists with `itemCount == null`) automatically promote to their
+  /// own layer so viewport overhang clipping never bleeds outside section
+  /// bounds; set `useOwnLayer: true` explicitly to skip the initial layout
+  /// promotion on known-tall glass sections inside a [LiquidGlassLayer].
+  /// Ignored when [surfaceStyle] is [GlassSurfaceStyle.solid].
   final bool useOwnLayer;
 
   /// Rendering quality for the glass backdrop.
@@ -287,11 +300,38 @@ class SliverGlassGroupedSection extends StatelessWidget {
     return (top: radius, bottom: radius, maxRadius: fallback);
   }
 
-  Widget _defaultSeparator(BuildContext context, int index) {
-    return GlassDivider(
-      indent: dividerIndent ?? 16.0,
-      endIndent: surfaceStyle == GlassSurfaceStyle.solid ? 16.0 : 0.0,
-    );
+  Widget _defaultSeparator(
+    BuildContext context,
+    int index, {
+    required Axis axis,
+  }) {
+    final double indent = dividerIndent ?? 16.0;
+    final double endIndent =
+        surfaceStyle == GlassSurfaceStyle.solid ? 16.0 : 0.0;
+    return axis == Axis.horizontal
+        ? GlassDivider.vertical(indent: indent, endIndent: endIndent)
+        : GlassDivider(indent: indent, endIndent: endIndent);
+  }
+
+  BorderRadius _rowCorners({
+    required bool isFirst,
+    required bool isLast,
+    required Radius topCorner,
+    required Radius bottomCorner,
+    required AxisDirection scrollDirection,
+  }) {
+    final Radius startRadius = isFirst ? topCorner : Radius.zero;
+    final Radius endRadius = isLast ? bottomCorner : Radius.zero;
+    return switch (scrollDirection) {
+      AxisDirection.down =>
+        BorderRadius.vertical(top: startRadius, bottom: endRadius),
+      AxisDirection.up =>
+        BorderRadius.vertical(top: endRadius, bottom: startRadius),
+      AxisDirection.right =>
+        BorderRadius.horizontal(left: startRadius, right: endRadius),
+      AxisDirection.left =>
+        BorderRadius.horizontal(left: endRadius, right: startRadius),
+    };
   }
 
   Widget? _wrapRow(
@@ -299,6 +339,8 @@ class SliverGlassGroupedSection extends StatelessWidget {
     int index, {
     required Radius topCorner,
     required Radius bottomCorner,
+    required AxisDirection scrollDirection,
+    bool attachLocalKey = true,
   }) {
     final child = itemBuilder(context, index);
     if (child == null) return null;
@@ -307,10 +349,13 @@ class SliverGlassGroupedSection extends StatelessWidget {
     final bool isLast = itemCount != null && index == itemCount! - 1;
     final Key? childKey = child.key;
     return InheritedGlassSectionRow(
-      key: childKey is LocalKey ? childKey : null,
-      corners: BorderRadius.vertical(
-        top: isFirst ? topCorner : Radius.zero,
-        bottom: isLast ? bottomCorner : Radius.zero,
+      key: attachLocalKey && childKey is LocalKey ? childKey : null,
+      corners: _rowCorners(
+        isFirst: isFirst,
+        isLast: isLast,
+        topCorner: topCorner,
+        bottomCorner: bottomCorner,
+        scrollDirection: scrollDirection,
       ),
       child: child,
     );
@@ -320,8 +365,11 @@ class SliverGlassGroupedSection extends StatelessWidget {
     BuildContext context, {
     required Radius topCorner,
     required Radius bottomCorner,
+    required AxisDirection scrollDirection,
   }) {
-    final effectiveSeparatorBuilder = separatorBuilder ?? _defaultSeparator;
+    final Axis axis = axisDirectionToAxis(scrollDirection);
+    final IndexedWidgetBuilder effectiveSeparatorBuilder = separatorBuilder ??
+        (BuildContext ctx, int idx) => _defaultSeparator(ctx, idx, axis: axis);
 
     if (itemExtent != null) {
       return SliverFixedExtentList.builder(
@@ -332,26 +380,59 @@ class SliverGlassGroupedSection extends StatelessWidget {
         addRepaintBoundaries: addRepaintBoundaries,
         addSemanticIndexes: addSemanticIndexes,
         itemBuilder: (context, index) {
+          final bool isLast = itemCount != null && index == itemCount! - 1;
           final row = _wrapRow(
             context,
             index,
             topCorner: topCorner,
             bottomCorner: bottomCorner,
+            scrollDirection: scrollDirection,
+            attachLocalKey: isLast,
           );
           if (row == null) return null;
-          final bool isLast = itemCount != null && index == itemCount! - 1;
-          if (isLast) return row;
-          return Stack(
-            key: row.key,
-            fit: StackFit.expand,
-            children: [
-              row,
-              Positioned(
+          if (isLast || row is GlassDivider) return row;
+
+          // Position the separator non-interactively behind the row at its
+          // trailing main-axis edge so it never intercepts taps, never paints
+          // over open GlassSwipeActions drawers or press highlights, and works
+          // across vertical, reversed, and horizontal scroll views.
+          final Widget separator = IgnorePointer(
+            child: effectiveSeparatorBuilder(context, index),
+          );
+          final Widget positionedSeparator = switch (scrollDirection) {
+            AxisDirection.down => Positioned(
                 left: 0,
                 right: 0,
                 bottom: 0,
-                child: effectiveSeparatorBuilder(context, index),
+                child: separator,
               ),
+            AxisDirection.up => Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: separator,
+              ),
+            AxisDirection.right => Positioned(
+                top: 0,
+                bottom: 0,
+                right: 0,
+                child: separator,
+              ),
+            AxisDirection.left => Positioned(
+                top: 0,
+                bottom: 0,
+                left: 0,
+                child: separator,
+              ),
+          };
+          final Key? innerKey =
+              row is InheritedGlassSectionRow ? row.child.key : row.key;
+          return Stack(
+            key: innerKey is LocalKey ? innerKey : null,
+            fit: StackFit.expand,
+            children: [
+              positionedSeparator,
+              row,
             ],
           );
         },
@@ -369,6 +450,7 @@ class SliverGlassGroupedSection extends StatelessWidget {
         index,
         topCorner: topCorner,
         bottomCorner: bottomCorner,
+        scrollDirection: scrollDirection,
       ),
       separatorBuilder: effectiveSeparatorBuilder,
     );
@@ -412,6 +494,8 @@ class SliverGlassGroupedSection extends StatelessWidget {
     final corners = _resolveCorners(effectiveShape);
     final edgePad = math.max(corners.maxRadius * 2.0, 64.0);
     final textDirection = Directionality.maybeOf(context);
+    final AxisDirection scrollDirection =
+        Scrollable.maybeOf(context)?.axisDirection ?? AxisDirection.down;
 
     Widget? cardSliver;
     if (hasItems) {
@@ -428,6 +512,7 @@ class SliverGlassGroupedSection extends StatelessWidget {
         context,
         topCorner: corners.top,
         bottomCorner: corners.bottom,
+        scrollDirection: scrollDirection,
       );
 
       if (effectiveClipBehavior != Clip.none) {
@@ -463,21 +548,13 @@ class SliverGlassGroupedSection extends StatelessWidget {
           sliver: inheritedSliver,
         );
       } else {
-        cardSliver = _SliverGlassBackdrop(
+        cardSliver = _SliverGlassBackdropHost(
           edgeBleed: edgePad,
-          background: ExcludeSemantics(
-            child: IgnorePointer(
-              child: AdaptiveGlass(
-                shape: effectiveShape,
-                settings: effectiveSettings,
-                quality: effectiveQuality,
-                useOwnLayer: useOwnLayer,
-                clipBehavior: Clip.none,
-                allowElevation: false,
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
+          shape: effectiveShape,
+          settings: effectiveSettings,
+          quality: effectiveQuality,
+          useOwnLayer: useOwnLayer,
+          unbounded: itemCount == null,
           sliver: inheritedSliver,
         );
       }
@@ -499,6 +576,112 @@ class SliverGlassGroupedSection extends StatelessWidget {
       sliver: group,
     );
   }
+}
+
+/// Computes the full-extent and visible-extent rectangles of a [RenderSliver]
+/// in its local paint coordinate space (where `(0, 0)` corresponds to the
+/// `offset` argument passed to [RenderSliver.paint]).
+///
+/// Mirrors Flutter's `RenderSliver.getMaxPaintRect()` directly so this widget
+/// compiles on the Flutter `3.41.0` floor (where `getMaxPaintRect` did not yet
+/// exist) while handling all four [AxisDirection]s and both [GrowthDirection]s
+/// (`reverse: true`, `center` slivers, and horizontal scroll views).
+({Rect fullRect, Rect visibleRect}) _sliverPaintRects(
+  SliverConstraints constraints,
+  SliverGeometry geometry,
+) {
+  if (geometry == SliverGeometry.zero || geometry.paintExtent <= 0.0) {
+    return (fullRect: Rect.zero, visibleRect: Rect.zero);
+  }
+  final double paintExtent = geometry.paintExtent;
+  final double maxLeading = math.max(
+    0.0,
+    geometry.scrollExtent - geometry.maxScrollObstructionExtent,
+  );
+  final double leadingOffset = constraints.scrollOffset.clamp(0.0, maxLeading);
+
+  double maxPaintExtent = geometry.maxPaintExtent;
+  if (maxPaintExtent.isInfinite) {
+    maxPaintExtent = constraints.scrollOffset +
+        geometry.cacheExtent +
+        constraints.cacheOrigin;
+  }
+  // Guard against transient SliverList estimateMaxScrollOffset underestimates
+  // so `visibleRect` is always contained within `fullRect`.
+  maxPaintExtent = math.max(
+    maxPaintExtent,
+    leadingOffset + geometry.paintOrigin + paintExtent,
+  );
+  final double crossAxisExtent =
+      geometry.crossAxisExtent ?? constraints.crossAxisExtent;
+
+  final Rect forwardFull;
+  final Rect forwardVisible;
+  if (constraints.axis == Axis.vertical) {
+    forwardFull = Rect.fromLTWH(
+      0.0,
+      -leadingOffset,
+      crossAxisExtent,
+      maxPaintExtent,
+    );
+    forwardVisible = Rect.fromLTWH(
+      0.0,
+      geometry.paintOrigin,
+      crossAxisExtent,
+      paintExtent,
+    );
+  } else {
+    forwardFull = Rect.fromLTWH(
+      -leadingOffset,
+      0.0,
+      maxPaintExtent,
+      crossAxisExtent,
+    );
+    forwardVisible = Rect.fromLTWH(
+      geometry.paintOrigin,
+      0.0,
+      paintExtent,
+      crossAxisExtent,
+    );
+  }
+
+  return switch (applyGrowthDirectionToAxisDirection(
+    constraints.axisDirection,
+    constraints.growthDirection,
+  )) {
+    AxisDirection.down || AxisDirection.right => (
+        fullRect: forwardFull,
+        visibleRect: forwardVisible,
+      ),
+    AxisDirection.up => (
+        fullRect: Rect.fromLTRB(
+          forwardFull.left,
+          paintExtent - forwardFull.bottom,
+          forwardFull.right,
+          paintExtent - forwardFull.top,
+        ),
+        visibleRect: Rect.fromLTRB(
+          forwardVisible.left,
+          paintExtent - forwardVisible.bottom,
+          forwardVisible.right,
+          paintExtent - forwardVisible.top,
+        ),
+      ),
+    AxisDirection.left => (
+        fullRect: Rect.fromLTRB(
+          paintExtent - forwardFull.right,
+          forwardFull.top,
+          paintExtent - forwardFull.left,
+          forwardFull.bottom,
+        ),
+        visibleRect: Rect.fromLTRB(
+          paintExtent - forwardVisible.right,
+          forwardVisible.top,
+          paintExtent - forwardVisible.left,
+          forwardVisible.bottom,
+        ),
+      ),
+  };
 }
 
 /// Clips a sliver's painted output to [shape] using viewport-clamped path
@@ -594,22 +777,15 @@ class _RenderSliverShapeClip extends RenderProxySliver {
       return;
     }
 
-    final Rect fullRect = getMaxPaintRect();
     final SliverGeometry geo = child!.geometry!;
-    final Rect visibleBounds;
+    final (:Rect fullRect, :Rect visibleRect) =
+        _sliverPaintRects(constraints, geo);
     final Rect boundedShapeRect;
 
     if (constraints.axis == Axis.vertical) {
-      final double visibleTop = geo.paintOrigin;
-      final double visibleBottom = visibleTop + geo.paintExtent;
-      final double top = math.max(fullRect.top, visibleTop - _edgePad);
-      final double bottom = math.min(fullRect.bottom, visibleBottom + _edgePad);
-      visibleBounds = Rect.fromLTRB(
-        fullRect.left,
-        visibleTop,
-        fullRect.right,
-        visibleBottom,
-      );
+      final double top = math.max(fullRect.top, visibleRect.top - _edgePad);
+      final double bottom =
+          math.min(fullRect.bottom, visibleRect.bottom + _edgePad);
       boundedShapeRect = Rect.fromLTRB(
         fullRect.left,
         top,
@@ -617,16 +793,9 @@ class _RenderSliverShapeClip extends RenderProxySliver {
         math.max(top, bottom),
       );
     } else {
-      final double visibleLeft = geo.paintOrigin;
-      final double visibleRight = visibleLeft + geo.paintExtent;
-      final double left = math.max(fullRect.left, visibleLeft - _edgePad);
-      final double right = math.min(fullRect.right, visibleRight + _edgePad);
-      visibleBounds = Rect.fromLTRB(
-        visibleLeft,
-        fullRect.top,
-        visibleRight,
-        fullRect.bottom,
-      );
+      final double left = math.max(fullRect.left, visibleRect.left - _edgePad);
+      final double right =
+          math.min(fullRect.right, visibleRect.right + _edgePad);
       boundedShapeRect = Rect.fromLTRB(
         left,
         fullRect.top,
@@ -642,7 +811,7 @@ class _RenderSliverShapeClip extends RenderProxySliver {
     layer = context.pushClipPath(
       needsCompositing,
       offset,
-      visibleBounds,
+      visibleRect,
       path,
       super.paint,
       clipBehavior: _clipBehavior,
@@ -653,25 +822,108 @@ class _RenderSliverShapeClip extends RenderProxySliver {
 
 enum _GlassSliverSlot { background, sliver }
 
+/// Manages automatic own-layer promotion for tall glass sections inside an
+/// ancestor [LiquidGlassLayer].
+///
+/// Short sections (`fullExtent <= viewportExtent + 2 * edgeBleed`) never
+/// overhang their visible sliver bounds, so they stay grouped in the enclosing
+/// [LiquidGlassLayer] when `useOwnLayer: false`. Tall sections need a
+/// [ClipRectLayer] to trim their off-screen overhang, which cannot clip an
+/// ancestor [RenderLiquidGlassLayer]; this host promotes tall sections to
+/// `useOwnLayer: true` (while clamping the single transition frame tightly to
+/// visible bounds so overhang never bleeds).
+class _SliverGlassBackdropHost extends StatefulWidget {
+  const _SliverGlassBackdropHost({
+    required this.edgeBleed,
+    required this.shape,
+    required this.settings,
+    required this.quality,
+    required this.useOwnLayer,
+    required this.unbounded,
+    required this.sliver,
+  });
+
+  final double edgeBleed;
+  final LiquidShape shape;
+  final LiquidGlassSettings settings;
+  final GlassQuality quality;
+  final bool useOwnLayer;
+  final bool unbounded;
+  final Widget sliver;
+
+  @override
+  State<_SliverGlassBackdropHost> createState() =>
+      _SliverGlassBackdropHostState();
+}
+
+class _SliverGlassBackdropHostState extends State<_SliverGlassBackdropHost> {
+  bool _promotedToOwnLayer = false;
+
+  void _handleRequireOwnLayer() {
+    if (_promotedToOwnLayer) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_promotedToOwnLayer) {
+        setState(() => _promotedToOwnLayer = true);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasAncestorLayer =
+        InheritedGeometryRenderLink.of(context) != null;
+    final bool effectiveUseOwnLayer = widget.useOwnLayer ||
+        widget.unbounded ||
+        _promotedToOwnLayer ||
+        !hasAncestorLayer ||
+        GlassIsolationScope.isIsolated(context);
+
+    return _SliverGlassBackdrop(
+      edgeBleed: widget.edgeBleed,
+      isOwnLayer: effectiveUseOwnLayer,
+      onRequireOwnLayer: _handleRequireOwnLayer,
+      background: ExcludeSemantics(
+        child: IgnorePointer(
+          child: AdaptiveGlass(
+            shape: widget.shape,
+            settings: widget.settings,
+            quality: widget.quality,
+            useOwnLayer: effectiveUseOwnLayer,
+            clipBehavior: Clip.none,
+            allowElevation: false,
+            child: const SizedBox.expand(),
+          ),
+        ),
+      ),
+      sliver: widget.sliver,
+    );
+  }
+}
+
 /// Hosts a viewport-bounded [RenderBox] glass surface ([background]) behind a
 /// lazy [RenderSliver] list ([sliver]).
 ///
 /// For sections shorter than `viewportMainAxisExtent + 2 * edgeBleed`, the
 /// backdrop is laid out at the section's exact `scrollExtent` (matching
 /// [GlassGroupedSection] with zero geometry-matte rebuilds while scrolling).
-/// For taller or unbounded lists, the backdrop is strictly clamped to
-/// `paintExtent + topOverhang + bottomOverhang <= viewportMainAxisExtent + 2 * edgeBleed`
-/// and clipped only on overhanging main-axis edges so GPU/shader memory stays
-/// O(viewport) and exterior cross-axis drop shadows remain intact.
+/// For taller or unbounded lists, the backdrop is held at a constant
+/// `viewportMainAxisExtent + 2 * edgeBleed` extent and translated via
+/// `_bgOffset`, clipping only overhanging main-axis edges so GPU/shader memory
+/// stays O(viewport), geometry mattes never rebuild during scroll, and
+/// exterior cross-axis drop shadows remain intact.
 class _SliverGlassBackdrop extends SlottedMultiChildRenderObjectWidget<
     _GlassSliverSlot, RenderObject> {
   const _SliverGlassBackdrop({
     required this.edgeBleed,
+    required this.isOwnLayer,
+    required this.onRequireOwnLayer,
     required this.background,
     required this.sliver,
   });
 
   final double edgeBleed;
+  final bool isOwnLayer;
+  final VoidCallback onRequireOwnLayer;
   final Widget background;
   final Widget sliver;
 
@@ -686,7 +938,11 @@ class _SliverGlassBackdrop extends SlottedMultiChildRenderObjectWidget<
 
   @override
   _RenderSliverGlassBackdrop createRenderObject(BuildContext context) {
-    return _RenderSliverGlassBackdrop(edgeBleed: edgeBleed);
+    return _RenderSliverGlassBackdrop(
+      edgeBleed: edgeBleed,
+      isOwnLayer: isOwnLayer,
+      onRequireOwnLayer: onRequireOwnLayer,
+    );
   }
 
   @override
@@ -694,16 +950,25 @@ class _SliverGlassBackdrop extends SlottedMultiChildRenderObjectWidget<
     BuildContext context,
     _RenderSliverGlassBackdrop renderObject,
   ) {
-    renderObject.edgeBleed = edgeBleed;
+    renderObject
+      ..edgeBleed = edgeBleed
+      ..isOwnLayer = isOwnLayer
+      ..onRequireOwnLayer = onRequireOwnLayer;
   }
 }
 
 class _RenderSliverGlassBackdrop extends RenderSliver
     with SlottedContainerRenderObjectMixin<_GlassSliverSlot, RenderObject> {
-  _RenderSliverGlassBackdrop({required double edgeBleed})
-      : _edgeBleed = edgeBleed;
+  _RenderSliverGlassBackdrop({
+    required double edgeBleed,
+    required bool isOwnLayer,
+    required VoidCallback onRequireOwnLayer,
+  })  : _edgeBleed = edgeBleed,
+        _isOwnLayer = isOwnLayer,
+        _onRequireOwnLayer = onRequireOwnLayer;
 
   static const double _kShadowCrossPad = 64.0;
+  static const double _kOverhangEpsilon = 1e-3;
 
   double _edgeBleed;
   set edgeBleed(double value) {
@@ -711,6 +976,21 @@ class _RenderSliverGlassBackdrop extends RenderSliver
     _edgeBleed = value;
     markNeedsLayout();
   }
+
+  bool _isOwnLayer;
+  set isOwnLayer(bool value) {
+    if (_isOwnLayer == value) return;
+    _isOwnLayer = value;
+    if (!value) _hasNotifiedOwnLayer = false;
+    markNeedsLayout();
+  }
+
+  VoidCallback _onRequireOwnLayer;
+  set onRequireOwnLayer(VoidCallback value) {
+    _onRequireOwnLayer = value;
+  }
+
+  bool _hasNotifiedOwnLayer = false;
 
   RenderBox? get _background =>
       childForSlot(_GlassSliverSlot.background) as RenderBox?;
@@ -762,65 +1042,91 @@ class _RenderSliverGlassBackdrop extends RenderSliver
       return;
     }
 
-    final Rect fullRect = getMaxPaintRect();
+    final (:Rect fullRect, :Rect visibleRect) =
+        _sliverPaintRects(constraints, geo);
     final double viewportExtent = constraints.viewportMainAxisExtent.isFinite
         ? constraints.viewportMainAxisExtent
         : geo.paintExtent;
-    final double maxBackdropExtent = viewportExtent + 2.0 * _edgeBleed;
+    final double maxBackdropExtent =
+        math.max(viewportExtent, geo.paintExtent) + 2.0 * _edgeBleed;
 
     final Rect bgRect;
     if (constraints.axis == Axis.vertical) {
-      final double visibleTop = geo.paintOrigin;
-      final double visibleBottom = visibleTop + geo.paintExtent;
+      final double fullStart = fullRect.top;
+      final double fullEnd = fullRect.bottom;
+      final double visStart = visibleRect.top;
+      final double visEnd = visibleRect.bottom;
       if (fullRect.height <= maxBackdropExtent) {
         bgRect = fullRect;
         _bgOverhangClip = null;
+      } else if (!_isOwnLayer) {
+        // Grouped inside an ancestor LiquidGlassLayer: a descendant
+        // ClipRectLayer cannot clip the ancestor pass, so clamp tightly to
+        // visibleRect on this frame (zero bleed) and promote to own-layer.
+        bgRect = visibleRect;
+        _bgOverhangClip = null;
+        if (!_hasNotifiedOwnLayer) {
+          _hasNotifiedOwnLayer = true;
+          _onRequireOwnLayer();
+        }
       } else {
-        final double top = math.max(fullRect.top, visibleTop - _edgeBleed);
-        final double bottom =
-            math.min(fullRect.bottom, visibleBottom + _edgeBleed);
-        bgRect = Rect.fromLTRB(
-          fullRect.left,
-          top,
-          fullRect.right,
-          math.max(top, bottom),
+        // Hold height strictly constant at `maxBackdropExtent` and only
+        // translate `_bgOffset` during scroll so the Impeller SDF matte
+        // texture never rebuilds frame-by-frame.
+        final double maxStart =
+            math.max(fullStart, fullEnd - maxBackdropExtent);
+        final double bgStart = (visStart - _edgeBleed).clamp(
+          fullStart,
+          maxStart,
         );
-        final bool clippedTop = top > fullRect.top;
-        final bool clippedBottom = bottom < fullRect.bottom;
-        if (clippedTop || clippedBottom) {
+        final double bgEnd = bgStart + maxBackdropExtent;
+        bgRect = Rect.fromLTRB(fullRect.left, bgStart, fullRect.right, bgEnd);
+
+        final bool overhangStart = bgStart < visStart - _kOverhangEpsilon;
+        final bool overhangEnd = bgEnd > visEnd + _kOverhangEpsilon;
+        if (overhangStart || overhangEnd) {
           _bgOverhangClip = Rect.fromLTRB(
             fullRect.left - _kShadowCrossPad,
-            clippedTop ? visibleTop : visibleTop - _kShadowCrossPad,
+            overhangStart ? visStart : visStart - _kShadowCrossPad,
             fullRect.right + _kShadowCrossPad,
-            clippedBottom ? visibleBottom : visibleBottom + _kShadowCrossPad,
+            overhangEnd ? visEnd : visEnd + _kShadowCrossPad,
           );
         } else {
           _bgOverhangClip = null;
         }
       }
     } else {
-      final double visibleLeft = geo.paintOrigin;
-      final double visibleRight = visibleLeft + geo.paintExtent;
+      final double fullStart = fullRect.left;
+      final double fullEnd = fullRect.right;
+      final double visStart = visibleRect.left;
+      final double visEnd = visibleRect.right;
       if (fullRect.width <= maxBackdropExtent) {
         bgRect = fullRect;
         _bgOverhangClip = null;
+      } else if (!_isOwnLayer) {
+        bgRect = visibleRect;
+        _bgOverhangClip = null;
+        if (!_hasNotifiedOwnLayer) {
+          _hasNotifiedOwnLayer = true;
+          _onRequireOwnLayer();
+        }
       } else {
-        final double left = math.max(fullRect.left, visibleLeft - _edgeBleed);
-        final double right =
-            math.min(fullRect.right, visibleRight + _edgeBleed);
-        bgRect = Rect.fromLTRB(
-          left,
-          fullRect.top,
-          math.max(left, right),
-          fullRect.bottom,
+        final double maxStart =
+            math.max(fullStart, fullEnd - maxBackdropExtent);
+        final double bgStart = (visStart - _edgeBleed).clamp(
+          fullStart,
+          maxStart,
         );
-        final bool clippedLeft = left > fullRect.left;
-        final bool clippedRight = right < fullRect.right;
-        if (clippedLeft || clippedRight) {
+        final double bgEnd = bgStart + maxBackdropExtent;
+        bgRect = Rect.fromLTRB(bgStart, fullRect.top, bgEnd, fullRect.bottom);
+
+        final bool overhangStart = bgStart < visStart - _kOverhangEpsilon;
+        final bool overhangEnd = bgEnd > visEnd + _kOverhangEpsilon;
+        if (overhangStart || overhangEnd) {
           _bgOverhangClip = Rect.fromLTRB(
-            clippedLeft ? visibleLeft : visibleLeft - _kShadowCrossPad,
+            overhangStart ? visStart : visStart - _kShadowCrossPad,
             fullRect.top - _kShadowCrossPad,
-            clippedRight ? visibleRight : visibleRight + _kShadowCrossPad,
+            overhangEnd ? visEnd : visEnd + _kShadowCrossPad,
             fullRect.bottom + _kShadowCrossPad,
           );
         } else {
