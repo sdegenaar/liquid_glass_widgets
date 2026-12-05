@@ -2,7 +2,11 @@
 
 ## Features
 
-- **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded `AdaptiveGlass` backdrop so tall or infinite lists never blow up shader/texture memory.
+- **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded, constant-height `AdaptiveGlass` backdrop (auto-isolating tall sections inside `LiquidGlassLayer`) so tall or infinite lists never blow up shader/texture memory or thrash geometry mattes while scrolling.
+
+## Bug Fixes
+
+- Fixed faint stripes in `ProgressiveBlur` near its sharp edge, where text comes back into focus. Since 1.25.2 the blur spaced its taps 2 device pixels apart even where it used to space them closer. Taps are now never further apart than before 1.25.2, and still at most 2 device pixels apart for larger blurs.
 
 # 1.25.2
 
