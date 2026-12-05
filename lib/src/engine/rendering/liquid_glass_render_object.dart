@@ -25,6 +25,13 @@ import '../render_liquid_glass_geometry.dart';
 import '../shader_image_filter.dart';
 import '../snap_rect_to_pixels.dart';
 
+@pragma('vm:prefer-inline')
+bool _isImageFilterTransform(RenderObject cursor) =>
+    cursor is RenderTransform &&
+    cursor.filterQuality != null &&
+    cursor.child != null &&
+    cursor.hasSize;
+
 /// Returns the nearest ancestor [RenderTransform] of [node] that paints via an
 /// [ImageFilterLayer] (`filterQuality != null`), such as Flutter's
 /// `CupertinoSheetRoute` `ScaleTransition`.
@@ -36,11 +43,8 @@ import '../snap_rect_to_pixels.dart';
 RenderTransform? findEnclosingImageFilterTransform(RenderObject node) {
   RenderObject? cursor = node.parent;
   while (cursor != null) {
-    if (cursor is RenderTransform &&
-        cursor.filterQuality != null &&
-        cursor.child != null &&
-        cursor.hasSize) {
-      return cursor;
+    if (_isImageFilterTransform(cursor)) {
+      return cursor as RenderTransform;
     }
     cursor = cursor.parent;
   }
@@ -87,6 +91,137 @@ Size _rootSurfaceSizeOf(RenderObject node) => switch (node.owner?.rootNode) {
       _ => Size.zero,
     };
 
+@pragma('vm:prefer-inline')
+Rect? _boundedPassLocalRect(
+  RenderObject cursor, {
+  required bool passedThroughGlassShape,
+}) {
+  if (cursor is RenderBackdropFilter && cursor.hasSize) {
+    // Flutter's BackdropFilter opens a pass scoped to its own logical size.
+    return Offset.zero & cursor.size;
+  }
+  if (cursor is LiquidGlassRenderObject) {
+    if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
+      return cursor.backdropPassClipRectLocal;
+    }
+    return null;
+  }
+  if (cursor is RenderShaderMask && cursor.hasSize) {
+    return Offset.zero & cursor.size;
+  }
+  return _saveLayerClipRect(cursor);
+}
+
+@pragma('vm:prefer-inline')
+bool _isTranslucentAlpha(double opacity) {
+  final alpha = ui.Color.getAlphaFromOpacity(opacity);
+  return alpha > 0 && alpha < 255;
+}
+
+@pragma('vm:prefer-inline')
+bool _isTranslucentOpacityNode(RenderObject cursor) {
+  if (cursor is RenderOpacity) {
+    return _isTranslucentAlpha(cursor.opacity);
+  }
+  if (cursor is RenderSliverOpacity) {
+    return _isTranslucentAlpha(cursor.opacity);
+  }
+  if (cursor is RenderAnimatedOpacityMixin) {
+    return _isTranslucentAlpha(cursor.opacity.value);
+  }
+  return false;
+}
+
+/// Shared single-pass ancestor walk used by [findEnclosingBackdropPassRect],
+/// [hasEnclosingTranslucentOpacity], and
+/// [LiquidGlassRenderObject.resolveEnclosingPassForComposite].
+({Rect? passRect, bool inOpacityPass}) _walkEnclosingPass(
+  RenderObject node, {
+  required Size? rootSurfaceSize,
+  required bool includeOpacityAsPassRect,
+  required bool suppressPassRectInOpacity,
+  required bool computePassRect,
+}) {
+  RenderObject? cursor = node.parent;
+  bool passedThroughGlassShape = false;
+  RenderObject? passNode;
+  Rect? passLocal;
+  RenderTransform? filterTransform;
+  bool inOpacityPass = false;
+  bool hitBoundedBackdrop = false;
+
+  while (cursor != null) {
+    if (_isImageFilterTransform(cursor)) {
+      filterTransform = cursor as RenderTransform;
+      break;
+    }
+    if (!hitBoundedBackdrop) {
+      if (cursor is RenderLiquidGlass) {
+        passedThroughGlassShape = true;
+      } else {
+        final local = _boundedPassLocalRect(
+          cursor,
+          passedThroughGlassShape: passedThroughGlassShape,
+        );
+        if (cursor is LiquidGlassRenderObject) {
+          passedThroughGlassShape = false;
+        }
+        if (local != null) {
+          hitBoundedBackdrop = true;
+          if (passNode == null) {
+            passNode = cursor;
+            passLocal = local;
+          }
+          if (!computePassRect) {
+            return (passRect: null, inOpacityPass: false);
+          }
+        } else if (_isTranslucentOpacityNode(cursor)) {
+          inOpacityPass = true;
+          if (!computePassRect) {
+            return (passRect: null, inOpacityPass: true);
+          }
+          if (includeOpacityAsPassRect &&
+              passNode == null &&
+              cursor is RenderBox &&
+              cursor.hasSize) {
+            passNode = cursor;
+            passLocal = Offset.zero & cursor.size;
+          }
+        }
+      }
+    }
+    cursor = cursor.parent;
+  }
+
+  if (!computePassRect) {
+    return (passRect: null, inOpacityPass: inOpacityPass);
+  }
+  if (inOpacityPass && suppressPassRectInOpacity) {
+    return (passRect: null, inOpacityPass: true);
+  }
+  if (passNode != null) {
+    final global = MatrixUtils.transformRect(
+      passNode.getTransformTo(filterTransform?.child),
+      passLocal!,
+    );
+    final surfaceSize = filterTransform != null
+        ? filterTransform.size
+        : (rootSurfaceSize ?? _rootSurfaceSizeOf(node));
+    // Coverage never exceeds the enclosing surface.
+    return (
+      passRect: global.intersect(Offset.zero & surfaceSize),
+      inOpacityPass: inOpacityPass,
+    );
+  }
+  if (filterTransform != null) {
+    return (
+      passRect: Offset.zero & filterTransform.size,
+      inOpacityPass: inOpacityPass,
+    );
+  }
+  return (passRect: null, inOpacityPass: inOpacityPass);
+}
+
 /// Logical rect of the nearest enclosing Impeller compositor pass that a
 /// [BackdropFilterLayer] inside [node] samples from, or `null` when that pass
 /// is the root surface.
@@ -112,126 +247,33 @@ Rect? findEnclosingBackdropPassRect(
   RenderObject node, {
   Size? rootSurfaceSize,
   bool includeOpacity = true,
-}) {
-  RenderObject? cursor = node.parent;
-  bool passedThroughGlassShape = false;
-  RenderObject? passNode;
-  Rect? passLocal;
-  RenderTransform? filterTransform;
-  while (cursor != null) {
-    if (cursor is RenderTransform &&
-        cursor.filterQuality != null &&
-        cursor.child != null &&
-        cursor.hasSize) {
-      filterTransform = cursor;
-      break;
-    }
-    if (passNode == null) {
-      Rect? local;
-      if (cursor is RenderBackdropFilter && cursor.hasSize) {
-        // Flutter's BackdropFilter opens a pass scoped to its own logical size.
-        local = Offset.zero & cursor.size;
-      } else if (cursor is RenderLiquidGlass) {
-        passedThroughGlassShape = true;
-      } else if (cursor is LiquidGlassRenderObject) {
-        if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
-          local = cursor.backdropPassClipRectLocal;
-        }
-        passedThroughGlassShape = false;
-      } else if (cursor is RenderShaderMask && cursor.hasSize) {
-        local = Offset.zero & cursor.size;
-      } else if (includeOpacity && cursor is RenderOpacity && cursor.hasSize) {
-        final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity);
-        if (alpha > 0 && alpha < 255) {
-          local = Offset.zero & cursor.size;
-        }
-      } else if (includeOpacity &&
-          cursor is RenderAnimatedOpacityMixin &&
-          cursor is RenderBox) {
-        final RenderBox box = cursor as RenderBox;
-        if (box.hasSize) {
-          final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity.value);
-          if (alpha > 0 && alpha < 255) {
-            local = Offset.zero & box.size;
-          }
-        }
-      } else if (_saveLayerClipRect(cursor) case final clipRect?) {
-        local = clipRect;
-      }
-      if (local != null) {
-        passNode = cursor;
-        passLocal = local;
-      }
-    }
-    cursor = cursor.parent;
-  }
-  if (passNode != null) {
-    final global = MatrixUtils.transformRect(
-      passNode.getTransformTo(filterTransform?.child),
-      passLocal!,
-    );
-    final surfaceSize = filterTransform != null
-        ? filterTransform.size
-        : (rootSurfaceSize ?? _rootSurfaceSizeOf(node));
-    // Coverage never exceeds the enclosing surface.
-    return global.intersect(Offset.zero & surfaceSize);
-  }
-  if (filterTransform != null) {
-    return Offset.zero & filterTransform.size;
-  }
-  return null;
-}
+}) =>
+    _walkEnclosingPass(
+      node,
+      rootSurfaceSize: rootSurfaceSize,
+      includeOpacityAsPassRect: includeOpacity,
+      suppressPassRectInOpacity: false,
+      computePassRect: true,
+    ).passRect;
 
 /// Returns `true` when [node] sits inside an enclosing translucent
-/// [RenderOpacity] or [RenderAnimatedOpacityMixin] (`0 < alpha < 255`) closer
-/// than any bounded backdrop pass ([RenderBackdropFilter], own-layer
-/// [LiquidGlassRenderObject], or [RenderTransform] with `filterQuality != null`).
+/// [RenderOpacity], [RenderSliverOpacity], or [RenderAnimatedOpacityMixin]
+/// (`0 < alpha < 255`) closer than any bounded backdrop pass
+/// ([RenderBackdropFilter], own-layer [LiquidGlassRenderObject], or
+/// [RenderTransform] with `filterQuality != null`).
 ///
 /// Impeller allocates `OpacityLayer` as an unbounded tight-coverage `SaveLayer`
 /// whose origin shifts with child shadows, `clipExpansion`, or padding and
 /// whose buffer contains no backdrop from behind the opacity layer. Premium
 /// glass therefore bypasses `BackdropFilterLayer` and paints directly onto
 /// the canvas in Picture-local coordinates while translucent (#607).
-bool hasEnclosingTranslucentOpacity(RenderObject node) {
-  RenderObject? cursor = node.parent;
-  bool passedThroughGlassShape = false;
-  while (cursor != null) {
-    if (cursor is RenderTransform &&
-        cursor.filterQuality != null &&
-        cursor.child != null &&
-        cursor.hasSize) {
-      return false;
-    }
-    if (cursor is RenderBackdropFilter && cursor.hasSize) {
-      return false;
-    }
-    if (cursor is RenderLiquidGlass) {
-      passedThroughGlassShape = true;
-    } else if (cursor is LiquidGlassRenderObject) {
-      if ((passedThroughGlassShape || cursor.encloseDirectChildrenInPass) &&
-          cursor.backdropPassClipRectLocal != null) {
-        return false;
-      }
-      passedThroughGlassShape = false;
-    } else if (cursor is RenderShaderMask && cursor.hasSize) {
-      return false;
-    } else if (_saveLayerClipRect(cursor) != null) {
-      return false;
-    } else if (cursor is RenderOpacity) {
-      final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity);
-      if (alpha > 0 && alpha < 255) {
-        return true;
-      }
-    } else if (cursor is RenderAnimatedOpacityMixin) {
-      final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity.value);
-      if (alpha > 0 && alpha < 255) {
-        return true;
-      }
-    }
-    cursor = cursor.parent;
-  }
-  return false;
-}
+bool hasEnclosingTranslucentOpacity(RenderObject node) => _walkEnclosingPass(
+      node,
+      rootSurfaceSize: null,
+      includeOpacityAsPassRect: false,
+      suppressPassRectInOpacity: false,
+      computePassRect: false,
+    ).inOpacityPass;
 
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
 /// render them to the screen with the liquid glass effect.
@@ -684,7 +726,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   }
 
   void _onAncestorOpacityChanged() {
-    if (!attached) return;
+    if (!attached || _captureImage != null) return;
     bool anyZero = false;
     bool anyTranslucent = false;
     void inspect(Animation<double> anim) {
@@ -720,94 +762,14 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// `_queryHoistComposite`) to resolve both [passRect] and [inOpacityPass] in
   /// one traversal without touching listener state or allocating.
   @protected
-  ({Rect? passRect, bool inOpacityPass}) resolveEnclosingPassForComposite() {
-    RenderObject? cursor = parent;
-    bool passedThroughGlassShape = false;
-    RenderObject? passNode;
-    Rect? passLocal;
-    RenderTransform? filterTransform;
-    bool inOpacityPass = false;
-    bool hitBoundedBackdrop = false;
-
-    while (cursor != null) {
-      if (cursor is RenderTransform &&
-          cursor.filterQuality != null &&
-          cursor.child != null &&
-          cursor.hasSize) {
-        filterTransform = cursor;
-        break;
-      }
-      if (!hitBoundedBackdrop) {
-        if (cursor is RenderBackdropFilter && cursor.hasSize) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = Offset.zero & cursor.size;
-          }
-        } else if (cursor is RenderLiquidGlass) {
-          passedThroughGlassShape = true;
-        } else if (cursor is LiquidGlassRenderObject) {
-          if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
-            final local = cursor.backdropPassClipRectLocal;
-            if (local != null) {
-              hitBoundedBackdrop = true;
-              if (passNode == null) {
-                passNode = cursor;
-                passLocal = local;
-              }
-            }
-          }
-          passedThroughGlassShape = false;
-        } else if (cursor is RenderShaderMask && cursor.hasSize) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = Offset.zero & cursor.size;
-          }
-        } else if (_saveLayerClipRect(cursor) case final clipRect?) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = clipRect;
-          }
-        } else if (cursor is RenderOpacity) {
-          final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity);
-          if (alpha > 0 && alpha < 255) {
-            inOpacityPass = true;
-          }
-        } else if (cursor is RenderAnimatedOpacityMixin) {
-          final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity.value);
-          if (alpha > 0 && alpha < 255) {
-            inOpacityPass = true;
-          }
-        }
-      }
-      cursor = cursor.parent;
-    }
-
-    if (inOpacityPass) {
-      return (passRect: null, inOpacityPass: true);
-    }
-    if (passNode != null) {
-      final global = MatrixUtils.transformRect(
-        passNode.getTransformTo(filterTransform?.child),
-        passLocal!,
+  ({Rect? passRect, bool inOpacityPass}) resolveEnclosingPassForComposite() =>
+      _walkEnclosingPass(
+        this,
+        rootSurfaceSize: desiredMatteSize,
+        includeOpacityAsPassRect: false,
+        suppressPassRectInOpacity: true,
+        computePassRect: true,
       );
-      final surfaceSize =
-          filterTransform != null ? filterTransform.size : desiredMatteSize;
-      return (
-        passRect: global.intersect(Offset.zero & surfaceSize),
-        inOpacityPass: false,
-      );
-    }
-    if (filterTransform != null) {
-      return (
-        passRect: Offset.zero & filterTransform.size,
-        inOpacityPass: false,
-      );
-    }
-    return (passRect: null, inOpacityPass: false);
-  }
 
   /// Single-pass ancestor walk run once per [paint] call: resolves both the
   /// bounded enclosing backdrop pass rect (if any) and whether a closer
@@ -826,64 +788,42 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     bool hitBoundedBackdrop = false;
 
     while (cursor != null) {
-      if (cursor is RenderTransform &&
-          cursor.filterQuality != null &&
-          cursor.child != null &&
-          cursor.hasSize) {
-        filterTransform = cursor;
+      if (_isImageFilterTransform(cursor)) {
+        filterTransform = cursor as RenderTransform;
         break;
       }
       if (!hitBoundedBackdrop) {
-        if (cursor is RenderBackdropFilter && cursor.hasSize) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = Offset.zero & cursor.size;
-          }
-        } else if (cursor is RenderLiquidGlass) {
+        if (cursor is RenderLiquidGlass) {
           passedThroughGlassShape = true;
-        } else if (cursor is LiquidGlassRenderObject) {
-          if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
-            final local = cursor.backdropPassClipRectLocal;
-            if (local != null) {
-              hitBoundedBackdrop = true;
-              if (passNode == null) {
-                passNode = cursor;
-                passLocal = local;
+        } else {
+          final local = _boundedPassLocalRect(
+            cursor,
+            passedThroughGlassShape: passedThroughGlassShape,
+          );
+          if (cursor is LiquidGlassRenderObject) {
+            passedThroughGlassShape = false;
+          }
+          if (local != null) {
+            hitBoundedBackdrop = true;
+            if (passNode == null) {
+              passNode = cursor;
+              passLocal = local;
+            }
+          } else {
+            if (cursor is RenderAnimatedOpacityMixin) {
+              final anim = cursor.opacity;
+              if (foundPrimary == null) {
+                foundPrimary = anim;
+              } else if (!identical(foundPrimary, anim)) {
+                foundExtras ??= <Animation<double>>[];
+                if (!foundExtras.contains(anim)) {
+                  foundExtras.add(anim);
+                }
               }
             }
-          }
-          passedThroughGlassShape = false;
-        } else if (cursor is RenderShaderMask && cursor.hasSize) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = Offset.zero & cursor.size;
-          }
-        } else if (_saveLayerClipRect(cursor) case final clipRect?) {
-          hitBoundedBackdrop = true;
-          if (passNode == null) {
-            passNode = cursor;
-            passLocal = clipRect;
-          }
-        } else if (cursor is RenderOpacity) {
-          final alpha = ui.Color.getAlphaFromOpacity(cursor.opacity);
-          if (alpha > 0 && alpha < 255) {
-            inOpacityPass = true;
-          }
-        } else if (cursor is RenderAnimatedOpacityMixin) {
-          final anim = cursor.opacity;
-          if (foundPrimary == null) {
-            foundPrimary = anim;
-          } else if (!identical(foundPrimary, anim)) {
-            foundExtras ??= <Animation<double>>[];
-            if (!foundExtras.contains(anim)) {
-              foundExtras.add(anim);
+            if (_isTranslucentOpacityNode(cursor)) {
+              inOpacityPass = true;
             }
-          }
-          final alpha = ui.Color.getAlphaFromOpacity(anim.value);
-          if (alpha > 0 && alpha < 255) {
-            inOpacityPass = true;
           }
         }
       }
@@ -1233,10 +1173,21 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
         final screenTransform =
             paintScreenTransformHint ?? computePassTransform();
-        final resolvedPass = _resolveEnclosingPassForPaint();
-        final passRect = resolvedPass.passRect;
-        final inOpacityPass =
-            _captureImage == null && resolvedPass.inOpacityPass;
+        final Rect? passRect;
+        final bool inOpacityPass;
+        if (_captureImage != null) {
+          // Capture-mode layers draw directly onto canvas from captureImage and
+          // never use paintLiquidGlassInOpacityPass, so detach any ancestor
+          // FadeTransition listeners to avoid spurious boundary repaints.
+          _detachOpacityListeners();
+          _paintedOpacityTranslucent = false;
+          passRect = enclosingBackdropPassRect();
+          inOpacityPass = false;
+        } else {
+          final resolvedPass = _resolveEnclosingPassForPaint();
+          passRect = resolvedPass.passRect;
+          inOpacityPass = resolvedPass.inOpacityPass;
+        }
         lastPaintScreenTransform = screenTransform;
         lastPaintPassRect = passRect;
         lastPaintInOpacityPass = inOpacityPass;
@@ -1645,20 +1596,55 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     paintShapeContents(context, offset, shapes, insideGlass: false);
   }
 
-  // Lazily created 1×1 transparent texture bound to sampler slot 0 during
-  // [paintLiquidGlassInOpacityPass]. Zero GPU allocation until an opacity pass
-  // is actually painted.
+  // Lazily created, ref-counted 1×1 transparent texture bound to sampler slot 0
+  // during [paintLiquidGlassInOpacityPass]. Zero GPU allocation until an
+  // opacity pass is painted, and deterministically disposed when the last
+  // consumer disposes (preventing Mali Vulkan isolate-shutdown retention and
+  // leak_tracker warnings).
   static ui.Image? _opacityDummyImage;
+  static int _opacityDummyRefCount = 0;
+  bool _holdsOpacityDummyRef = false;
 
-  static ui.Image _ensureOpacityDummyImage() {
-    final existing = _opacityDummyImage;
-    if (existing != null) return existing;
-    final recorder = ui.PictureRecorder();
-    ui.Canvas(recorder);
-    final picture = recorder.endRecording();
-    final image = picture.toImageSync(1, 1);
-    picture.dispose();
-    return _opacityDummyImage = image;
+  /// Number of live [LiquidGlassRenderObject] instances currently holding a
+  /// reference to the shared 1×1 opacity fallback texture, for tests.
+  @visibleForTesting
+  static int get debugOpacityDummyRefCount => _opacityDummyRefCount;
+
+  /// Whether the shared 1×1 opacity fallback texture is currently allocated,
+  /// for tests.
+  @visibleForTesting
+  static bool get debugHasOpacityDummyImage => _opacityDummyImage != null;
+
+  ui.Image _acquireOpacityDummyImage() {
+    var existing = _opacityDummyImage;
+    if (existing == null) {
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder);
+      final picture = recorder.endRecording();
+      existing = picture.toImageSync(1, 1);
+      picture.dispose();
+      _opacityDummyImage = existing;
+      _opacityDummyRefCount = 1;
+      _holdsOpacityDummyRef = true;
+      return existing;
+    }
+    if (!_holdsOpacityDummyRef) {
+      _holdsOpacityDummyRef = true;
+      _opacityDummyRefCount++;
+    }
+    return existing;
+  }
+
+  void _releaseOpacityDummyImage() {
+    if (!_holdsOpacityDummyRef) return;
+    _holdsOpacityDummyRef = false;
+    if (_opacityDummyRefCount > 0) {
+      _opacityDummyRefCount--;
+    }
+    if (_opacityDummyRefCount == 0) {
+      _opacityDummyImage?.dispose();
+      _opacityDummyImage = null;
+    }
   }
 
   /// Releases the cached 1×1 transparent texture used by the opacity-pass
@@ -1667,6 +1653,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   static void resetOpacityDummyImageForTesting() {
     _opacityDummyImage?.dispose();
     _opacityDummyImage = null;
+    _opacityDummyRefCount = 0;
   }
 
   Color _resolveOpacityFallbackColor() {
@@ -1720,8 +1707,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     final rawMatrix = context.canvas.getTransform();
     final canvasMatrix = Matrix4.fromFloat64List(rawMatrix);
     final rectInFragSpace = MatrixUtils.transformRect(canvasMatrix, drawRect);
-    final double canvasScale =
-        ((rawMatrix[0].abs() + rawMatrix[5].abs()) * 0.5).clamp(0.1, 16.0);
+    final double scaleX =
+        sqrt(rawMatrix[0] * rawMatrix[0] + rawMatrix[1] * rawMatrix[1]);
+    final double scaleY =
+        sqrt(rawMatrix[4] * rawMatrix[4] + rawMatrix[5] * rawMatrix[5]);
+    final double canvasScale = ((scaleX + scaleY) * 0.5).clamp(0.1, 16.0);
     final double scale = canvasScale / 3.0;
 
     // Map touch highlight into canvas fragment coordinates when active.
@@ -1768,7 +1758,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     shader
       ..setImageSampler(
         0,
-        _ensureOpacityDummyImage(),
+        _acquireOpacityDummyImage(),
         filterQuality: FilterQuality.low,
       )
       ..setImageSampler(
@@ -1904,6 +1894,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   void dispose() {
     _detachOpacityListeners();
     _clearGeometryImage();
+    _releaseOpacityDummyImage();
     // Break reference chains to prevent stale GPU resource retention during
     // isolate shutdown. The render shader holds a DlRuntimeEffectColorSource
     // that retains Vulkan textures — nulling _settings ensures no closure

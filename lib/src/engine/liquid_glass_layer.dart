@@ -1126,20 +1126,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void onCulledOffscreen() {
     _wasCulledOffscreen = true;
+    _paintedInOpacityPass = false;
     _clearHoisted();
     _group?.leave(this);
     _group = null;
     _sharesBackdrop = false;
-    _shaderHandle.layer = null;
-    _blurLayerHandle.layer = null;
-    _frostLayerHandle.layer = null;
-    _weightLayerHandle.layer = null;
-    _clipRectLayerHandle.layer = null;
-    _clipPathLayerHandle.layer = null;
-    _frostClipLayerHandle.layer = null;
-    _frostRowsOffsetHandle.layer = null;
-    _frostRowsLayerHandle.layer = null;
-    _lastFrostUsedRows = false;
+    _releaseBackdropLayers();
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShadowOutsideClip = null;
