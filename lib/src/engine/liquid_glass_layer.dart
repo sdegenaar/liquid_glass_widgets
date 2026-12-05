@@ -714,8 +714,11 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     final clipInfo = _resolveHoistViewportClip(slot, rectInHost);
     if (!clipInfo.visible) return null;
 
-    final passRect = enclosingBackdropPassRect();
-    if (passRect != null) return null;
+    final resolvedPass = resolveEnclosingPassForComposite();
+    if (resolvedPass.passRect != null || resolvedPass.inOpacityPass) {
+      return null;
+    }
+    final passRect = resolvedPass.passRect;
 
     final Matrix4 screenTransform;
     try {
@@ -835,6 +838,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _group = null;
     _uniformsTransform = null;
     _uniformsPassRect = null;
+    _paintedInOpacityPass = false;
     super.detach();
   }
 
@@ -867,6 +871,70 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   final _hoistedPass1Handle = LayerHandle<_HoistMemberLayer>();
   bool _lastFrostUsedRows = false;
   bool _wasCulledOffscreen = false;
+  bool _paintedInOpacityPass = false;
+
+  /// Whether the most recent paint used the direct-canvas translucent opacity
+  /// fallback instead of `BackdropFilterLayer` (#607), for tests.
+  @visibleForTesting
+  bool get debugPaintedInOpacityPass => _paintedInOpacityPass;
+
+  static final ImageFilter _identityPassFilter =
+      ImageFilter.matrix(Matrix4.identity().storage);
+  static final ImageFilter _zeroBlurFilter =
+      ImageFilter.blur(sigmaX: 0, sigmaY: 0);
+
+  void _releaseBackdropLayers() {
+    // Eagerly clear filter references on the backdrop layers before nulling
+    // the handles. During isolate shutdown on Mali GPUs, GC finalization of
+    // BackdropFilterLayer retains DlRuntimeEffectColorSource → TextureVK →
+    // Vulkan mutex chains that outlive the GPU context (Crash 2). Clearing
+    // the filter property breaks this retention chain immediately.
+    _shaderHandle.layer?.filter = _zeroBlurFilter;
+    _blurLayerHandle.layer?.filter = _zeroBlurFilter;
+    _frostLayerHandle.layer?.filter = _zeroBlurFilter;
+    _weightLayerHandle.layer?.filter = _zeroBlurFilter;
+    _shaderHandle.layer = null;
+    _blurLayerHandle.layer = null;
+    _frostLayerHandle.layer = null;
+    _weightLayerHandle.layer = null;
+    _clipRectLayerHandle.layer = null;
+    _clipPathLayerHandle.layer = null;
+    _frostClipLayerHandle.layer = null;
+    _frostRowsOffsetHandle.layer = null;
+    _frostRowsLayerHandle.layer = null;
+    _lastFrostUsedRows = false;
+  }
+
+  void _neutralizeBackdropLayersForOpacityTransition() {
+    if (_shaderHandle.layer case final shaderLayer?) {
+      shaderLayer.filter = _identityPassFilter;
+      _Recomposite.mark(_clipRectLayerHandle.layer);
+    }
+    if (_blurLayerHandle.layer case final blurLayer?) {
+      blurLayer.filter = _identityPassFilter;
+      _Recomposite.mark(_clipPathLayerHandle.layer);
+    }
+    if (_frostLayerHandle.layer case final frostLayer?) {
+      frostLayer.filter = _identityPassFilter;
+      _Recomposite.mark(_frostClipLayerHandle.layer);
+    }
+    if (_weightLayerHandle.layer case final weightLayer?) {
+      weightLayer.filter = _identityPassFilter;
+    }
+  }
+
+  void _schedulePassRepaint() {
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase
+        case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks) {
+      markNeedsPaint();
+    } else {
+      binding.addPostFrameCallback((_) {
+        if (attached) markNeedsPaint();
+      });
+    }
+  }
+
   Matrix4? _hoistedSyncedTransform;
   Rect? _hoistedSyncedPassRect;
 
@@ -1058,20 +1126,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void onCulledOffscreen() {
     _wasCulledOffscreen = true;
+    _paintedInOpacityPass = false;
     _clearHoisted();
     _group?.leave(this);
     _group = null;
     _sharesBackdrop = false;
-    _shaderHandle.layer = null;
-    _blurLayerHandle.layer = null;
-    _frostLayerHandle.layer = null;
-    _weightLayerHandle.layer = null;
-    _clipRectLayerHandle.layer = null;
-    _clipPathLayerHandle.layer = null;
-    _frostClipLayerHandle.layer = null;
-    _frostRowsOffsetHandle.layer = null;
-    _frostRowsLayerHandle.layer = null;
-    _lastFrostUsedRows = false;
+    _releaseBackdropLayers();
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShadowOutsideClip = null;
@@ -1102,31 +1162,46 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       // pre-warm band (via scroll OR viewport expansion such as keyboard
       // dismissal where this layer's own screen transform did not change).
       _wasCulledOffscreen = false;
-      final binding = SchedulerBinding.instance;
-      if (binding.schedulerPhase
-          case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks) {
-        markNeedsPaint();
-      } else {
-        binding.addPostFrameCallback((_) {
-          if (attached) markNeedsPaint();
-        });
+      _schedulePassRepaint();
+      return true;
+    }
+    if (debugPaintLiquidGlassGeometry ||
+        geometryImage == null ||
+        captureImage != null) {
+      return false;
+    }
+    // Single upward walk resolves both enclosing bounded backdrop pass and
+    // translucent opacity status — zero extra tree walks vs the baseline path.
+    final resolvedPass = resolveEnclosingPassForComposite();
+    final inOpacityPass = resolvedPass.inOpacityPass;
+    if (_paintedInOpacityPass) {
+      if (inOpacityPass) {
+        // Direct-canvas Paint.shader uses Picture-local coordinates, so
+        // opacity ticks and translations require zero repaints.
+        return true;
       }
+      // Exited translucent opacity pass (e.g. static Opacity 0.5 → 1.0):
+      // repaint once to restore live BackdropFilterLayer glass.
+      _schedulePassRepaint();
+      return true;
+    } else if (inOpacityPass) {
+      // Entered a translucent opacity pass without a pre-paint rebuild
+      // (e.g. static Opacity 1.0 → 0.5). Neutralize stale BackdropFilter
+      // layers on this frame so zero offset glass flashes, then repaint.
+      _neutralizeBackdropLayersForOpacityTransition();
+      _schedulePassRepaint();
       return true;
     }
     final shaderLayer = _shaderHandle.layer;
     final clipLayer = _clipRectLayerHandle.layer;
-    if (debugPaintLiquidGlassGeometry ||
-        shaderLayer == null ||
-        clipLayer == null ||
-        geometryImage == null ||
-        captureImage != null) {
+    if (shaderLayer == null || clipLayer == null) {
       return false;
     }
     final filterTransform = enclosingImageFilterTransform();
     final transform = filterTransform != null
         ? getTransformTo(filterTransform.child)
         : (layer?.currentTransform ?? getTransformTo(null));
-    final passRect = enclosingBackdropPassRect();
+    final passRect = resolvedPass.passRect;
     // Painted this frame where it is now and in the same backdrop pass:
     // the layers are already current.
     if (transform == _uniformsTransform && passRect == _uniformsPassRect) {
@@ -1137,15 +1212,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     final passChanged = passRect != _uniformsPassRect;
     bool needsFullPaint() {
       if (passChanged) {
-        final binding = SchedulerBinding.instance;
-        if (binding.schedulerPhase
-            case SchedulerPhase.idle || SchedulerPhase.postFrameCallbacks) {
-          markNeedsPaint();
-        } else {
-          binding.addPostFrameCallback((_) {
-            if (attached) markNeedsPaint();
-          });
-        }
+        _schedulePassRepaint();
       }
       return false;
     }
@@ -1244,7 +1311,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _paintOffset = offset;
     _uniformsTransform = lastPaintScreenTransform ?? computePassTransform();
     _uniformsPassRect = lastPaintPassRect;
-    final shared = _resolveSharing(inNestedPass: _uniformsPassRect != null);
+    final inOpacityPass = lastPaintInOpacityPass && captureImage == null;
+    final shared = _resolveSharing(
+      inNestedPass: _uniformsPassRect != null || inOpacityPass,
+    );
 
     // ── Pass 0: SDF Shadows ──────────────────────────────────────────────────
     if (shadows.isNotEmpty && geometryImage != null) {
@@ -1275,6 +1345,22 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     } else {
       _lastShadowWasAnalytical = false;
     }
+
+    // ── Translucent OpacityLayer direct-canvas path (#607) ───────────────────
+    // Under an ancestor Opacity / FadeTransition (0 < alpha < 255), Impeller
+    // opens an unbounded tight-coverage SaveLayer whose origin shifts with
+    // shadows / clipExpansion / padding and whose buffer contains no live
+    // screen backdrop. Bypass BackdropFilterLayer entirely and paint the
+    // render shader directly onto context.canvas in Picture-local coordinates.
+    if (inOpacityPass) {
+      _clearHoisted();
+      _releaseBackdropLayers();
+      backdropPassClipRectLocal = null;
+      _paintedInOpacityPass = true;
+      paintLiquidGlassInOpacityPass(context, offset, shapes);
+      return;
+    }
+    _paintedInOpacityPass = false;
 
     // ── Pass 1a: Blur ────────────────────────────────────────────────────────
     // Use Flutter's native ImageFilter.blur for smooth, multi-pass Gaussian
@@ -1983,26 +2069,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _bakedShadow = null;
     _bakedShadowGeometry = null;
     _lastShadowGeometry = null;
-    // Eagerly clear filter references on the backdrop layers before nulling
-    // the handles. During isolate shutdown on Mali GPUs, GC finalization of
-    // BackdropFilterLayer retains DlRuntimeEffectColorSource → TextureVK →
-    // Vulkan mutex chains that outlive the GPU context (Crash 2). Clearing
-    // the filter property breaks this retention chain immediately.
-    _shaderHandle.layer?.filter = ImageFilter.blur(sigmaX: 0, sigmaY: 0);
-    _blurLayerHandle.layer?.filter = ImageFilter.blur(sigmaX: 0, sigmaY: 0);
-    _frostLayerHandle.layer?.filter = ImageFilter.blur(sigmaX: 0, sigmaY: 0);
-    _weightLayerHandle.layer?.filter = ImageFilter.blur(sigmaX: 0, sigmaY: 0);
-    _shaderHandle.layer = null;
-    _blurLayerHandle.layer = null;
-    _frostLayerHandle.layer = null;
-    _weightLayerHandle.layer = null;
-    _clipRectLayerHandle.layer = null;
-    _clipPathLayerHandle.layer = null;
-    _frostClipLayerHandle.layer = null;
-    _frostRowsOffsetHandle.layer = null;
-    _frostRowsLayerHandle.layer = null;
-    _lastFrostUsedRows = false;
+    _releaseBackdropLayers();
     _wasCulledOffscreen = false;
+    _paintedInOpacityPass = false;
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShapePath = null;
