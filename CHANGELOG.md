@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Fixed offset / clipped premium glass under ancestor `FadeTransition` / `Opacity` (`opacity < 1.0`) (#607):** In `v1.25.2`, `findEnclosingBackdropPassRect()` began reporting `Offset.zero & opacityBox.size` for translucent `RenderOpacity` / `RenderAnimatedOpacityMixin` ancestors, which broke `LiquidGlassRenderObject` because Impeller allocates `OpacityLayer` as an unbounded tight-coverage `SaveLayer` whose origin shifts with child shadows / `clipExpansion` / padding (and whose offscreen buffer holds no screen backdrop anyway). `RenderLiquidGlassLayer` now detects enclosing translucent opacity layers and routes to a direct-canvas shader pass (`paintLiquidGlassInOpacityPass`, anchored via `canvas.getTransform()` in Picture-local coordinates with zero `BackdropFilterLayer` / frost overhead), tracks ancestor `RenderAnimatedOpacityMixin` strictly across the `255 ↔ 1..254` boundary for zero-flash / zero-extra-repaint live `FadeTransition` animations, and keeps `ProgressiveBlur` (`#594`) unaffected.
+
 # 1.25.2
 
 A targeted bug-fix release adding `Escape`-key dismissal to `GlassPopover` and `GlassMenu` overlays, fixing `ProgressiveBlur` inside `GlassModalSheet` and other nested compositor passes, eliminating grid aliasing in `ProgressiveBlur` at larger blur radii, and aligning `shaders/progressive_blur.frag` with upstream `flutter/packages` (`cupertino_ui`).
