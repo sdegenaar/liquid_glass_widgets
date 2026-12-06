@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- **Fixed offset / clipped premium glass under ancestor `FadeTransition` / `Opacity` / `SliverOpacity` (`opacity < 1.0`) (#607):** In `v1.25.2`, `findEnclosingBackdropPassRect()` began reporting `Offset.zero & opacityBox.size` for translucent `RenderOpacity` / `RenderAnimatedOpacityMixin` ancestors, which broke `LiquidGlassRenderObject` because Impeller allocates `OpacityLayer` as an unbounded tight-coverage `SaveLayer` whose origin shifts with child shadows / `clipExpansion` / padding (and whose offscreen buffer holds no screen backdrop anyway). `RenderLiquidGlassLayer` now detects enclosing translucent opacity layers (`RenderOpacity`, `RenderSliverOpacity`, `RenderAnimatedOpacityMixin`) and routes to a direct-canvas shader pass (`paintLiquidGlassInOpacityPass`, anchored via `canvas.getTransform()` in Picture-local coordinates with zero `BackdropFilterLayer` / frost overhead and ref-counted dummy-texture teardown), tracks ancestor `RenderAnimatedOpacityMixin` strictly across the `255 ↔ 1..254` boundary for zero-flash / zero-extra-repaint live `FadeTransition` animations, and keeps `ProgressiveBlur` (`#594`) unaffected.
 - Fixed faint stripes in `ProgressiveBlur` near its sharp edge, where text comes back into focus. Since 1.25.2 the blur spaced its taps 2 device pixels apart even where it used to space them closer. Taps are now never further apart than before 1.25.2, and still at most 2 device pixels apart for larger blurs.
 
 # 1.25.2
