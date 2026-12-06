@@ -112,7 +112,10 @@ void main() {
       );
       expect(fixedOpacities.any((o) => o.opacity == 0.5), isTrue);
 
-      await tester.tap(find.text('Two'));
+      // Under Impeller, the native lens mounts a second warped label copy
+      // inside LensContentWarp; target the first matching label and silence
+      // missed-hit warnings because enabled: false ignores pointer events.
+      await tester.tap(find.text('Two').first, warnIfMissed: false);
       await tester.pump();
       expect(selected, equals(0));
 
@@ -145,7 +148,7 @@ void main() {
       );
       expect(scrollOpacities.any((o) => o.opacity == 0.5), isTrue);
 
-      await tester.tap(find.text('Beta'));
+      await tester.tap(find.text('Beta').first, warnIfMissed: false);
       await tester.pump();
       expect(selected, equals(0));
     });
