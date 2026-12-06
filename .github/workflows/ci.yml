@@ -46,14 +46,29 @@ jobs:
           # specific local macOS renderer — they always fail on CI runners which use a
           # different OS version / font stack. Run them locally only.
           #
-          # Renderer tests (test/renderer/) require a live GPU rasterizer and cannot
-          # execute in a headless VM. Excluded everywhere in CI.
+          # Renderer tests (test/renderer/) run in the dedicated step below so
+          # macos-latest executes them under Metal Impeller (--enable-impeller)
+          # while coverage measurement stays isolated on the standard suite.
           #
           # We pass top-level test directories and root test files rather than
           # enumerating all ~150 files individually. This prevents exceeding Windows'
           # 8191-character cmd.exe command line limit (exit code 25) when invoking flutter.bat.
           TEST_TARGETS=$(echo $(find test -maxdepth 1 -mindepth 1 -type d ! -name 'golden' ! -name 'renderer' | sort) $(find test -maxdepth 1 -name '*_test.dart' | sort))
           flutter test --coverage $TEST_TARGETS
+
+      - name: Run renderer tests (Metal Impeller on macOS)
+        shell: bash
+        run: |
+          # Run all deterministic renderer tests, excluding only liquid_glass_test.dart
+          # which compares local PNG goldens. macos-latest runs with --enable-impeller
+          # so real Metal pixel-alignment, backdrop-pass, and shader-uniform assertions
+          # (#591, #594, #607, GlassBackdropGroup) gate every PR.
+          RENDERER_TESTS=$(find test/renderer -maxdepth 1 -name '*_test.dart' ! -name 'liquid_glass_test.dart' | sort)
+          if [[ "${{ matrix.os }}" == "macos-latest" ]]; then
+            flutter test --enable-impeller $RENDERER_TESTS
+          else
+            flutter test $RENDERER_TESTS
+          fi
 
       # Coverage threshold guard — fail if effective coverage drops below 90 %.
       #
@@ -114,26 +129,37 @@ jobs:
           fail_ci_if_error: false
 
   # ─────────────────────────────────────────────────────────────────────────
-  # Job 2: Shader validation (SkSL / glslang)
-  # glslangValidator is cross-platform — it rejects the same invalid SPIR-V
-  # constructs (dynamic array indices, non-constant loop bounds) regardless of
-  # host OS. Running on Ubuntu where apt install is instant and reliable.
+  # Job 2: Shader validation (HLSL/FXC + glslang SPIR-V + Flutter impellerc)
+  # Validates every `.frag` shader against:
+  #   1. Static HLSL/FXC single-exit `main()` check (flutter#190809)
+  #   2. `glslangValidator --target-env vulkan1.0` (SPIR-V + `#ifdef VULKAN`)
+  #   3. Flutter `impellerc --sksl --runtime-stage-metal --runtime-stage-gles
+  #      --runtime-stage-vulkan --iplr` (zero warnings enforced)
   # ─────────────────────────────────────────────────────────────────────────
   shader-validation:
+    # Keep job name identical to the "Protect Main" repository ruleset check.
     name: Shader Validation (SkSL / glslang)
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
 
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
       - name: Install glslang
         run: sudo apt-get install -y glslang-tools
+
+      - name: Precache impellerc and shader_lib
+        run: flutter precache --linux
 
       - name: Verify glslangValidator
         run: glslangValidator --version
 
-      - name: Validate shaders
-        run: bash scripts/validate_shaders.sh
+      - name: Validate shaders (glslang + impellerc)
+        run: bash scripts/validate_shaders.sh --require-glslang --require-impellerc
 
   # ─────────────────────────────────────────────────────────────────────────
   # Job 3: pub.dev publish dry-run
@@ -189,3 +215,9 @@ jobs:
         run: |
           TEST_TARGETS=$(echo $(find test -maxdepth 1 -mindepth 1 -type d ! -name 'golden' ! -name 'renderer' | sort) $(find test -maxdepth 1 -name '*_test.dart' | sort))
           flutter test $TEST_TARGETS
+
+      - name: Run renderer tests (non-golden)
+        shell: bash
+        run: |
+          RENDERER_TESTS=$(find test/renderer -maxdepth 1 -name '*_test.dart' ! -name 'liquid_glass_test.dart' | sort)
+          flutter test $RENDERER_TESTS
