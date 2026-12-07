@@ -1,7 +1,5 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart'
-    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -382,77 +380,11 @@ void main() {
       expect(LensContentWarp.isReady, matcher);
     }
 
-    testWidgets('initialize(auto) defers all shader preloads on Android (#616)',
-        (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      resetAllShaderCaches();
-      addTearDown(() {
-        debugDefaultTargetPlatformOverride = null;
-        resetAllShaderCaches();
-      });
-
-      await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(
-          enablePerformanceMonitor: false,
-          warmUpMode: GlassWarmUpMode.auto,
-        ),
-      );
-
-      expectStandardCached(isFalse);
-      expectPremiumCached(isFalse);
-    });
-
     testWidgets(
-        'initialize(always) preloads all six shaders even on Android (#616)',
-        (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.android;
-      resetAllShaderCaches();
-      addTearDown(() {
-        debugDefaultTargetPlatformOverride = null;
+      'initialize(auto) defers all shader preloads on Android (#616)',
+      (tester) async {
         resetAllShaderCaches();
-      });
-
-      await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(
-          enablePerformanceMonitor: false,
-          warmUpMode: GlassWarmUpMode.always,
-        ),
-      );
-
-      expectStandardCached(isTrue);
-      expectPremiumCached(isTrue);
-    });
-
-    testWidgets('initialize(never) skips all six shaders on iOS (#616)',
-        (tester) async {
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      resetAllShaderCaches();
-      addTearDown(() {
-        debugDefaultTargetPlatformOverride = null;
-        resetAllShaderCaches();
-      });
-
-      await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(
-          enablePerformanceMonitor: false,
-          warmUpMode: GlassWarmUpMode.never,
-        ),
-      );
-
-      expectStandardCached(isFalse);
-      expectPremiumCached(isFalse);
-    });
-
-    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
-      testWidgets(
-          'initialize(auto) keeps preloading on ${platform.name} '
-          '(premium gated on isShaderFilterSupported)', (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
-        resetAllShaderCaches();
-        addTearDown(() {
-          debugDefaultTargetPlatformOverride = null;
-          resetAllShaderCaches();
-        });
+        addTearDown(resetAllShaderCaches);
 
         await tester.runAsync(
           () => LiquidGlassWidgets.initialize(
@@ -461,34 +393,94 @@ void main() {
           ),
         );
 
-        expectStandardCached(isTrue);
-        expectPremiumCached(
-          ui.ImageFilter.isShaderFilterSupported ? isTrue : isFalse,
+        expectStandardCached(isFalse);
+        expectPremiumCached(isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'initialize(always) preloads all six shaders even on Android (#616)',
+      (tester) async {
+        resetAllShaderCaches();
+        addTearDown(resetAllShaderCaches);
+
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
-      });
+
+        expectStandardCached(isTrue);
+        expectPremiumCached(isTrue);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+    );
+
+    testWidgets(
+      'initialize(never) skips all six shaders on iOS (#616)',
+      (tester) async {
+        resetAllShaderCaches();
+        addTearDown(resetAllShaderCaches);
+
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.never,
+          ),
+        );
+
+        expectStandardCached(isFalse);
+        expectPremiumCached(isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+      testWidgets(
+        'initialize(auto) keeps preloading on ${platform.name} '
+        '(premium gated on isShaderFilterSupported)',
+        (tester) async {
+          resetAllShaderCaches();
+          addTearDown(resetAllShaderCaches);
+
+          await tester.runAsync(
+            () => LiquidGlassWidgets.initialize(
+              enablePerformanceMonitor: false,
+              warmUpMode: GlassWarmUpMode.auto,
+            ),
+          );
+
+          expectStandardCached(isTrue);
+          expectPremiumCached(
+            ui.ImageFilter.isShaderFilterSupported ? isTrue : isFalse,
+          );
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
     }
 
     for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
       testWidgets(
-          'initialize(auto) preloads standard and skips premium on '
-          '${platform.name}', (tester) async {
-        debugDefaultTargetPlatformOverride = platform;
-        resetAllShaderCaches();
-        addTearDown(() {
-          debugDefaultTargetPlatformOverride = null;
+        'initialize(auto) preloads standard and skips premium on '
+        '${platform.name}',
+        (tester) async {
           resetAllShaderCaches();
-        });
+          addTearDown(resetAllShaderCaches);
 
-        await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(
-            enablePerformanceMonitor: false,
-            warmUpMode: GlassWarmUpMode.auto,
-          ),
-        );
+          await tester.runAsync(
+            () => LiquidGlassWidgets.initialize(
+              enablePerformanceMonitor: false,
+              warmUpMode: GlassWarmUpMode.auto,
+            ),
+          );
 
-        expectStandardCached(isTrue);
-        expectPremiumCached(isFalse);
-      });
+          expectStandardCached(isTrue);
+          expectPremiumCached(isFalse);
+        },
+        variant: TargetPlatformVariant.only(platform),
+      );
     }
 
     test('MultiShaderBuilder.precacheShader joins in-flight loads (#616)',
