@@ -170,8 +170,13 @@ or Skia → OpenGL ES (`--no-enable-impeller`)
 
 ### Impeller (Default)
 
-- All three quality tiers work. `LiquidGlassWidgets.initialize()` preloads all
-  six shaders asynchronously before `runApp()` to avoid first-frame stalls.
+- All three quality tiers work. Under the default `GlassWarmUpMode.auto`,
+  `LiquidGlassWidgets.initialize()` defers shader preloading on Android until a
+  glass widget first mounts — avoiding eager OpenGL ES program compilation on
+  Flutter `3.50+`'s shared IO context (`flutter/flutter#185723`, `#193048`,
+  issue `#616`) because `dart:ui` cannot distinguish Impeller Vulkan from GLES.
+  Pass `warmUpMode: GlassWarmUpMode.always` to opt into upfront preloading on
+  Android.
 - Under `GlassAdaptiveScope`, Android devices default to conservative warm-up
   seeding (`standard` until Phase 2 finishes) unless `initialQuality` is set,
   protecting GLES-only devices from cold-start jank while promoting capable

@@ -148,6 +148,10 @@ class LightweightLiquidGlass extends StatefulWidget {
     return image;
   }
 
+  /// Whether the lightweight glass shader program is currently cached.
+  @visibleForTesting
+  static bool get isCachedForTesting => _cachedProgram != null;
+
   /// Resets static shader state for testing. Call between tests to ensure
   /// each test gets the fallback rendering (no cached shader).
   @visibleForTesting
