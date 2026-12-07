@@ -2,7 +2,22 @@
 
 ## Features
 
-- **`morphFollowsFingerSideways` on `GlassModalSheet.show`:** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+- **`morphFollowsFingerSideways` on `GlassModalSheet.show` (#611):** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+
+# 1.25.3
+
+A targeted bug-fix release fixing offset/clipped glass under `Opacity` and `FadeTransition`, removing faint sharp-edge stripes in `ProgressiveBlur`, and tightening CI shader and renderer checks.
+
+## Bug Fixes
+
+- **Fixed offset / clipped premium glass inside `FadeTransition`, `Opacity`, and `SliverOpacity` (#607, #613):** When an ancestor opacity was below `1.0`, premium glass surfaces on Impeller could draw shifted away from their child or clipped along an edge (for example during fade-out controls or `SlideTransition` + `FadeTransition` animations). Glass now stays aligned and fades cleanly in place with no jump at full opacity and no extra repaints.
+- **Fixed faint stripes near the sharp edge of `ProgressiveBlur` (#608):** Taps near where text returns to focus are no longer spaced wider than before `1.25.2`, while larger blurs remain capped at 2 device pixels apart.
+
+## Other
+
+- **Hardened CI shader and Impeller renderer checks (#614):** Enforced `impellerc` shader compilation alongside `glslangValidator` and enabled the `test/renderer/` suites across CI (including `--enable-impeller` on macOS).
+
+Thanks to [@sLm-s](https://github.com/sLm-s) (#607) for the minimal repro and analysis, and to [@Ahmadre](https://github.com/Ahmadre) (#608) for the `ProgressiveBlur` stride fix.
 
 # 1.25.2
 
