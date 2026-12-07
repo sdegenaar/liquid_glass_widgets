@@ -65,7 +65,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -149,7 +152,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -243,7 +249,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -324,7 +333,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -411,7 +423,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final scale = ValueNotifier<double>(1.0);
@@ -512,7 +527,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -604,7 +622,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 800 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -817,7 +838,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();
@@ -946,7 +970,10 @@ void main() {
     skip: skip,
     (tester) async {
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       final glowLayerKey = GlobalKey<GlassGlowLayerState>();
       final glassKey = GlobalKey();
@@ -1038,7 +1065,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -1147,7 +1177,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 800 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
 
       final boundaryKey = GlobalKey();

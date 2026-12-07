@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 import '../../src/utils/glass_localizations.dart';
 import '../../src/widgets/surfaces/shell_chrome_barrier.dart';
 import '../../utils/glass_morph_controller.dart';
+import '../../utils/indicator_lens.dart';
 import '../../utils/liquid_morph_physics.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/surfaces/lens_content_warp.dart';
 import '../../src/widgets/surfaces/vertical_bar_presentation.dart';
 
 import '../../constants/glass_defaults.dart';

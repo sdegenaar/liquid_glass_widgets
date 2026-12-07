@@ -25,7 +25,8 @@
 // Fix: every uShapeData[] access uses a literal integer index only.
 // getShapeSDFFromArray() is gone; sdf0()…sdf15() helpers expand each
 // shape slot with hardcoded literal offsets so glslang sees only constants.
-// All backends keep constant uniform-array indices, including the Vulkan loop.
+// All backends keep constant uniform-array indices, including the Vulkan and
+// OpenGL ES loop.
 //
 // ── Backward pass correctness ─────────────────────────────────────────────────
 // The symmetric bidirectional blend is a left-fold in both directions:
@@ -326,7 +327,15 @@ vec3 getShapeSDFGrad(float type, vec2 p, vec2 center, vec2 size, float rTop, flo
 #define SDF_SHAPE_N(BASE) getShapeSDF(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
 #define SDF_GRAD_N(BASE) getShapeSDFGrad(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
 
-#ifdef VULKAN
+#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)
+// Cap shape evaluation at 8 on OpenGL ES / ANGLE even if VULKAN is ever
+// defined alongside LGR_OPENGLES_CAP_SHAPES.
+#ifdef LGR_OPENGLES_CAP_SHAPES
+#define LGR_SDF_LOOP_MAX 8
+#else
+#define LGR_SDF_LOOP_MAX MAX_SHAPES
+#endif
+
 struct SdfShape {
     float type;
     vec2 center;
@@ -336,7 +345,8 @@ struct SdfShape {
 };
 
 // Select only the parameters here. Inlining the full distance and gradient
-// calculation for every slot exceeds some mobile Vulkan drivers' link budget.
+// calculation for every slot exceeds some mobile Vulkan / OpenGL ES drivers'
+// link budget or stalls online shader compilation.
 #define SHAPE_AT(BASE) SdfShape(uShapeData[BASE], SHAPE_FIELDS(BASE))
 SdfShape shapeAt(int index) {
     if (index == 0) return SHAPE_AT(0);
@@ -346,6 +356,9 @@ SdfShape shapeAt(int index) {
     if (index == 4) return SHAPE_AT(28);
     if (index == 5) return SHAPE_AT(35);
     if (index == 6) return SHAPE_AT(42);
+#ifdef LGR_OPENGLES_CAP_SHAPES
+    return SHAPE_AT(49);
+#else
     if (index == 7) return SHAPE_AT(49);
     if (index == 8) return SHAPE_AT(56);
     if (index == 9) return SHAPE_AT(63);
@@ -355,12 +368,14 @@ SdfShape shapeAt(int index) {
     if (index == 13) return SHAPE_AT(91);
     if (index == 14) return SHAPE_AT(98);
     return SHAPE_AT(105);
+#endif
 }
 #endif
 
 float sdf0(vec2 p)  { return SDF_SHAPE_N(0);   }
 
 vec3 sdfGrad0(vec2 p)  { return SDF_GRAD_N(0);   }
+#if !defined(VULKAN) && !defined(LGR_OPENGLES_CAP_SHAPES)
 vec3 sdfGrad1(vec2 p)  { return SDF_GRAD_N(7);   }
 vec3 sdfGrad2(vec2 p)  { return SDF_GRAD_N(14);  }
 vec3 sdfGrad3(vec2 p)  { return SDF_GRAD_N(21);  }
@@ -368,7 +383,6 @@ vec3 sdfGrad4(vec2 p)  { return SDF_GRAD_N(28);  }
 vec3 sdfGrad5(vec2 p)  { return SDF_GRAD_N(35);  }
 vec3 sdfGrad6(vec2 p)  { return SDF_GRAD_N(42);  }
 vec3 sdfGrad7(vec2 p)  { return SDF_GRAD_N(49);  }
-#ifndef LGR_OPENGLES_CAP_SHAPES
 vec3 sdfGrad8(vec2 p)  { return SDF_GRAD_N(56);  }
 vec3 sdfGrad9(vec2 p)  { return SDF_GRAD_N(63);  }
 vec3 sdfGrad10(vec2 p) { return SDF_GRAD_N(70);  }
@@ -404,8 +418,8 @@ float sceneSDF(vec2 p, int n, float k) {
     vec3 near1 = sdfGrad0(p);
     vec3 near2 = vec3(1e9, 0.0, 1.0);
 
-#ifdef VULKAN
-    for (int i = 1; i < MAX_SHAPES; ++i) {
+#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)
+    for (int i = 1; i < LGR_SDF_LOOP_MAX; ++i) {
         if (i >= n) break;
         SdfShape shape = shapeAt(i);
         vec3 candidate = getShapeSDFGrad(shape.type, p, shape.center,
@@ -415,13 +429,12 @@ float sceneSDF(vec2 p, int n, float k) {
 #else
     vec3 s1 = sdfGrad1(p);
     TRACK_NEAR2(s1);
-    if (n > 2) { vec3 s2 = sdfGrad2(p); TRACK_NEAR2(s2); }
-    if (n > 3) { vec3 s3 = sdfGrad3(p); TRACK_NEAR2(s3); }
-    if (n > 4) { vec3 s4 = sdfGrad4(p); TRACK_NEAR2(s4); }
-    if (n > 5) { vec3 s5 = sdfGrad5(p); TRACK_NEAR2(s5); }
-    if (n > 6) { vec3 s6 = sdfGrad6(p); TRACK_NEAR2(s6); }
-    if (n > 7) { vec3 s7 = sdfGrad7(p); TRACK_NEAR2(s7); }
-#ifndef LGR_OPENGLES_CAP_SHAPES
+    if (n > 2)  { vec3 s2  = sdfGrad2(p);  TRACK_NEAR2(s2);  }
+    if (n > 3)  { vec3 s3  = sdfGrad3(p);  TRACK_NEAR2(s3);  }
+    if (n > 4)  { vec3 s4  = sdfGrad4(p);  TRACK_NEAR2(s4);  }
+    if (n > 5)  { vec3 s5  = sdfGrad5(p);  TRACK_NEAR2(s5);  }
+    if (n > 6)  { vec3 s6  = sdfGrad6(p);  TRACK_NEAR2(s6);  }
+    if (n > 7)  { vec3 s7  = sdfGrad7(p);  TRACK_NEAR2(s7);  }
     if (n > 8)  { vec3 s8  = sdfGrad8(p);  TRACK_NEAR2(s8);  }
     if (n > 9)  { vec3 s9  = sdfGrad9(p);  TRACK_NEAR2(s9);  }
     if (n > 10) { vec3 s10 = sdfGrad10(p); TRACK_NEAR2(s10); }
@@ -430,7 +443,6 @@ float sceneSDF(vec2 p, int n, float k) {
     if (n > 13) { vec3 s13 = sdfGrad13(p); TRACK_NEAR2(s13); }
     if (n > 14) { vec3 s14 = sdfGrad14(p); TRACK_NEAR2(s14); }
     if (n > 15) { vec3 s15 = sdfGrad15(p); TRACK_NEAR2(s15); }
-#endif
 #endif
 
     if (k <= 0.0) return near1.x;
