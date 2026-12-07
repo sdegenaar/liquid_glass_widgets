@@ -1,15 +1,15 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-04 (v1.25.2 stable)
+> Last updated: 2026-12-07 (v1.25.3 stable)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
 
-For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.25.2` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
+For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.25.3` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
 
 ---
 
-## Current Status (1.25.2)
+## Current Status (1.25.3)
 
 | Criterion | Status | Notes |
 |---|---|---|
@@ -48,6 +48,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | 120 Hz hoisted scroll, zero-VRAM Light shadows, Voronoi frost, Flutter 3.50+ hw bilinear & root-overlay menus | ✅ Done (1.25.0) | Conditional Flutter `>=3.50.0` `FilterQuality.low` hardware bilinear sampling, single-pass iOS 26 & large iOS 27 card frost, 4-row 16/20-tap Voronoi ghost kernels, zero-VRAM analytical `RRectBlur` Light-mode drop shadows (`-49%` to `-51%` scrolling VRAM), zero-repaint moving hoisted lists + `cacheExtent` pruning + repaint-storm fix + `96 pt` off-screen culling + [`docs/PERFORMANCE.md`](PERFORMANCE.md) (`#586`), and `useRootOverlay` on `GlassMenu` / `GlassPullDownButton` / `GlassBarItem.menu` / `GlassButtonGroupItem.menu` (`#580`) |
 | Vulkan Adreno 830 SDF, `UiKitView` live blur, Light highlight preservation, `ImageFilterLayer` subpass alignment & scrollable segment semantics | ✅ Done (1.25.1) | Shared Vulkan `sceneSDF` loop (`#590`), plain `ImageFilter.blur` + frost sigma promotion for `platformViewBackdrop: true` (`#589`, `#592`), Light-mode `faceWhite == faceMaxLuma` highlight preservation (`#588`, `#592`), pre-filter subpass alignment for `LiquidGlassRenderObject`, `GlassEffect` capture path, touch specular glow, and `ProgressiveBlur` under `RenderTransform(filterQuality != null)` / `showCupertinoSheet` (`#591`, `#595`), and `GlassSegmentedControl.scrollable` screen-reader semantics & native-lens `alwaysIncludeSemantics` (`#597`, `#598`) |
 | `Escape`-key overlay dismissal, nested-pass `ProgressiveBlur` & 2 px tap-stride shader | ✅ Done (1.25.2) | `OverlayEscapeScope` for `GlassPopover`, `GlassMenu`, `GlassPullDownButton`, and bar menus (`#602`), `findEnclosingBackdropPassRect()` pass-origin alignment for `ProgressiveBlur` inside `GlassModalSheet` / `BackdropFilter` / `ShaderMask` / translucent `Opacity` / saveLayer clips (`#594`, `#603`), and 2 px max tap-stride `ProgressiveBlur` shader aligned with Flutter Authors' BSD-3-Clause license (`#601`, `#604`) |
+| `Opacity` / `SliverOpacity` glass alignment, sharp-edge blur stride & Impeller CI gate | ✅ Done (1.25.3) | Direct-canvas `paintLiquidGlassInOpacityPass` for `RenderOpacity` / `RenderSliverOpacity` / `RenderAnimatedOpacityMixin` (`#607`, `#613`), `ProgressiveBlur` sharp-edge tap-stride fix (`#608`), and enforced `impellerc` shader validation + 29 `test/renderer/` suites in CI (`#614`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |

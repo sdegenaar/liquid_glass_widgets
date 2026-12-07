@@ -4,9 +4,20 @@
 
 - **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded, constant-height `AdaptiveGlass` backdrop (auto-isolating tall sections inside `LiquidGlassLayer`) so tall or infinite lists never blow up shader/texture memory or thrash geometry mattes while scrolling.
 
+# 1.25.3
+
+A targeted bug-fix release fixing offset/clipped glass under `Opacity` and `FadeTransition`, removing faint sharp-edge stripes in `ProgressiveBlur`, and tightening CI shader and renderer checks.
+
 ## Bug Fixes
 
-- Fixed faint stripes in `ProgressiveBlur` near its sharp edge, where text comes back into focus. Since 1.25.2 the blur spaced its taps 2 device pixels apart even where it used to space them closer. Taps are now never further apart than before 1.25.2, and still at most 2 device pixels apart for larger blurs.
+- **Fixed offset / clipped premium glass inside `FadeTransition`, `Opacity`, and `SliverOpacity` (#607, #613):** When an ancestor opacity was below `1.0`, premium glass surfaces on Impeller could draw shifted away from their child or clipped along an edge (for example during fade-out controls or `SlideTransition` + `FadeTransition` animations). Glass now stays aligned and fades cleanly in place with no jump at full opacity and no extra repaints.
+- **Fixed faint stripes near the sharp edge of `ProgressiveBlur` (#608):** Taps near where text returns to focus are no longer spaced wider than before `1.25.2`, while larger blurs remain capped at 2 device pixels apart.
+
+## Other
+
+- **Hardened CI shader and Impeller renderer checks (#614):** Enforced `impellerc` shader compilation alongside `glslangValidator` and enabled the `test/renderer/` suites across CI (including `--enable-impeller` on macOS).
+
+Thanks to [@sLm-s](https://github.com/sLm-s) (#607) for the minimal repro and analysis, and to [@Ahmadre](https://github.com/Ahmadre) (#608) for the `ProgressiveBlur` stride fix.
 
 # 1.25.2
 
