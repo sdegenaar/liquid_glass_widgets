@@ -594,6 +594,49 @@ void main() {
       expect(withOptIn.scaleY, closeTo(base.scaleY, 1e-9));
     });
 
+    test(
+        'dragVelocityThinning acts as a non-stacking floor over acceleration '
+        'thinning', () {
+      // Strong acceleration peak already thins by ~0.145; opt-in 0.14 cap
+      // must NOT stack additively to ~0.27 and double-squash the lens.
+      final nativePeak = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.11,
+        dragSpeed: 7.0,
+      );
+      final optInPeak = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.11,
+        dragSpeed: 7.0,
+        physics:
+            IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.14),
+      );
+      expect(optInPeak.scaleY, closeTo(nativePeak.scaleY, 1e-9));
+
+      // Once acceleration relaxes (u = 0.01 -> accelThin ≈ 0.016), the 0.14
+      // steady-speed floor smoothly takes over.
+      final optInSteady = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: 1,
+        dragging: true,
+        dragDeformation: 0.01,
+        dragSpeed: 7.0,
+        physics:
+            IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.14),
+      );
+      expect(optInSteady.scaleY, lessThan(0.88));
+    });
+
     testWidgets(
         'cellWidth normalizes wide 2-tab drags to match 5-tab drags at equal '
         'logical pt/s finger speed', (tester) async {

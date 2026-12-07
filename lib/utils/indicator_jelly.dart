@@ -404,13 +404,15 @@ class IndicatorJelly {
     var right = math.max(stretch, 0.0);
     var left = math.min(stretch, 0.0);
     var scaleY = 1.0 - physics.travelThinning * stretch.abs() - flatten;
+    var dragAccelThinning = 0.0;
 
     void applyDragDeformation(double u) {
       if (u >= 0) {
         final dx = _softLimit(u, physics.maxDragStretch);
         left -= dx / 2;
         right += dx / 2;
-        scaleY -= physics.dragThinning * dx;
+        dragAccelThinning = physics.dragThinning * dx;
+        scaleY -= dragAccelThinning;
       } else {
         // Native iOS 27 deceleration/reversal squish & vertical bulge
         // (measured peak scaleX ≈ 0.870, scaleY ≈ 1.149 -> bulge slope 1.55).
@@ -431,7 +433,8 @@ class IndicatorJelly {
         } else {
           right += lag;
         }
-        scaleY -= physics.dragThinning * lag;
+        dragAccelThinning = physics.dragThinning * lag;
+        scaleY -= dragAccelThinning;
       }
     } else {
       final direction = travelDirection >= 0 ? 1.0 : -1.0;
@@ -471,15 +474,20 @@ class IndicatorJelly {
     if (physics.dragVelocityThinning > 0 && dragSpeed > 0) {
       // Fade opt-in steady-speed thinning smoothly to zero during deceleration
       // / direction-reversal squish (u < 0) so fast reversals preserve native
-      // vertical bulge instead of cancelling it out.
+      // vertical bulge, and apply it as a floor (`max`) rather than stacking
+      // additively on top of acceleration thinning so fast flicks don't
+      // double-squash the label into the rim warp.
       final bulgeGate = (dragDeformation != null && dragDeformation < 0)
           ? (1.0 - (-dragDeformation / 0.03).clamp(0.0, 1.0))
           : 1.0;
       if (bulgeGate > 0) {
         final rawThinning = physics.dragVelocityThinning *
             (dragSpeed / _velocityThinningRefSpeed);
-        scaleY -=
+        final velThinning =
             _softLimit(rawThinning, physics.dragVelocityThinning) * bulgeGate;
+        if (velThinning > dragAccelThinning) {
+          scaleY -= velThinning - dragAccelThinning;
+        }
       }
     }
 
@@ -910,7 +918,7 @@ class _JellySpring {
 /// Acceleration/deceleration damped oscillator fitted to live native iOS 27.0
 /// `_UILiquidLensView` drag frames across 5-tab fast (`~520 pt/s` + reversal),
 /// 5-tab steady (`~240 pt/s`, `1.1 s`), and 2-tab fast (`~300 pt/s` + reversal)
-/// traces (`R² ≈ 0.960`, `RMSE ≈ 0.0097`, down from `0.0485`):
+/// traces (`R² ≈ 0.959`, `RMSE ≈ 0.0098`, down from `0.0485`):
 ///
 /// 1. Low-pass filters signed point-normalized velocity (`tau_in = 85 ms`,
 ///    reference cell width `72 pt`) so reversals pass smoothly through zero,
@@ -950,8 +958,8 @@ class _DragJellyOscillator {
   bool get isActive =>
       _u.abs() >= 2e-4 ||
       _ud.abs() >= 2e-3 ||
-      _vSmooth.abs() >= 1e-3 ||
-      _speedAvg >= 1e-3;
+      _vSmooth.abs() >= 5e-3 ||
+      _speedAvg >= 5e-3;
 
   void prime(double now, double lead) {
     _lastNow = now;
