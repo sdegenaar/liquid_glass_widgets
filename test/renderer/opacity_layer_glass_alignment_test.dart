@@ -288,7 +288,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         final boundaryKey = GlobalKey();
@@ -482,7 +485,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         final boundaryKey = GlobalKey();
@@ -621,7 +627,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         final opacityCtrl = AnimationController(
@@ -760,7 +769,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         late StateSetter setHostState;
@@ -849,7 +861,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
         LiquidGlassRenderObject.resetOpacityDummyImageForTesting();
         expect(LiquidGlassRenderObject.debugOpacityDummyRefCount, equals(0));
@@ -1001,7 +1016,10 @@ void main() {
         addTearDown(tester.view.reset);
 
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         final recorder = ui.PictureRecorder();

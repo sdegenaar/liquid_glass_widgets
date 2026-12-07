@@ -1,8 +1,16 @@
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/engine/multi_shader_builder.dart';
+import 'package:liquid_glass_widgets/src/engine/shaders.dart';
+import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart';
 import 'package:liquid_glass_widgets/theme/glass_theme_helpers.dart';
+import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 import '../shared/test_helpers.dart';
 
@@ -346,6 +354,158 @@ void main() {
         GlassPerformanceMonitor.stop();
         GlassPerformanceMonitor.reset();
       });
+    });
+
+    void resetAllShaderCaches() {
+      LightweightLiquidGlass.resetForTesting();
+      GlassEffect.resetForTesting();
+      ProgressiveBlur.resetForTesting();
+      MultiShaderBuilder.resetForTesting();
+      LensContentWarp.resetForTesting();
+    }
+
+    void expectStandardCached(Matcher matcher) {
+      expect(LightweightLiquidGlass.isCachedForTesting, matcher);
+      expect(GlassEffect.isCachedForTesting, matcher);
+      expect(ProgressiveBlur.isCachedForTesting, matcher);
+    }
+
+    void expectPremiumCached(Matcher matcher) {
+      expect(
+        MultiShaderBuilder.cachedProgram(ShaderKeys.blendedGeometry) != null,
+        matcher,
+      );
+      expect(
+        MultiShaderBuilder.cachedProgram(ShaderKeys.liquidGlassRender) != null,
+        matcher,
+      );
+      expect(LensContentWarp.isReady, matcher);
+    }
+
+    testWidgets('initialize(auto) defers all shader preloads on Android (#616)',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      resetAllShaderCaches();
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        resetAllShaderCaches();
+      });
+
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.auto,
+        ),
+      );
+
+      expectStandardCached(isFalse);
+      expectPremiumCached(isFalse);
+    });
+
+    testWidgets(
+        'initialize(always) preloads all six shaders even on Android (#616)',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      resetAllShaderCaches();
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        resetAllShaderCaches();
+      });
+
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
+      );
+
+      expectStandardCached(isTrue);
+      expectPremiumCached(isTrue);
+    });
+
+    testWidgets('initialize(never) skips all six shaders on iOS (#616)',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      resetAllShaderCaches();
+      addTearDown(() {
+        debugDefaultTargetPlatformOverride = null;
+        resetAllShaderCaches();
+      });
+
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.never,
+        ),
+      );
+
+      expectStandardCached(isFalse);
+      expectPremiumCached(isFalse);
+    });
+
+    for (final platform in [TargetPlatform.iOS, TargetPlatform.macOS]) {
+      testWidgets(
+          'initialize(auto) keeps preloading on ${platform.name} '
+          '(premium gated on isShaderFilterSupported)', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        resetAllShaderCaches();
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          resetAllShaderCaches();
+        });
+
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.auto,
+          ),
+        );
+
+        expectStandardCached(isTrue);
+        expectPremiumCached(
+          ui.ImageFilter.isShaderFilterSupported ? isTrue : isFalse,
+        );
+      });
+    }
+
+    for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
+      testWidgets(
+          'initialize(auto) preloads standard and skips premium on '
+          '${platform.name}', (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        resetAllShaderCaches();
+        addTearDown(() {
+          debugDefaultTargetPlatformOverride = null;
+          resetAllShaderCaches();
+        });
+
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.auto,
+          ),
+        );
+
+        expectStandardCached(isTrue);
+        expectPremiumCached(isFalse);
+      });
+    }
+
+    test('MultiShaderBuilder.precacheShader joins in-flight loads (#616)',
+        () async {
+      MultiShaderBuilder.resetForTesting();
+      addTearDown(MultiShaderBuilder.resetForTesting);
+
+      final first =
+          MultiShaderBuilder.precacheShader(ShaderKeys.blendedGeometry);
+      final second =
+          MultiShaderBuilder.precacheShader(ShaderKeys.blendedGeometry);
+      expect(second, same(first));
+      await first;
+      expect(
+        MultiShaderBuilder.cachedProgram(ShaderKeys.blendedGeometry),
+        isNotNull,
+      );
     });
 
     // ── wrap() + adaptive ────────────────────────────────────────────────────
