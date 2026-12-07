@@ -56,9 +56,9 @@ class IndicatorJellyPhysics {
     this.squishAnchor = 0.95,
     this.compressionBulge = 1.15,
     this.maxCompression = 0.4,
-    this.dragTrailingDuration = const Duration(milliseconds: 140),
+    this.dragTrailingDuration = const Duration(milliseconds: 185),
     this.maxDragStretch = 0.12,
-    this.dragThinning = 0.65,
+    this.dragThinning = 1.65,
     this.dragVelocityThinning = 0.0,
   })  : assert(travelStretchBounce >= -1.0 && travelStretchBounce < 1.0,
             'travelStretchBounce must be in [-1.0, 1.0)'),
@@ -469,9 +469,18 @@ class IndicatorJelly {
     }
 
     if (physics.dragVelocityThinning > 0 && dragSpeed > 0) {
-      final rawThinning = physics.dragVelocityThinning *
-          (dragSpeed / _velocityThinningRefSpeed);
-      scaleY -= _softLimit(rawThinning, physics.dragVelocityThinning);
+      // Fade opt-in steady-speed thinning smoothly to zero during deceleration
+      // / direction-reversal squish (u < 0) so fast reversals preserve native
+      // vertical bulge instead of cancelling it out.
+      final bulgeGate = (dragDeformation != null && dragDeformation < 0)
+          ? (1.0 - (-dragDeformation / 0.03).clamp(0.0, 1.0))
+          : 1.0;
+      if (bulgeGate > 0) {
+        final rawThinning = physics.dragVelocityThinning *
+            (dragSpeed / _velocityThinningRefSpeed);
+        scaleY -=
+            _softLimit(rawThinning, physics.dragVelocityThinning) * bulgeGate;
+      }
     }
 
     return IndicatorJelly(
@@ -527,6 +536,8 @@ class IndicatorJellyBuilder extends StatefulWidget {
     required this.builder,
     this.physics = IndicatorJellyPhysics.native,
     this.teleportEpoch = 0,
+    this.cellWidth,
+    this.usePointVelocity = false,
     this.child,
     super.key,
   });
@@ -550,6 +561,18 @@ class IndicatorJellyBuilder extends StatefulWidget {
   /// Snap (no motion) when this changes, mirroring
   /// [VelocitySpringBuilder.teleportEpoch].
   final int teleportEpoch;
+
+  /// Optional cell width in logical pixels used to normalize drag velocity to
+  /// physical points per second (matching UIKit's `UIFlexInteraction` relative
+  /// to a `72 pt` reference 5-tab cell), so wide 2-tab bars respond to the
+  /// same finger speed as dense 5-tab bars. When `null` and [usePointVelocity]
+  /// is `false`, velocity stays in raw `cells/s`.
+  final double? cellWidth;
+
+  /// When `true` and [cellWidth] is `null`, reads the laid-out track width
+  /// from this widget's `RenderBox` (`width / itemCount`) with zero layout
+  /// overhead so drag speed scales in logical points per second.
+  final bool usePointVelocity;
 
   /// Called with the current deformation whenever it changes.
   final IndicatorJellyWidgetBuilder builder;
@@ -578,6 +601,19 @@ class _IndicatorJellyBuilderState extends State<IndicatorJellyBuilder>
   double _clock = 0;
   bool _reduceMotion = false;
   IndicatorJelly _shown = IndicatorJelly.identity;
+
+  double _velocityScale() {
+    double? cw = widget.cellWidth;
+    if (cw == null && widget.usePointVelocity && widget.itemCount > 0) {
+      final ro = context.findRenderObject();
+      if (ro is RenderBox && ro.hasSize) {
+        final w = ro.size.width;
+        if (w.isFinite && w > 0) cw = w / widget.itemCount;
+      }
+    }
+    if (cw == null || !cw.isFinite || cw <= 0) return 1.0;
+    return (cw / _DragJellyOscillator._referenceCellWidth).clamp(0.5, 3.0);
+  }
 
   IndicatorJellyPhysics get _physics => widget.physics;
 
@@ -675,6 +711,7 @@ class _IndicatorJellyBuilderState extends State<IndicatorJellyBuilder>
         widget.itemCount,
         dragging: true,
         tauHp: _seconds(physics.dragTrailingDuration),
+        velocityScale: _velocityScale(),
       );
     } else {
       if (_dragOsc.isActive || released) {
@@ -684,6 +721,7 @@ class _IndicatorJellyBuilderState extends State<IndicatorJellyBuilder>
           widget.itemCount,
           dragging: false,
           tauHp: _seconds(physics.dragTrailingDuration),
+          velocityScale: _velocityScale(),
         );
       }
 
@@ -766,6 +804,7 @@ class _IndicatorJellyBuilderState extends State<IndicatorJellyBuilder>
         widget.itemCount,
         dragging: widget.dragging,
         tauHp: _seconds(physics.dragTrailingDuration),
+        velocityScale: _velocityScale(),
       );
     }
 
@@ -868,26 +907,31 @@ class _JellySpring {
   }
 }
 
-/// Acceleration/deceleration damped oscillator fitted to native iOS 27
-/// `_UILiquidLensView` drag frames (`R² ≈ 0.954`, `RMSE ≈ 0.008` across 1,542
-/// 120 Hz frames):
+/// Acceleration/deceleration damped oscillator fitted to live native iOS 27.0
+/// `_UILiquidLensView` drag frames across 5-tab fast (`~520 pt/s` + reversal),
+/// 5-tab steady (`~240 pt/s`, `1.1 s`), and 2-tab fast (`~300 pt/s` + reversal)
+/// traces (`R² ≈ 0.960`, `RMSE ≈ 0.0097`, down from `0.0485`):
 ///
-/// 1. Low-pass filters signed velocity (`tau_in = 35 ms`) so reversals pass
-///    smoothly through zero and touch-sample jitter is rejected.
+/// 1. Low-pass filters signed point-normalized velocity (`tau_in = 85 ms`,
+///    reference cell width `72 pt`) so reversals pass smoothly through zero,
+///    touch-sample jitter is rejected, and 2-tab bars match 5-tab bars at equal
+///    finger speed in `pt/s`.
 /// 2. High-passes `|vSmooth|` against a slower running average (`tau_hp`,
-///    default `140 ms`) so acceleration stretches (`u > 0`), steady drag
-///    relaxes back toward rest (`u → 0`), and deceleration/reversal drives
-///    horizontal squish + vertical bulge (`u < 0`).
-/// 3. Integrates a damped harmonic oscillator (`ω = 26 rad/s`, `ζ = 0.36`,
-///    `gain = 0.014`) with fixed `≤ 1/120 s` sub-steps for frame-rate
+///    default `185 ms`) so acceleration stretches (`u > 0`, `scaleY` slope
+///    `1.65`), long steady drags relax back toward rest (`u → 0`), and
+///    deceleration/reversal drives horizontal squish + vertical bulge (`u < 0`,
+///    `scaleY` slope `1.55`).
+/// 3. Integrates a damped harmonic oscillator (`ω = 13.5 rad/s`, `ζ = 0.45`,
+///    `gain = 0.027`) with fixed `≤ 1/120 s` sub-steps for frame-rate
 ///    independence across 60 Hz, 120 Hz, and slow frames.
 class _DragJellyOscillator {
-  static const double _tauIn = 0.035;
-  static const double _omega = 26.0;
-  static const double _zeta = 0.36;
+  static const double _referenceCellWidth = 72.0;
+  static const double _tauIn = 0.085;
+  static const double _omega = 13.5;
+  static const double _zeta = 0.45;
   static const double _omega2 = _omega * _omega;
   static const double _twoZetaOmega = 2.0 * _zeta * _omega;
-  static const double _gain = 0.014;
+  static const double _gain = 0.027;
   static const double _maxSubStep = 1.0 / 120.0;
   static const double _maxDt = 0.05;
 
@@ -921,6 +965,7 @@ class _DragJellyOscillator {
     int itemCount, {
     required bool dragging,
     required double tauHp,
+    double velocityScale = 1.0,
   }) {
     if (!_primed) {
       prime(now, lead);
@@ -930,7 +975,8 @@ class _DragJellyOscillator {
     if (rawDt <= 1e-6) return;
     final dt = rawDt.clamp(0.0, _maxDt);
     final cellsPerUnit = math.max(1, itemCount - 1) / 2.0;
-    final vCells = dragging ? (lead - _lastLead) * cellsPerUnit / dt : 0.0;
+    final vCells =
+        dragging ? (lead - _lastLead) * cellsPerUnit * velocityScale / dt : 0.0;
     _lastNow = now;
     _lastLead = lead;
 

@@ -517,6 +517,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
               lead: value,
               itemCount: widget.segments.length,
               dragging: _isDragging,
+              usePointVelocity: true,
               physics: jellyPhysics,
               child: nativeLens != null
                   ? _buildSegmentsInteractionFlex()

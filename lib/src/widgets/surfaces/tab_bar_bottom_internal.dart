@@ -840,6 +840,7 @@ class TabIndicatorState extends State<TabIndicator>
                       lead: value,
                       itemCount: widget.tabCount,
                       dragging: tabIsDragging,
+                      usePointVelocity: true,
                       physics: jellyPhysics,
                       builder: (context, nativeJelly, _) {
                         final jelly = jellyPhysics.enabled ? nativeJelly : null;

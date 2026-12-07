@@ -96,9 +96,10 @@ void main() {
         lagging.scaleX,
         lessThanOrEqualTo(1 + IndicatorJellyPhysics.native.maxDragStretch),
       );
-      // Even at maximum drag stretch, vertical thinning stays above ~0.91 so a
-      // lifted 70 pt tab-bar lens never shrinks inside the 62 pt bar platter
-      // and loses its top/bottom pinch moat.
+      // At asymptotic maximum drag stretch (maxDragStretch = 0.12 with iOS 27
+      // measured thinning slope 1.65), vertical scale stays bounded above 0.80
+      // (live iOS 27 _UILiquidLensView flattens to ~60.6 / 72.0 = 0.837 on fast
+      // scrubs, briefly flush with the 62 pt bar platter).
       final maxDrag = IndicatorJelly.resolve(
         lead: 1.0,
         trail: -1.0,
@@ -106,7 +107,7 @@ void main() {
         travelDirection: 1,
         dragging: true,
       );
-      expect(maxDrag.scaleY, greaterThanOrEqualTo(0.91));
+      expect(maxDrag.scaleY, inInclusiveRange(0.79, 0.85));
 
       final overshooting = IndicatorJelly.resolve(
         lead: 0.2,
@@ -375,8 +376,9 @@ void main() {
       // Prime drag start
       await tester.pumpWidget(build(-1, -1, true), duration: _frame);
 
-      // 1. Accelerate sharply rightwards (20 frames ≈ 167 ms) -> stretches wide,
-      //    stays above 0.91 vertically so the top/bottom pinch never drops out.
+      // 1. Accelerate sharply rightwards (20 frames ≈ 167 ms) -> stretches wide
+      //    and visibly flattens vertically, matching live iOS 27 _UILiquidLensView
+      //    (measured scaleY ≈ 0.837 at fast scrub speeds, floored above 0.80).
       double x = -1.0;
       double maxStretchX = 1.0;
       double minStretchY = 1.0;
@@ -387,8 +389,8 @@ void main() {
         if (j.scaleX > maxStretchX) maxStretchX = j.scaleX;
         if (j.scaleY < minStretchY) minStretchY = j.scaleY;
       }
-      expect(maxStretchX, greaterThan(1.04));
-      expect(minStretchY, greaterThanOrEqualTo(0.91));
+      expect(maxStretchX, greaterThan(1.06));
+      expect(minStretchY, inInclusiveRange(0.80, 0.89));
 
       // 2. Decelerate / hold finger still mid-drag -> squishes narrower &
       //    bulges taller (scaleX < 1, scaleY > 1), matching real iOS 27.
@@ -563,6 +565,84 @@ void main() {
       final twoTabRun = await runSteadyDrag(flatPhysics, itemCount: 2);
       expect(twoTabRun.steadyScaleY, lessThan(0.89));
       expect(twoTabRun.finalJ.isIdentity, isTrue);
+    });
+
+    test(
+        'dragVelocityThinning yields to deceleration/reversal vertical bulge '
+        'when dragDeformation < 0', () {
+      final base = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: -1,
+        dragging: true,
+        dragDeformation: -0.07,
+        dragSpeed: 7.0,
+      );
+      final withOptIn = IndicatorJelly.resolve(
+        lead: 0.0,
+        trail: 0.0,
+        itemCount: 5,
+        travelDirection: -1,
+        dragging: true,
+        dragDeformation: -0.07,
+        dragSpeed: 7.0,
+        physics:
+            IndicatorJellyPhysics.native.copyWith(dragVelocityThinning: 0.25),
+      );
+      expect(base.scaleY, greaterThan(1.08));
+      expect(withOptIn.scaleY, closeTo(base.scaleY, 1e-9));
+    });
+
+    testWidgets(
+        'cellWidth normalizes wide 2-tab drags to match 5-tab drags at equal '
+        'logical pt/s finger speed', (tester) async {
+      Future<double> peakFlattening({
+        required int itemCount,
+        required double cellWidth,
+        required double speedPtPerSec,
+      }) async {
+        double minY = 1.0;
+        Widget build(double pos, bool dragging) => Directionality(
+              textDirection: TextDirection.ltr,
+              child: IndicatorJellyBuilder(
+                key: ValueKey('cell-$itemCount-$cellWidth'),
+                target: pos,
+                lead: pos,
+                itemCount: itemCount,
+                cellWidth: cellWidth,
+                dragging: dragging,
+                builder: (context, jelly, _) {
+                  if (jelly.scaleY < minY) minY = jelly.scaleY;
+                  return const SizedBox();
+                },
+              ),
+            );
+        await tester.pumpWidget(build(-1.0, false));
+        await tester.pumpWidget(build(-1.0, true), duration: _frame);
+        final dt = _frame.inMicroseconds / Duration.microsecondsPerSecond;
+        final cellsPerUnit = (itemCount - 1) / 2.0;
+        final stepAlign = (speedPtPerSec / cellWidth) * dt / cellsPerUnit;
+        double x = -1.0;
+        for (var i = 0; i < 36; i++) {
+          x += stepAlign;
+          await tester.pumpWidget(build(x, true), duration: _frame);
+        }
+        return minY;
+      }
+
+      final fiveTab = await peakFlattening(
+        itemCount: 5,
+        cellWidth: 72.0,
+        speedPtPerSec: 360.0,
+      );
+      final wideTwoTab = await peakFlattening(
+        itemCount: 2,
+        cellWidth: 180.0,
+        speedPtPerSec: 360.0,
+      );
+      expect(fiveTab, lessThan(0.91));
+      expect(wideTwoTab, closeTo(fiveTab, 1e-6));
     });
 
     testWidgets('mid-flight reduceMotion toggle snaps immediately and stops',

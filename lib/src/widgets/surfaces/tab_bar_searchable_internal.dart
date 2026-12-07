@@ -441,6 +441,7 @@ class SearchableTabIndicatorState extends State<SearchableTabIndicator>
                       lead: value,
                       itemCount: widget.tabCount,
                       dragging: tabIsDragging,
+                      usePointVelocity: true,
                       physics: jellyPhysics,
                       builder: (context, nativeJelly, _) {
                         final jelly = jellyPhysics.enabled ? nativeJelly : null;
