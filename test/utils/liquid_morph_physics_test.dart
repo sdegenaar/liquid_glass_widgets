@@ -1006,16 +1006,19 @@ void main() {
       }
     });
 
-    test('rows appear late and resolve from a blur, like native', () {
-      expect(LiquidMorphPhysics.computeOpenContentOpacity(elapsedSeconds: 0.1),
+    test('rows appear inside the opening bubble and resolve through rim warp',
+        () {
+      expect(LiquidMorphPhysics.computeOpenContentOpacity(elapsedSeconds: 0.08),
           equals(0.0));
+      expect(LiquidMorphPhysics.computeOpenContentOpacity(elapsedSeconds: 0.14),
+          inInclusiveRange(0.4, 0.6));
       expect(LiquidMorphPhysics.computeOpenContentOpacity(elapsedSeconds: 0.2),
-          inInclusiveRange(0.5, 0.95));
-      expect(LiquidMorphPhysics.computeOpenContentOpacity(elapsedSeconds: 0.3),
           equals(1.0));
       expect(LiquidMorphPhysics.computeOpenContentBlur(elapsedSeconds: 0.05),
           equals(8.0));
-      expect(LiquidMorphPhysics.computeOpenContentBlur(elapsedSeconds: 0.3),
+      expect(LiquidMorphPhysics.computeOpenContentBlur(elapsedSeconds: 0.16),
+          inInclusiveRange(1.0, 3.0));
+      expect(LiquidMorphPhysics.computeOpenContentBlur(elapsedSeconds: 0.2),
           closeTo(0.0, 1e-9));
     });
 

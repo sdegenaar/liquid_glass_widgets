@@ -581,32 +581,36 @@ class LiquidMorphPhysics {
 
   /// Menu-row opacity while the platter **opens**, driven by phase time.
   ///
-  /// Native shows the rows only after the bubble is almost full size: crisp
-  /// glyph pixels are `≈ 0.04 @ 183 ms`, `0.48 @ 200 ms`, `0.81 @ 217 ms`.
-  /// Smoothstep over `t ∈ [0.12, 0.22] s` (after [_openOnsetLagSeconds]),
-  /// advanced proportionally by [openStartProgress] on mid-close reopens.
+  /// Live iOS 27.0 (`24A434`) 60 fps captures show soft row ghosts entering the
+  /// bubble around `~90–110 ms` and reaching full opacity by `~170–190 ms`,
+  /// while the `LensingSDFLayer` rim warp (`computeOpenContentWarp`, peaking at
+  /// `τ = 100 ms`) is actively folding the icons along the curved edge.
+  /// Smoothstep over `t ∈ [0.07, 0.17] s` (after [_openOnsetLagSeconds], i.e.
+  /// `elapsedSeconds ∈ [0.09, 0.19] s`), advanced proportionally by
+  /// [openStartProgress] on mid-close reopens.
   static double computeOpenContentOpacity({
     required double elapsedSeconds,
     double openStartProgress = 0.0,
   }) {
     final t = elapsedSeconds +
-        openStartProgress.clamp(0.0, 1.0) * 0.22 -
+        openStartProgress.clamp(0.0, 1.0) * 0.17 -
         _openOnsetLagSeconds;
-    return _smoothstep01((t - 0.12) / 0.10);
+    return _smoothstep01((t - 0.07) / 0.10);
   }
 
   /// Gaussian blur sigma (logical px) of the menu rows while the platter
-  /// **opens**: soft until `~130 ms`, sharp by `~230 ms` (native text arrives
-  /// smeared and resolves as the bubble relaxes), capped at
-  /// [_closeContentBlurMaxSigma].
+  /// **opens**: soft until `~100 ms`, sharp by `~190 ms` so glyphs resolve
+  /// crisply while the curved opening rim refraction is still strong (matching
+  /// live iOS 27.0 60 fps captures where rows read crisply at `~140–170 ms`),
+  /// capped at [_closeContentBlurMaxSigma].
   static double computeOpenContentBlur({
     required double elapsedSeconds,
     double openStartProgress = 0.0,
   }) {
     final t = elapsedSeconds +
-        openStartProgress.clamp(0.0, 1.0) * 0.23 -
+        openStartProgress.clamp(0.0, 1.0) * 0.17 -
         _openOnsetLagSeconds;
-    return _closeContentBlurMaxSigma * (1.0 - _smoothstep01((t - 0.13) / 0.10));
+    return _closeContentBlurMaxSigma * (1.0 - _smoothstep01((t - 0.08) / 0.09));
   }
 
   /// Edge refraction parameters (`displacement` and `bevel`, in logical px)
