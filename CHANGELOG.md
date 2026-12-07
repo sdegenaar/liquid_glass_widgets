@@ -2,6 +2,7 @@
 
 ## Features
 
+- **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded, constant-height `AdaptiveGlass` backdrop (auto-isolating tall sections inside `LiquidGlassLayer`) so tall or infinite lists never blow up shader/texture memory or thrash geometry mattes while scrolling.
 - **`morphFollowsFingerSideways` on `GlassModalSheet.show` (#611):** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
 
 ## Bug Fixes
