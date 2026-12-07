@@ -830,11 +830,21 @@ void main() {
         shaderMaskRo.enclosingBackdropPassRect(),
         const Rect.fromLTWH(10, 40, 200, 150),
       );
+      // findEnclosingBackdropPassRect still reports translucent Opacity rects
+      // for ProgressiveBlur (#594), while LiquidGlassRenderObject excludes
+      // Opacity from enclosingBackdropPassRect() and routes via
+      // enclosingTranslucentOpacity() -> paintLiquidGlassInOpacityPass (#607).
       expect(
-        translucentRo.enclosingBackdropPassRect(),
+        findEnclosingBackdropPassRect(
+          translucentRo,
+          rootSurfaceSize: translucentRo.desiredMatteSize,
+        ),
         const Rect.fromLTWH(20, 200, 180, 120),
       );
+      expect(translucentRo.enclosingBackdropPassRect(), isNull);
+      expect(translucentRo.enclosingTranslucentOpacity(), isTrue);
       expect(opaqueRo.enclosingBackdropPassRect(), isNull);
+      expect(opaqueRo.enclosingTranslucentOpacity(), isFalse);
       expect(
         saveLayerClipRo.enclosingBackdropPassRect(),
         const Rect.fromLTWH(30, 340, 160, 100),

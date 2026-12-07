@@ -4,9 +4,20 @@
 
 - **`GlassMenu` opening animation edge refraction (#593):** During the opening morph, `GlassMenu` now applies an inward-folding rim refraction pulse to its internal menu content via `LensContentWarp`, calibrated against live iOS 27.0 (`24A434`) `UIMenu` `AnimationKit.LensingSDFLayer` (`CASDFGlassDisplacementEffect`, `gradientOvalization = 0.5`, zero chromatic aberration; `RMSE = 0.068 pt` on `inputAmount` peaking at `−38.2 pt` and `0.152 pt` on rim `height` peaking at `46.2 pt` at `τ = 100 ms`). Automatically gated on `GlassQuality.premium`, Impeller shader filter support (`ImageFilter.isShaderFilterSupported`), reduced motion / reduced transparency, and non-opaque glass surfaces; automatically skipped on closing and nested submenus (matching UIKit), and settles to `ImageFiltered(enabled: false)` with `Clip.none` and zero GPU or alpha-overdraw cost at rest.
 
+# 1.25.3
+
+A targeted bug-fix release fixing offset/clipped glass under `Opacity` and `FadeTransition`, removing faint sharp-edge stripes in `ProgressiveBlur`, and tightening CI shader and renderer checks.
+
 ## Bug Fixes
 
-- Fixed faint stripes in `ProgressiveBlur` near its sharp edge, where text comes back into focus. Since 1.25.2 the blur spaced its taps 2 device pixels apart even where it used to space them closer. Taps are now never further apart than before 1.25.2, and still at most 2 device pixels apart for larger blurs.
+- **Fixed offset / clipped premium glass inside `FadeTransition`, `Opacity`, and `SliverOpacity` (#607, #613):** When an ancestor opacity was below `1.0`, premium glass surfaces on Impeller could draw shifted away from their child or clipped along an edge (for example during fade-out controls or `SlideTransition` + `FadeTransition` animations). Glass now stays aligned and fades cleanly in place with no jump at full opacity and no extra repaints.
+- **Fixed faint stripes near the sharp edge of `ProgressiveBlur` (#608):** Taps near where text returns to focus are no longer spaced wider than before `1.25.2`, while larger blurs remain capped at 2 device pixels apart.
+
+## Other
+
+- **Hardened CI shader and Impeller renderer checks (#614):** Enforced `impellerc` shader compilation alongside `glslangValidator` and enabled the `test/renderer/` suites across CI (including `--enable-impeller` on macOS).
+
+Thanks to [@sLm-s](https://github.com/sLm-s) (#607) for the minimal repro and analysis, and to [@Ahmadre](https://github.com/Ahmadre) (#608) for the `ProgressiveBlur` stride fix.
 
 # 1.25.2
 
