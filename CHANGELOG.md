@@ -1,17 +1,17 @@
 # 1.25.3
 
-A targeted stabilization release fixing offset/clipped premium glass under ancestor `Opacity`, `FadeTransition`, and `SliverOpacity` layers, eliminating faint stripes near the sharp edge of `ProgressiveBlur`, and hardening CI with enforced `impellerc` shader compilation and renderer test gates.
+A targeted bug-fix release fixing offset/clipped glass under `Opacity` and `FadeTransition`, removing faint sharp-edge stripes in `ProgressiveBlur`, and tightening CI shader and renderer checks.
 
 ## Bug Fixes
 
-- **Fixed offset / clipped premium glass under ancestor `FadeTransition` / `Opacity` / `SliverOpacity` (`opacity < 1.0`) (#607, #613):** Translucent `OpacityLayer` passes on Impeller allocate an unbounded tight-coverage `SaveLayer` whose origin shifts with child shadows, `clipExpansion`, and padding (and whose offscreen buffer holds no screen backdrop). `RenderLiquidGlassLayer` now detects enclosing translucent opacity passes (`RenderOpacity`, `RenderSliverOpacity`, `RenderAnimatedOpacityMixin`) via unified `@pragma('vm:prefer-inline')` pass classifiers, routes to a direct-canvas shader pass (`paintLiquidGlassInOpacityPass`, anchored via `canvas.getTransform()` in Picture-local coordinates with rotation-invariant `canvasScale`, zero `BackdropFilterLayer` / frost overhead, offscreen layer release, and ref-counted dummy-texture disposal), tracks ancestor `RenderAnimatedOpacityMixin` strictly across the `255 ↔ 1..254` boundary for zero-flash / zero-extra-repaint live `FadeTransition` animations, and keeps `ProgressiveBlur` (`#594`) unaffected.
-- **Fixed faint stripes in `ProgressiveBlur` near its sharp edge (#608):** Since `1.25.2`, `shaders/progressive_blur.frag` spaced taps 2 device pixels apart even near the sharp edge where text returns to focus. Taps are now never spaced further apart than before `1.25.2`, while staying capped at 2 device pixels apart for larger blurs.
+- **Fixed offset / clipped premium glass inside `FadeTransition`, `Opacity`, and `SliverOpacity` (#607, #613):** When an ancestor opacity was below `1.0`, premium glass surfaces on Impeller could draw shifted away from their child or clipped along an edge (for example during fade-out controls or `SlideTransition` + `FadeTransition` animations). Glass now stays aligned and fades cleanly in place with no jump at full opacity and no extra repaints.
+- **Fixed faint stripes near the sharp edge of `ProgressiveBlur` (#608):** Taps near where text returns to focus are no longer spaced wider than before `1.25.2`, while larger blurs remain capped at 2 device pixels apart.
 
 ## Other
 
-- **Hardened CI shader & Impeller renderer gates (#614):** Fixed `scripts/validate_shaders.sh`'s `shader_lib` lookup so `impellerc` validation actually executes alongside `glslangValidator` (`--require-glslang --require-impellerc`), and added all 29 non-golden `test/renderer/` suites across the CI matrix (including `--enable-impeller` on macOS stable/beta) and Flutter `3.41.0` floor check.
+- **Hardened CI shader and Impeller renderer checks (#614):** Enforced `impellerc` shader compilation alongside `glslangValidator` and enabled the `test/renderer/` suites across CI (including `--enable-impeller` on macOS).
 
-Thanks to [@sLm-s](https://github.com/sLm-s) (#607) for the minimal repro and analysis of the `FadeTransition` / `Opacity` offset regression, and to [@Ahmadre](https://github.com/Ahmadre) (#608) for the `ProgressiveBlur` sharp-edge stride fix.
+Thanks to [@sLm-s](https://github.com/sLm-s) (#607) for the minimal repro and analysis, and to [@Ahmadre](https://github.com/Ahmadre) (#608) for the `ProgressiveBlur` stride fix.
 
 # 1.25.2
 
