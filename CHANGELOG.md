@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`morphFollowsFingerSideways` on `GlassModalSheet.show` (#611):** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+
 # 1.25.3
 
 A targeted bug-fix release fixing offset/clipped glass under `Opacity` and `FadeTransition`, removing faint sharp-edge stripes in `ProgressiveBlur`, and tightening CI shader and renderer checks.
