@@ -100,6 +100,17 @@ class ProgressiveBlur extends StatefulWidget {
   static ui.FragmentProgram? _program;
   static Future<ui.FragmentProgram>? _loading;
 
+  /// Whether the progressive blur shader program is currently cached.
+  @visibleForTesting
+  static bool get isCachedForTesting => _program != null;
+
+  /// Resets static shader state for testing.
+  @visibleForTesting
+  static void resetForTesting() {
+    _program = null;
+    _loading = null;
+  }
+
   /// Pre-compiles the blur shader so the first bar paint already has it. Safe to
   /// call repeatedly (compiled once). Call from `main()` after the binding is
   /// initialized. Never throws — on failure the widget falls back to a uniform

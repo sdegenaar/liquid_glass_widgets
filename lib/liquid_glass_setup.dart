@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'theme/glass_theme.dart';
@@ -97,33 +99,47 @@ class LiquidGlassWidgets {
   ///
   /// | Shader | Role |
   /// |---|---|
-  /// | `lightweight_glass.frag` | Minimal glass layer |
+  /// | `lightweight_glass.frag` | Standard single-pass glass layer |
   /// | `interactive_indicator.frag` | Custom refraction effect |
+  /// | `progressive_blur.frag` | Graduated backdrop blur ([ProgressiveBlur]) |
   /// | `liquid_glass_geometry_blended.frag` | Geometry / SDF pass |
   /// | `liquid_glass_render.frag` | Final composite pass |
-  /// | `lens_content_warp.frag` | Tab-bar lens content warp |
-  /// Controls shader preloading and warm-up behaviour during [initialize].
+  /// | `lens_content_warp.frag` | Tab-bar / segmented-control lens content warp |
+  ///
+  /// Every glass widget lazy-loads its shader on first mount when preloading is
+  /// skipped. See [GlassWarmUpMode] for platform defaults.
   static Future<void> initialize({
     bool enablePerformanceMonitor = true,
     GlassWarmUpMode warmUpMode = GlassWarmUpMode.auto,
   }) async {
     debugPrint('[LiquidGlass] Initializing library...');
 
-    // 1. Pre-warm shader programs in parallel — fast, async disk I/O only.
-    // Loads FragmentProgram objects into RAM so widgets render without
-    // placeholder frames / white flash.
-    final precacheFutures = <Future<void>>[
-      LightweightLiquidGlass.preWarm(),
-      GlassEffect.preWarm(),
-      ProgressiveBlur.preload(),
-    ];
-
-    // On platforms that support premium glass rendering (iOS Metal, macOS Metal,
-    // Android Vulkan/GLES), preload the multi-pass shaders as well.
-    // Web, Windows, and Linux skip premium preload by default as they are
-    // capped at standard quality by the GlassAdaptiveScope static probe.
+    // 1. Pre-warm shader programs when enabled.
+    // On Impeller, FragmentProgram.fromAsset() returns once the .iplr asset is
+    // parsed and posts an async runtime-stage compile/link (CacheRuntimeStage
+    // -> BootstrapShader). In Flutter 3.50+ (flutter/flutter#185723), the GLES
+    // backend runs those jobs sequentially on the single-threaded IO task
+    // runner shared with instantiateImageCodec, so eager startup preloading on
+    // Android can stall active frames or break image decoding on affected GLES
+    // drivers (e.g. Adreno 610 driver 0615.91, issue #616; flutter/flutter#193048).
+    //
+    // Because dart:ui exposes no Vulkan-vs-GLES query and every widget already
+    // lazy-loads on first mount, GlassWarmUpMode.auto skips eager preloading on
+    // native Android and skips unused multi-pass premium shaders on Web,
+    // Windows, Linux, and non-Impeller backends.
+    final bool shouldPreloadStandard = warmUpMode == GlassWarmUpMode.always ||
+        (warmUpMode == GlassWarmUpMode.auto && !_shouldSkipAllPreload());
     final bool shouldPreloadPremium = warmUpMode == GlassWarmUpMode.always ||
         (warmUpMode == GlassWarmUpMode.auto && !_shouldSkipPremiumPreload());
+
+    final precacheFutures = <Future<void>>[];
+    if (shouldPreloadStandard) {
+      precacheFutures.addAll([
+        LightweightLiquidGlass.preWarm(),
+        GlassEffect.preWarm(),
+        ProgressiveBlur.preload(),
+      ]);
+    }
 
     if (shouldPreloadPremium) {
       precacheFutures.add(
@@ -135,7 +151,9 @@ class LiquidGlassWidgets {
       precacheFutures.add(LensContentWarp.preWarm());
     }
 
-    await Future.wait(precacheFutures);
+    if (precacheFutures.isNotEmpty) {
+      await Future.wait(precacheFutures);
+    }
 
     // 2. Register the debug performance monitor (no-op in release builds).
     if (enablePerformanceMonitor && !kReleaseMode) {
@@ -145,11 +163,19 @@ class LiquidGlassWidgets {
     debugPrint('[LiquidGlass] Initialization complete.');
   }
 
-  /// Returns `true` if the current platform is statically capped at standard
-  /// quality by [GlassAdaptiveScope] and does not need multi-pass premium shaders
-  /// preloaded during startup.
+  /// Returns `true` when [GlassWarmUpMode.auto] should skip all eager shader
+  /// preloading during startup and let widgets load shaders lazily on mount.
+  static bool _shouldSkipAllPreload() {
+    if (kIsWeb) return false;
+    return defaultTargetPlatform == TargetPlatform.android;
+  }
+
+  /// Returns `true` if the current platform does not need multi-pass premium
+  /// shaders preloaded during startup under [GlassWarmUpMode.auto].
   static bool _shouldSkipPremiumPreload() {
+    if (_shouldSkipAllPreload()) return true;
     if (kIsWeb) return true;
+    if (!ui.ImageFilter.isShaderFilterSupported) return true;
     if (defaultTargetPlatform == TargetPlatform.windows) return true;
     if (defaultTargetPlatform == TargetPlatform.linux) return true;
     return false;
@@ -313,14 +339,21 @@ class LiquidGlassWidgets {
 
 /// Controls shader preloading and warm-up behaviour during [LiquidGlassWidgets.initialize].
 enum GlassWarmUpMode {
-  /// Automatic selection: preloads all shaders on iOS, macOS, and Android (including Vulkan),
-  /// while skipping unused premium multi-pass shaders on Web, Windows, and Linux
-  /// where quality is statically capped at standard.
+  /// Automatic selection:
+  /// - **iOS / macOS (Impeller):** preloads all six shaders.
+  /// - **Web, Windows, Linux (and Skia backends):** preloads only the
+  ///   single-pass standard/effect shaders and skips unused multi-pass premium
+  ///   shaders.
+  /// - **Android:** defers all shader preloading until a glass widget mounts,
+  ///   avoiding eager OpenGL ES shader compilation on Flutter 3.50+'s shared IO
+  ///   context (see `flutter/flutter#185723` and `#193048`). Pass [always] if
+  ///   you want eager upfront preloading on Android.
   auto,
 
-  /// Force preloading of all shaders on all platforms.
+  /// Force preloading of all six shaders on all platforms.
   always,
 
-  /// Skip preloading heavy multi-pass shaders, loading them on demand when rendered.
+  /// Skip all eager shader preloading, loading each shader on demand when its
+  /// widget first mounts.
   never,
 }
