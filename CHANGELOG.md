@@ -1,5 +1,9 @@
 # Unreleased
 
+## Features
+
+- **`morphFollowsFingerSideways` on `GlassModalSheet.show` (#611):** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+
 ## Bug Fixes
 
 - **Avoid eager Android OpenGL ES shader preloading during `LiquidGlassWidgets.initialize()` and shrink GLES geometry shader AST (#616):**
