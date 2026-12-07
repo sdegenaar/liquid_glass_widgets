@@ -53,7 +53,7 @@ When modifying fragment shaders in `shaders/`:
 ## 4. Git & Release Conventions
 
 - **No Unprompted Commits to `main`**: Default to feature branches and pull requests unless the user explicitly asks to work or commit directly on `main`.
-- **CHANGELOG Updates**: Non-trivial changes must be documented in `CHANGELOG.md` following the established release format.
+- **CHANGELOG Updates**: Non-trivial changes must be documented in `CHANGELOG.md` following the established release format. Keep entries **concise and user-facing** for pub.dev (a short 1-sentence release intro, 1–3 sentences per bullet covering public API and visible behaviour; keep internal class names, shader helpers, `RMSE`/spring constants, and implementation details in PR descriptions and code comments — see `# 1.25.3` / `# 1.26.0` as the model).
 - **Zero Hallucination Rule**: Never introduce speculative parameters or undocumented imports. Verify against the actual Dart source in `lib/`.
 
 ---
