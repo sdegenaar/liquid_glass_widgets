@@ -2425,10 +2425,11 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // LightweightLiquidGlass, which already wraps its child in
     // GlassControlledOpacity(opacity: settings.visibility) (= platterGlassOpacity).
     // Divide out platterGlassOpacity so items fade linearly as t (not t^2).
+    final a11y = GlassAccessibilityData.of(context);
     final bool usesLightweightGlass = widget.opaqueColor == null &&
         effectiveQuality != GlassQuality.minimal &&
         !widget.platformViewBackdrop &&
-        !GlassAccessibilityData.of(context).reduceTransparency &&
+        !a11y.reduceTransparency &&
         !(effectiveQuality == GlassQuality.premium &&
             ImageFilter.isShaderFilterSupported);
     final double bodyItemOpacity = usesLightweightGlass
@@ -2436,6 +2437,34 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             ? (contentOpacityNow / platterGlassOpacity).clamp(0.0, 1.0)
             : 0.0)
         : contentOpacityNow;
+
+    // Native iOS 27 `LensingSDFLayer` edge refraction on menu open: gated on
+    // Impeller shader filters, GlassQuality.premium, accessibility settings,
+    // and non-opaque glass surfaces. Mounted stably while the menu overlay is
+    // open so its child list never remounts when the warp settles; at rest
+    // lift == 0 disables ImageFiltered with zero GPU/clip/overdraw overhead.
+    final bool canUseOpenWarp = effectiveQuality == GlassQuality.premium &&
+        !widget.platformViewBackdrop &&
+        LensContentWarp.isMenuOpenWarpSupported &&
+        !a11y.reduceMotion &&
+        !a11y.reduceTransparency &&
+        !_morphController.disableAnimations &&
+        widget.opaqueColor == null;
+    final bool isOpenSettled = !_morphController.animation.isAnimating &&
+        _morphController.value >= 0.999;
+    final bool showContent = contentOpacityNow > 0.01;
+    final ({double displacement, double bevel}) openWarp = (canUseOpenWarp &&
+            !_morphController.isClosing &&
+            !isOpenSettled &&
+            showContent &&
+            _submenuStack.isEmpty)
+        ? LiquidMorphPhysics.computeOpenContentWarp(
+            elapsedSeconds: phaseT,
+            restingSize: Size(menuWidth, _targetBodyHeight()),
+            currentSize: Size(currentWidth, currentHeight),
+            openStartProgress: _morphController.openStartProgress,
+          )
+        : (displacement: 0.0, bevel: 1.0);
 
     final outerScope = GlassMaterializeScope.maybeOf(context);
 
@@ -2478,10 +2507,13 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             effectiveQuality,
             contentScale,
             bodyItemOpacity,
-            contentOpacityNow > 0.01,
+            showContent,
             teardropShape,
             containerScale,
             contentBlurNow,
+            currentRadius: currentRadius,
+            canUseOpenWarp: canUseOpenWarp,
+            openWarp: openWarp,
           ),
         ),
       ),
@@ -2510,10 +2542,75 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     bool showContent,
     LiquidShape teardropShape,
     double containerScale,
-    double contentBlurSigma,
-  ) {
+    double contentBlurSigma, {
+    required double currentRadius,
+    required bool canUseOpenWarp,
+    required ({double displacement, double bevel}) openWarp,
+  }) {
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final interactive = _submenuStack.isEmpty;
+    Widget content = Stack(
+      alignment: _morphAlignment,
+      clipBehavior: Clip.none,
+      children: [
+        if (showContent)
+          OverflowBox(
+            alignment: _morphAlignment,
+            minWidth: widget.menuWidth,
+            maxWidth: widget.menuWidth,
+            minHeight: 0.0,
+            maxHeight: double.infinity,
+            child: Transform.scale(
+              scale: contentScale,
+              alignment: _morphAlignment,
+              child: _blurRows(
+                contentBlurSigma,
+                _buildListContent(
+                  widget.items,
+                  interactive: interactive,
+                  dimmed: !interactive,
+                  coveredDepth: interactive ? null : 0,
+                  coverProgress: _bodyRecede,
+                  viewportHeight: _targetBodyHeight(),
+                  itemOpacity: contentOpacity,
+                  passiveScrollOffset: interactive
+                      ? 0.0
+                      : _submenuStack.first.sourceScrollOffset,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+
+    if (canUseOpenWarp) {
+      final bool warpActive = openWarp.displacement.abs() > 0.001;
+      content = LensContentWarp(
+        optics: warpActive
+            ? IndicatorLensOptics(
+                contentDisplacement: openWarp.displacement,
+                contentBevel: openWarp.bevel,
+                ovalization: 0.5,
+                aberration: 0.0,
+              )
+            : IndicatorLensOptics.disabled,
+        lift: warpActive ? 1.0 : 0.0,
+        lensGeometry: (size) => (
+          rrect: RRect.fromRectAndRadius(
+            Offset.zero & size,
+            Radius.circular(currentRadius),
+          ),
+          transform: Matrix4.identity(),
+        ),
+        backdrop: isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF5F5F7),
+        // The enclosing GlassContainer already clips to the teardrop
+        // superellipse, so at rest LensContentWarp keeps Clip.none and
+        // ImageFiltered(enabled: false) for strict zero resting cost.
+        clipBehavior: Clip.none,
+        child: content,
+      );
+    }
+
     return GlassGlow(
       enabled: widget.enableInteractionGlow && interactive,
       glowOnTapOnly: widget.glowOnTapOnly,
@@ -2529,39 +2626,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       child: Transform.scale(
         scale: containerScale,
         alignment: Alignment.center,
-        child: Stack(
-          alignment: _morphAlignment,
-          clipBehavior: Clip.none,
-          children: [
-            if (showContent)
-              OverflowBox(
-                alignment: _morphAlignment,
-                minWidth: widget.menuWidth,
-                maxWidth: widget.menuWidth,
-                minHeight: 0.0,
-                maxHeight: double.infinity,
-                child: Transform.scale(
-                  scale: contentScale,
-                  alignment: _morphAlignment,
-                  child: _blurRows(
-                    contentBlurSigma,
-                    _buildListContent(
-                      widget.items,
-                      interactive: interactive,
-                      dimmed: !interactive,
-                      coveredDepth: interactive ? null : 0,
-                      coverProgress: _bodyRecede,
-                      viewportHeight: _targetBodyHeight(),
-                      itemOpacity: contentOpacity,
-                      passiveScrollOffset: interactive
-                          ? 0.0
-                          : _submenuStack.first.sourceScrollOffset,
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
+        child: content,
       ),
     );
   }

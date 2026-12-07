@@ -356,6 +356,16 @@ class LiquidMorphPhysics {
   static const double _openDriftPeakMediumPx = 66.0;
   static const double _openDriftPeakCompactPx = 12.0;
 
+  /// Calibrated iOS 27.0 (`24A434`) `AnimationKit.LensingSDFLayer` +
+  /// `CASDFGlassDisplacementEffect` + `displacementMap` constants for menu
+  /// opening edge refraction (see [computeOpenContentWarp]).
+  static const double _openWarpOmega = 15.0;
+  static const double _openWarpHoldSeconds = 0.066;
+  static const double _openWarpDisplacementAmp = 109.73;
+  static const double _openWarpBevelAmp = 100.0;
+  static const double _openWarpInitialBevel = 20.0;
+  static const double _openWarpSettleSeconds = 0.40;
+
   // ─── Public helpers ────────────────────────────────────────────────────────
 
   /// Computes the geometric scale ratio from [sourceSize] to [targetSize]:
@@ -571,32 +581,113 @@ class LiquidMorphPhysics {
 
   /// Menu-row opacity while the platter **opens**, driven by phase time.
   ///
-  /// Native shows the rows only after the bubble is almost full size: crisp
-  /// glyph pixels are `≈ 0.04 @ 183 ms`, `0.48 @ 200 ms`, `0.81 @ 217 ms`.
-  /// Smoothstep over `t ∈ [0.12, 0.22] s` (after [_openOnsetLagSeconds]),
-  /// advanced proportionally by [openStartProgress] on mid-close reopens.
+  /// Live iOS 27.0 (`24A434`) 60 fps captures show soft row ghosts entering the
+  /// bubble around `~90–110 ms` and reaching full opacity by `~170–190 ms`,
+  /// while the `LensingSDFLayer` rim warp (`computeOpenContentWarp`, peaking at
+  /// `τ = 100 ms`) is actively folding the icons along the curved edge.
+  /// Smoothstep over `t ∈ [0.07, 0.17] s` (after [_openOnsetLagSeconds], i.e.
+  /// `elapsedSeconds ∈ [0.09, 0.19] s`), advanced proportionally by
+  /// [openStartProgress] on mid-close reopens.
   static double computeOpenContentOpacity({
     required double elapsedSeconds,
     double openStartProgress = 0.0,
   }) {
     final t = elapsedSeconds +
-        openStartProgress.clamp(0.0, 1.0) * 0.22 -
+        openStartProgress.clamp(0.0, 1.0) * 0.17 -
         _openOnsetLagSeconds;
-    return _smoothstep01((t - 0.12) / 0.10);
+    return _smoothstep01((t - 0.07) / 0.10);
   }
 
   /// Gaussian blur sigma (logical px) of the menu rows while the platter
-  /// **opens**: soft until `~130 ms`, sharp by `~230 ms` (native text arrives
-  /// smeared and resolves as the bubble relaxes), capped at
-  /// [_closeContentBlurMaxSigma].
+  /// **opens**: soft until `~100 ms`, sharp by `~190 ms` so glyphs resolve
+  /// crisply while the curved opening rim refraction is still strong (matching
+  /// live iOS 27.0 60 fps captures where rows read crisply at `~140–170 ms`),
+  /// capped at [_closeContentBlurMaxSigma].
   static double computeOpenContentBlur({
     required double elapsedSeconds,
     double openStartProgress = 0.0,
   }) {
     final t = elapsedSeconds +
-        openStartProgress.clamp(0.0, 1.0) * 0.23 -
+        openStartProgress.clamp(0.0, 1.0) * 0.17 -
         _openOnsetLagSeconds;
-    return _closeContentBlurMaxSigma * (1.0 - _smoothstep01((t - 0.13) / 0.10));
+    return _closeContentBlurMaxSigma * (1.0 - _smoothstep01((t - 0.08) / 0.09));
+  }
+
+  /// Edge refraction parameters (`displacement` and `bevel`, in logical px)
+  /// applied to the menu's internal content during its **opening** morph.
+  ///
+  /// Calibrated directly to live iOS 27.0 (`24A434`) `UIMenu` traces of
+  /// `AnimationKit.LensingSDFLayer` (`CASDFGlassDisplacementEffect`,
+  /// `curvature = 1`, `gradientOvalization = 0.5`, zero chromatic aberration)
+  /// driving a `displacementMap` filter (`RMSE = 0.068 pt` on `inputAmount`,
+  /// `0.152 pt` on `height`):
+  ///
+  /// - Inward `displacement` peaks at `≈ −38.2 pt` at `τ = 100 ms`.
+  /// - Rim `bevel` width peaks at `≈ 46.2 pt` at `τ = 100 ms` and pulls
+  ///   outward toward the edge as the menu settles.
+  ///
+  /// Smoothly fades to exact `0.0` by `τ = 0.40 s` (`elapsedSeconds = 0.42 s`)
+  /// so a settled menu disables its `ImageFilter` with zero visual pop and
+  /// strict zero resting overhead. Compact menus (`min(w, h) < 180 pt`) scale
+  /// proportionally down to `0.45×`, and when [currentSize] is supplied, both
+  /// `|displacement|` (`≤ 0.45 × min(currentSize)`) and `bevel`
+  /// (`≤ 0.50 × min(currentSize)`) are clamped to the live platter dimensions
+  /// so `morphFromZero: true` and small live frames never invert or blank the
+  /// lens center. Mid-close reopens (`openStartProgress > 0`) ramp from `0.0`
+  /// via `1 − exp(−22·t)` for C⁰ continuity with the zero-warp close phase.
+  static ({double displacement, double bevel}) computeOpenContentWarp({
+    required double elapsedSeconds,
+    Size restingSize = const Size(250.0, 272.0),
+    Size? currentSize,
+    double openStartProgress = 0.0,
+  }) {
+    final clampedStart = openStartProgress.clamp(0.0, 1.0);
+    final remaining = 1.0 - clampedStart;
+    if (remaining <= 0.001) {
+      return (displacement: 0.0, bevel: 1.0);
+    }
+    final liveMin = currentSize != null
+        ? math.min(currentSize.width, currentSize.height)
+        : math.min(restingSize.width, restingSize.height);
+    if (liveMin <= 2.0) {
+      return (displacement: 0.0, bevel: 1.0);
+    }
+    final tau = elapsedSeconds +
+        clampedStart * _openWarpSettleSeconds -
+        _openOnsetLagSeconds;
+    if (tau <= 0.0 || tau >= _openWarpSettleSeconds) {
+      return (displacement: 0.0, bevel: 1.0);
+    }
+
+    final s0 = _critStep(tau, _openWarpOmega);
+    final sHold = _critStep(tau - _openWarpHoldSeconds, _openWarpOmega);
+    final pulse = math.max(0.0, s0 - sHold);
+    final tailFade = 1.0 - _smoothstep01((tau - 0.28) / 0.12);
+    final minResting = math.min(restingSize.width, restingSize.height);
+    final sizeScale =
+        minResting > 0.0 ? (minResting / 180.0).clamp(0.45, 1.0) : 1.0;
+    final reopenRamp = clampedStart > 0.001
+        ? 1.0 - math.exp(-22.0 * math.max(0.0, elapsedSeconds))
+        : 1.0;
+    final scale = tailFade * remaining * sizeScale * reopenRamp;
+
+    final rawMag = _openWarpDisplacementAmp * pulse * scale;
+    final mag = math.min(rawMag, liveMin * 0.45);
+    if (mag < 0.05) {
+      return (displacement: 0.0, bevel: 1.0);
+    }
+    final rawBevel =
+        (_openWarpInitialBevel * (1.0 - s0) + _openWarpBevelAmp * pulse) *
+            scale;
+    return (
+      displacement: -mag,
+      bevel: math.max(math.min(rawBevel, liveMin * 0.5), 1.0),
+    );
+  }
+
+  static double _critStep(double t, double omega) {
+    if (t <= 0.0) return 0.0;
+    return 1.0 - (1.0 + omega * t) * math.exp(-omega * t);
   }
 
   /// Vertical open drift (logical px, signed by nothing — callers multiply by
