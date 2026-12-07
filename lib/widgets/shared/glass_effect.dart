@@ -117,6 +117,10 @@ class GlassEffect extends StatefulWidget {
     return image;
   }
 
+  /// Whether the interactive indicator shader program is currently cached.
+  @visibleForTesting
+  static bool get isCachedForTesting => _cachedProgram != null;
+
   /// Resets static shader state for testing.
   @visibleForTesting
   static void resetForTesting() {

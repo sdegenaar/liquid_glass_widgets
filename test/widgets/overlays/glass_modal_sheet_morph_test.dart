@@ -1667,11 +1667,16 @@ void main() {
         )
         .opacity;
 
-    Future<void> present(WidgetTester tester, GlassMorphAnchor anchor) async {
+    Future<void> present(
+      WidgetTester tester,
+      GlassMorphAnchor anchor, {
+      bool followsFingerSideways = true,
+    }) async {
       GlassModalSheet.show<void>(
         context: tester.element(find.byType(Align)),
         builder: (_) => const Text('Sheet body'),
         morphFrom: anchor,
+        morphFollowsFingerSideways: followsFingerSideways,
       );
     }
 
@@ -2030,6 +2035,41 @@ void main() {
       );
       expect(tester.getRect(body).center.dx, closeTo(resting.center.dx, 0.5));
       expect(tester.getRect(body).width, closeTo(resting.width, 0.5));
+    });
+
+    testWidgets(
+        'morphFollowsFingerSideways: false keeps the swipe on the vertical axis',
+        (tester) async {
+      final anchor = await pumpTrigger(tester);
+      await present(tester, anchor, followsFingerSideways: false);
+      await tester.pumpAndSettle();
+
+      final body = find.text('Sheet body');
+      final resting = tester.getRect(body);
+
+      // Below the detent, short of the dismiss threshold, then far across.
+      final drag = await tester.startGesture(const Offset(200, 420));
+      await drag.moveBy(const Offset(0, 60));
+      await tester.pump();
+      final falling = tester.getRect(body);
+      expect(
+        falling.width,
+        lessThan(resting.width),
+        reason: 'the downward travel still shrinks it',
+      );
+
+      await drag.moveBy(const Offset(200, 0));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        tester.getRect(body).center.dx,
+        closeTo(falling.center.dx, 0.5),
+        reason: 'the card stays in its column',
+      );
+
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(body).center.dx, closeTo(resting.center.dx, 0.5));
     });
 
     testWidgets('the swipe declares its scale to the premium renderer',

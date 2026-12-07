@@ -10,7 +10,7 @@
 
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/widgets.dart';
 
 /// A callback used by [MultiShaderBuilder].
@@ -116,16 +116,7 @@ class MultiShaderBuilder extends StatefulWidget {
     if (_MultiShaderBuilderState._shaderCache.containsKey(assetKey)) {
       return Future<void>.value();
     }
-    return ui.FragmentProgram.fromAsset(assetKey).then(
-      (ui.FragmentProgram program) {
-        _MultiShaderBuilderState._shaderCache[assetKey] = program;
-      },
-      onError: (Object error, StackTrace stackTrace) {
-        FlutterError.reportError(
-          FlutterErrorDetails(exception: error, stack: stackTrace),
-        );
-      },
-    );
+    return _MultiShaderBuilderState._loadOrJoin(assetKey);
   }
 
   /// Precache multiple [ui.FragmentProgram]s based on their [assetKeys].
@@ -151,6 +142,13 @@ class MultiShaderBuilder extends StatefulWidget {
   // ignore: library_private_types_in_public_api
   static ui.FragmentProgram? cachedProgram(String assetKey) =>
       _MultiShaderBuilderState._shaderCache[assetKey];
+
+  /// Clears cached [ui.FragmentProgram] instances for testing.
+  @visibleForTesting
+  static void resetForTesting() {
+    _MultiShaderBuilderState._shaderCache.clear();
+    _MultiShaderBuilderState._inFlight.clear();
+  }
 }
 
 class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
@@ -159,6 +157,35 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
 
   static final Map<String, ui.FragmentProgram> _shaderCache =
       <String, ui.FragmentProgram>{};
+  static final Map<String, Future<ui.FragmentProgram?>> _inFlight =
+      <String, Future<ui.FragmentProgram?>>{};
+
+  static Future<ui.FragmentProgram?> _loadOrJoin(String assetKey) {
+    final cached = _shaderCache[assetKey];
+    if (cached != null) return Future<ui.FragmentProgram?>.value(cached);
+    final pending = _inFlight[assetKey];
+    if (pending != null) return pending;
+
+    late final Future<ui.FragmentProgram?> load;
+    load = ui.FragmentProgram.fromAsset(assetKey).then<ui.FragmentProgram?>(
+      (ui.FragmentProgram program) {
+        _shaderCache[assetKey] = program;
+        return program;
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        FlutterError.reportError(
+          FlutterErrorDetails(exception: error, stack: stackTrace),
+        );
+        return null;
+      },
+    ).whenComplete(() {
+      if (identical(_inFlight[assetKey], load)) {
+        _inFlight.remove(assetKey);
+      }
+    });
+    _inFlight[assetKey] = load;
+    return load;
+  }
 
   @override
   void initState() {
@@ -219,29 +246,24 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
       return;
     }
 
-    // Load uncached shaders
+    // Load uncached shaders, joining any in-flight load for the same asset key
+    // so multiple surfaces mounting on frame 1 share one asset read and one
+    // CacheRuntimeStage task.
     for (final assetKey in uncachedKeys) {
-      ui.FragmentProgram.fromAsset(assetKey).then(
-        (ui.FragmentProgram program) {
-          _shaderCache[assetKey] = program;
-          // A load that overlapped another for the same key (the keys changed
-          // and changed back) must not replace a shader already handed out.
-          if (!mounted ||
-              !widget.assetKeys.contains(assetKey) ||
-              _shaders.containsKey(assetKey)) {
-            return;
-          }
-          setState(() {
-            _programs[assetKey] = program;
-            _shaders[assetKey] = program.fragmentShader();
-          });
-        },
-        onError: (Object error, StackTrace stackTrace) {
-          FlutterError.reportError(
-            FlutterErrorDetails(exception: error, stack: stackTrace),
-          );
-        },
-      );
+      _loadOrJoin(assetKey).then((ui.FragmentProgram? program) {
+        if (program == null) return;
+        // A load that overlapped another for the same key (the keys changed
+        // and changed back) must not replace a shader already handed out.
+        if (!mounted ||
+            !widget.assetKeys.contains(assetKey) ||
+            _shaders.containsKey(assetKey)) {
+          return;
+        }
+        setState(() {
+          _programs[assetKey] = program;
+          _shaders[assetKey] = program.fragmentShader();
+        });
+      });
     }
   }
 

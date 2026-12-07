@@ -3,6 +3,15 @@
 ## Features
 
 - **`SliverGlassGroupedSection` for lazy inset-grouped lists inside `CustomScrollView` (#599):** Adds `SliverGlassGroupedSection.builder` (`SliverList.separated`) and `SliverGlassGroupedSection.fixedExtent` (`SliverFixedExtentList`) as true sliver counterparts to `GlassGroupedSection`. Preserves grouped margins, styled header/footer, default `GlassDivider` separators (configurable via `separatorBuilder` and `dividerIndent`), first/last-row `InheritedGlassSectionRow` corner scopes, viewport-clamped corner clipping, and full `GlassListTile` compatibility (selection, swipe actions, edit mode, and context menus). `GlassSurfaceStyle.solid` uses the zero-overhead `SliverMainAxisGroup` + `DecoratedSliver` path, while `GlassSurfaceStyle.glass` keeps lazy row building behind a strictly viewport-bounded, constant-height `AdaptiveGlass` backdrop (auto-isolating tall sections inside `LiquidGlassLayer`) so tall or infinite lists never blow up shader/texture memory or thrash geometry mattes while scrolling.
+- **`morphFollowsFingerSideways` on `GlassModalSheet.show` (#611):** A sheet morphed from a trigger follows the finger sideways once it is being swiped away. Pass `false` to keep the swipe-away on the vertical axis, so the card only falls and shrinks. Defaults to `true`, which keeps every existing call site unchanged.
+
+## Bug Fixes
+
+- **Avoid eager Android OpenGL ES shader preloading during `LiquidGlassWidgets.initialize()` and shrink GLES geometry shader AST (#616):**
+  - Under `GlassWarmUpMode.auto`, `LiquidGlassWidgets.initialize()` now defers shader preloading on native Android so each widget lazy-loads its shader on first mount, avoiding eager OpenGL ES runtime-stage compilation on Flutter `3.50+`'s shared IO context (`flutter/flutter#185723`, `#193048`), which could stall frames or leave decoded images blank on affected drivers (such as Adreno 610 driver `0615.91`). Pass `warmUpMode: GlassWarmUpMode.always` to opt into upfront preloading on Android. iOS and macOS Impeller preloading is unchanged.
+  - `GlassWarmUpMode.never` now skips all six shaders (previously it still preloaded `lightweight_glass.frag`, `interactive_indicator.frag`, and `progressive_blur.frag`), and premium preload under `auto` also skips when `ImageFilter.isShaderFilterSupported` is `false`.
+  - `MultiShaderBuilder` now deduplicates concurrent in-flight `FragmentProgram.fromAsset` loads so multiple premium glass surfaces mounting on the first frame share a single asset read and `CacheRuntimeStage` task.
+  - Extended PR `#590`'s bounded `shapeAt()` SDF loop in `shaders/sdf.glsl` to OpenGL ES (`LGR_OPENGLES_CAP_SHAPES`, keeping the 8-shape cap and omitting unrolled `sdfGrad1..sdfGrad15` helpers) so GLES no longer unrolls 8 `getShapeSDFGrad()` slots per `sceneSDF()` call (up to 40 across the 5 finite-difference taps when inlined). Metal and Vulkan rendering are unchanged.
 
 # 1.25.3
 

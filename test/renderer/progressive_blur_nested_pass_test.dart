@@ -62,7 +62,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -150,7 +153,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -241,7 +247,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -327,7 +336,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 800 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -450,7 +462,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 800 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -572,7 +587,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 
@@ -658,7 +676,10 @@ void main() {
       tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
       addTearDown(tester.view.reset);
       await tester.runAsync(
-        () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
       );
       await tester.runAsync(() => ProgressiveBlur.preload());
 

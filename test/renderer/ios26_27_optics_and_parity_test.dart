@@ -793,7 +793,10 @@ void main() {
         tester.view.physicalSize = const Size(900, 600);
         addTearDown(tester.view.reset);
         await tester.runAsync(
-          () => LiquidGlassWidgets.initialize(enablePerformanceMonitor: false),
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
         );
 
         final boundaryKey = GlobalKey();
