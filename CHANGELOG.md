@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-- **Calibrated `GlassMenu` opening vertical drift to match iOS 27:** Medium 5-item menus (and 6–9 item menus) no longer dip ~20 pt too far past their resting position mid-open, scaling smoothly and monotonically from compact 2-item to tall 10-item menus across round, pill, downward, and upward triggers.
+- **Calibrated `GlassMenu` opening morph and drift to match iOS 27:** Aligns opening scale, vertical drift, and subtle spring settle across short, medium, and tall menus (downward and upward, round and pill triggers). Medium 5-item menus no longer overshoot ~20 pt too far mid-open, short menus gain native's crisp early bounce, and tall menus peak earlier and settle cleanly into place.
 
 # 1.26.0
 
