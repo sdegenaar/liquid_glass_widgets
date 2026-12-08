@@ -41,10 +41,10 @@ import 'glass_backdrop_group_boundary.dart';
 ///   own. So does a surface with a visible `LiquidGlassSettings.backerColor`:
 ///   its blur reads back the backer pad painted beneath it, which a read shared
 ///   with other surfaces, taken before that pad exists, would miss.
-/// - **The frost doesn't see what the glass paints inside itself.** The
-///   frost's cloud is blurred from the shared read, so content a glass
-///   surface draws into its own glass layer isn't part of it. The sharp
-///   content itself is unaffected.
+/// - **Frost reads below-optics children separately.** A surface using
+///   `GlassChildPaintOrder.belowOptics` reads its own backdrop for frost so it
+///   includes the child it paints before the optics. Its regular backdrop blur
+///   can still use the group's shared read.
 ///
 /// Wrap the glass of one screen, such as its bars, rather than a `Navigator`
 /// or a tab stack: glass on routes or tabs that are kept alive offstage

@@ -11,6 +11,7 @@ import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
     show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
+import '../../types/glass_child_paint_order.dart';
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
 import 'glass_accessibility_scope.dart';
@@ -46,6 +47,7 @@ class AdaptiveGlass extends StatelessWidget {
     required this.settings,
     required this.child,
     this.quality = GlassQuality.standard,
+    this.childPaintOrder = GlassChildPaintOrder.aboveOptics,
     this.useOwnLayer = true,
     this.clipBehavior = Clip.antiAlias,
     this.allowElevation = true,
@@ -64,6 +66,9 @@ class AdaptiveGlass extends StatelessWidget {
 
   /// The widget displayed inside the glass surface.
   final Widget child;
+
+  /// Where the child is drawn relative to the optical shader.
+  final GlassChildPaintOrder childPaintOrder;
 
   /// Controls render fidelity. Defaults to [GlassQuality.standard].
   ///
@@ -135,6 +140,7 @@ class AdaptiveGlass extends StatelessWidget {
     required LiquidShape shape,
     required Widget child,
     GlassQuality quality = GlassQuality.standard,
+    GlassChildPaintOrder childPaintOrder = GlassChildPaintOrder.aboveOptics,
     Clip clipBehavior = Clip.antiAlias,
     double glowIntensity = 0.0,
     bool isInteractive = false,
@@ -145,6 +151,7 @@ class AdaptiveGlass extends StatelessWidget {
       settings: const LiquidGlassSettings(), // Inherited via inLayer
       quality: quality,
       useOwnLayer: false,
+      childPaintOrder: childPaintOrder,
       clipBehavior: clipBehavior,
       glowIntensity: glowIntensity,
       isInteractive: isInteractive,
@@ -407,6 +414,7 @@ class AdaptiveGlass extends StatelessWidget {
         final Widget container = LightweightLiquidGlass(
           shape: shape,
           settings: effectiveSettings,
+          childPaintOrder: childPaintOrder,
           densityFactor: 0.0, // Containers are never elevated
           glowIntensity: 0.0, // Containers don't glow
           child: InheritedLiquidGlass(
@@ -426,6 +434,7 @@ class AdaptiveGlass extends StatelessWidget {
       final Widget lightweightWidget = LightweightLiquidGlass(
         shape: shape,
         settings: effectiveSettings,
+        childPaintOrder: childPaintOrder,
         densityFactor: densityFactor, // 0.0 or 1.0 based on elevation
         glowIntensity:
             glowIntensity * 0.35, // Normalise additive glow to match Impeller
@@ -470,6 +479,7 @@ class AdaptiveGlass extends StatelessWidget {
         shape: shape,
         settings: settings,
         shadows: shadows,
+        glassContainsChild: childPaintOrder == GlassChildPaintOrder.belowOptics,
         clipBehavior: clipBehavior,
         clipExpansion: clipExpansion,
         // De-isolate children so nested glass groups with this own-layer
@@ -508,6 +518,8 @@ class AdaptiveGlass extends StatelessWidget {
       return PremiumGlassTracker(
         child: LiquidGlass.grouped(
           shape: shape,
+          glassContainsChild:
+              childPaintOrder == GlassChildPaintOrder.belowOptics,
           clipBehavior: clipBehavior,
           child: child,
         ),

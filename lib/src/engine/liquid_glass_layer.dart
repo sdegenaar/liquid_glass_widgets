@@ -26,6 +26,7 @@ import '../renderer/liquid_glass_renderer.dart'
 import '../renderer/liquid_glass_self_scale_scope.dart';
 import 'glass_glow.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
+import 'liquid_glass.dart' show RenderLiquidGlass;
 import 'liquid_glass_render_scope.dart';
 import 'liquid_glass_settings.dart';
 import 'liquid_shape.dart';
@@ -543,7 +544,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   /// The group this layer shares the backdrop read with, while it does.
   RenderGlassBackdropGroupBoundary? _group;
 
-  /// Whether the last paint shared the group's backdrop read.
+  /// Whether the layer was eligible for the group's shared backdrop read.
   @visibleForTesting
   bool get debugSharesBackdrop => _sharesBackdrop;
   bool _sharesBackdrop = false;
@@ -809,7 +810,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   bool get _hasBacker => (settings.effectiveBackerColor?.a ?? 0) > 0;
 
   /// Joins or leaves the enclosing group for this paint, and says whether
-  /// the blur and frost share its backdrop read: only with another member
+  /// this layer can share its backdrop read: only with another member
   /// in it, only while no render pass of its own opens between this layer
   /// and the group (see [opensRenderPassBelow]), and never with a backer of
   /// its own to read back.
@@ -839,6 +840,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _paintedInOpacityPass = false;
+    _preOpticsBackdropPassRectLocal = null;
     super.detach();
   }
 
@@ -1284,9 +1286,21 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     return true;
   }
 
+  Rect? _preOpticsBackdropPassRectLocal;
+
+  @override
+  Rect? backdropPassForShape(RenderLiquidGlass shape) {
+    if (!shape.glassVisible) return null;
+    return shape.glassContainsChild
+        ? _preOpticsBackdropPassRectLocal
+        : backdropPassClipRectLocal;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!attached) return;
+    // An early exit (e.g. culling) must not retain a pre-optics pass.
+    _preOpticsBackdropPassRectLocal = null;
     // Compute pass transform ONCE for this paint pass and reuse it across
     // _updateScaleState, writeScreenUniformsWith, and paintLiquidGlass.
     final screenTransform = computePassTransform();
@@ -1379,7 +1393,6 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
             settings.effectiveBlur * devicePixelRatio >
                 LiquidGlassRenderObject.frostGhostMaxSigma);
     final bool hasPass1 = needsBlurPass || needsFrostPass;
-    _group?.setMemberHasPass1(this, hasPass1);
 
     bool hasInsideGlass = false;
     for (final (g, _, _) in shapes) {
@@ -1388,6 +1401,17 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         break;
       }
     }
+
+    // An inside-glass child changes the live backdrop before Pass 2, even
+    // when there is no blur or frost. Do not reuse that read across platters.
+    _group?.setMemberHasPass1(this, hasPass1 || hasInsideGlass);
+    // The capture renderer paints its own inside children before its shader.
+    final paintInsideHere = hasInsideGlass && captureImage == null;
+    // The blur encloses these children; frost alone reads them after they
+    // paint. Publish the bounds before any nested renderer resolves its pass.
+    _preOpticsBackdropPassRectLocal = paintInsideHere && needsBlurPass
+        ? _shapePath(shapes).getBounds()
+        : null;
 
     // Check Pass-1 hoisting eligibility: when this layer shares a backdrop
     // group that has a GlassBackdropHoistSlot, has Pass 1 blur/frost with no
@@ -1499,7 +1523,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           context.pushLayer(
             blurLayer,
             (context, offset) {
-              if (!willHoist) {
+              if (!willHoist && paintInsideHere) {
                 paintShapeContents(context, offset, shapes, insideGlass: true);
               }
             },
@@ -1518,7 +1542,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           boundingBox,
           _shapePath(shapes),
           (context, offset) {
-            paintShapeContents(context, offset, shapes, insideGlass: true);
+            if (paintInsideHere) {
+              paintShapeContents(context, offset, shapes, insideGlass: true);
+            }
           },
           oldLayer: _clipPathLayerHandle.layer,
         );
@@ -1528,15 +1554,22 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     } else {
       _blurLayerHandle.layer = null;
       _clipPathLayerHandle.layer = null;
+      if (paintInsideHere) {
+        // Each child already has its own shape clip.
+        paintShapeContents(context, offset, shapes, insideGlass: true);
+      }
     }
 
     // ── Pass 1b: Frost ───────────────────────────────────────────────────────
     if (needsFrostPass) {
+      // Frost reads the backdrop after this layer paints its inside children.
+      // A shared read may have happened before those children were painted.
+      final shareFrost = shared && !paintInsideHere;
       // Inside a shared GlassBackdropGroup, keep every member's frost sigma
       // locked to settings.effectiveFrost so Impeller's BackdropKey filter
       // cache (all_filters_equal) runs the full-screen frost blur ONCE for the
       // entire group instead of busting the cache on a 0.5 pt height delta.
-      final frostSigma = shared
+      final frostSigma = shareFrost
           ? settings.effectiveFrost
           : resolvedFaceOptics.effectiveFrostSigma;
       if (_cachedFrost == null || _cachedFrostSigma != frostSigma) {
@@ -1565,18 +1598,18 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         _cachedSharedFrost = null;
       }
       ImageFilter frostFilter = _cachedFrost!;
-      if (shared && weighted) {
+      if (shareFrost && weighted) {
         frostFilter = _cachedSharedFrost ??= ImageFilter.compose(
           outer: _cachedFrost!,
           inner: _cachedWeight!,
         );
       }
       final frostLayer = (_frostLayerHandle.layer ??= BackdropFilterLayer())
-        ..backdropKey = shared ? backdropKey : null
+        ..backdropKey = shareFrost ? backdropKey : null
         ..blendMode = weighted ? BlendMode.src : BlendMode.srcOver
         ..filter = frostFilter;
 
-      if (weighted && !shared) {
+      if (weighted && !shareFrost) {
         (_weightLayerHandle.layer ??= BackdropFilterLayer())
           ..backdropKey = null
           ..blendMode = BlendMode.dstIn
@@ -1702,10 +1735,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // Publish the clip rect so descendant premium glass can find the pass their
     // FlutterFragCoord() is relative to (see enclosingBackdropPassRect).
     backdropPassClipRectLocal = clipRect;
-    final bool sharePass2 = _shouldSharePass2(
-      shared: shared,
-      hasPass1: hasPass1,
-    );
+    final bool sharePass2 = !hasInsideGlass &&
+        _shouldSharePass2(shared: shared, hasPass1: hasPass1);
     final shaderLayer = (_shaderHandle.layer ??= BackdropFilterLayer())
       ..backdropKey = sharePass2 ? _group!.glassKey : null
       ..filter = createShaderImageFilter(

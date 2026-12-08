@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Opt-in child paint order:** `AdaptiveGlass` and `LightweightLiquidGlass` accept `childPaintOrder: GlassChildPaintOrder.belowOptics` to paint the child before the glass optics. The default, `aboveOptics`, keeps child pixels above the optics. Nested grouped shapes honor their own paint order, and grouped frost preserves content painted below the optics. Shader-free fallbacks keep their existing order.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.

@@ -94,17 +94,19 @@ Size _rootSurfaceSizeOf(RenderObject node) => switch (node.owner?.rootNode) {
 @pragma('vm:prefer-inline')
 Rect? _boundedPassLocalRect(
   RenderObject cursor, {
-  required bool passedThroughGlassShape,
+  required RenderLiquidGlass? enclosingGlassShape,
 }) {
   if (cursor is RenderBackdropFilter && cursor.hasSize) {
     // Flutter's BackdropFilter opens a pass scoped to its own logical size.
     return Offset.zero & cursor.size;
   }
   if (cursor is LiquidGlassRenderObject) {
-    if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
-      return cursor.backdropPassClipRectLocal;
+    if (enclosingGlassShape != null) {
+      return cursor.backdropPassForShape(enclosingGlassShape);
     }
-    return null;
+    return cursor.encloseDirectChildrenInPass
+        ? cursor.backdropPassClipRectLocal
+        : null;
   }
   if (cursor is RenderShaderMask && cursor.hasSize) {
     return Offset.zero & cursor.size;
@@ -143,7 +145,7 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
   required bool computePassRect,
 }) {
   RenderObject? cursor = node.parent;
-  bool passedThroughGlassShape = false;
+  RenderLiquidGlass? enclosingGlassShape;
   RenderObject? passNode;
   Rect? passLocal;
   RenderTransform? filterTransform;
@@ -157,14 +159,15 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
     }
     if (!hitBoundedBackdrop) {
       if (cursor is RenderLiquidGlass) {
-        passedThroughGlassShape = true;
+        // Grouped shapes paint their own children independently of outer shapes.
+        enclosingGlassShape ??= cursor;
       } else {
         final local = _boundedPassLocalRect(
           cursor,
-          passedThroughGlassShape: passedThroughGlassShape,
+          enclosingGlassShape: enclosingGlassShape,
         );
         if (cursor is LiquidGlassRenderObject) {
-          passedThroughGlassShape = false;
+          enclosingGlassShape = null;
         }
         if (local != null) {
           hitBoundedBackdrop = true;
@@ -233,8 +236,8 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
 ///
 /// Recognises:
 ///   1. Flutter's [RenderBackdropFilter].
-///   2. A [LiquidGlassRenderObject] whose `backdropPassClipRectLocal` is
-///      non-null when [node] is inside a [RenderLiquidGlass] shape (or when
+///   2. A backdrop pass that a [LiquidGlassRenderObject] opened around a
+///      [RenderLiquidGlass] shape's content (or around direct children when
 ///      `encloseDirectChildrenInPass` is true).
 ///   3. A [RenderShaderMask] (e.g. `GlassModalSheet`'s expanded top-fade mask).
 ///   4. When [includeOpacity] is `true` (default, used by `ProgressiveBlur`),
@@ -383,6 +386,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// [enclosingBackdropPassRect] to find the pass its own fragment
   /// coordinates are relative to.
   Rect? backdropPassClipRectLocal;
+
+  /// Local bounds of the live pass that contains [shape]'s painted child,
+  /// or null when that child is painted outside this object's passes.
+  Rect? backdropPassForShape(RenderLiquidGlass shape) =>
+      backdropPassClipRectLocal;
 
   /// Whether direct children in [child] painted via [super.paint] should
   /// inherit [backdropPassClipRectLocal] even if they are not descendants of
@@ -778,7 +786,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// (0- or 1-FadeTransition) paths.
   ({Rect? passRect, bool inOpacityPass}) _resolveEnclosingPassForPaint() {
     RenderObject? cursor = parent;
-    bool passedThroughGlassShape = false;
+    RenderLiquidGlass? enclosingGlassShape;
     RenderObject? passNode;
     Rect? passLocal;
     RenderTransform? filterTransform;
@@ -794,14 +802,14 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       }
       if (!hitBoundedBackdrop) {
         if (cursor is RenderLiquidGlass) {
-          passedThroughGlassShape = true;
+          enclosingGlassShape ??= cursor;
         } else {
           final local = _boundedPassLocalRect(
             cursor,
-            passedThroughGlassShape: passedThroughGlassShape,
+            enclosingGlassShape: enclosingGlassShape,
           );
           if (cursor is LiquidGlassRenderObject) {
-            passedThroughGlassShape = false;
+            enclosingGlassShape = null;
           }
           if (local != null) {
             hitBoundedBackdrop = true;
