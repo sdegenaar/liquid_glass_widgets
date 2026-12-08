@@ -1041,14 +1041,41 @@ void main() {
       // Exactly zero well before the open controller settles (~420 ms).
       expect(d(0.40), equals(0.0));
       expect(d(0.60), equals(0.0));
-      // Compact 2-item (~114 pt) menu scales down to native ~13.7 pt peak.
-      expect(
-        LiquidMorphPhysics.computeOpenDrift(
-          elapsedSeconds: peakT,
-          menuHeight: 114.0,
-        ),
-        inInclusiveRange(12.0, 19.0),
+      // Compact 2-item (~114 pt) menu scales down to native ~14–16 pt peak.
+      final shortPeak = LiquidMorphPhysics.computeOpenDrift(
+        elapsedSeconds: peakT,
+        menuHeight: 114.0,
       );
+      expect(shortPeak, inInclusiveRange(12.0, 19.0));
+      // Medium 5-item (~250 pt) menu matches native iOS 27 ~44–46 pt peak and
+      // stays strictly between compact (2-item) and tall (10-item) peaks.
+      final mediumPeak = LiquidMorphPhysics.computeOpenDrift(
+        elapsedSeconds: peakT,
+        menuHeight: 250.0,
+      );
+      expect(mediumPeak, inInclusiveRange(41.0, 48.0));
+      // Peak drift is monotonically non-decreasing across all menu heights.
+      var prevPeak = 0.0;
+      for (final h in [
+        48.0,
+        80.0,
+        104.0,
+        114.0,
+        180.0,
+        250.0,
+        390.0,
+        520.0,
+        640.0
+      ]) {
+        final curPeak = LiquidMorphPhysics.computeOpenDrift(
+          elapsedSeconds: peakT,
+          menuHeight: h,
+        );
+        expect(curPeak, greaterThanOrEqualTo(prevPeak - 1e-9),
+            reason:
+                'open drift decreased at menuHeight=$h ($curPeak < $prevPeak)');
+        prevPeak = curPeak;
+      }
       // Mid-close reopen at 70% open attenuates drift to 30%.
       expect(
         LiquidMorphPhysics.computeOpenDrift(

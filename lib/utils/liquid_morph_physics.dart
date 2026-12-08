@@ -346,15 +346,21 @@ class LiquidMorphPhysics {
   /// [computeOpenDrift] to a unit pulse.
   static const double _openDriftUnitPeak = 0.2865;
 
-  /// Peak vertical drift (px) of the opening platter (see [computeOpenDrift]).
+  /// Peak vertical drift (px) of the opening platter for tall (~520 pt,
+  /// 10-item) menus (see [computeOpenDrift]).
   /// Native silhouette centres lead the size-synchronous centre by
-  /// `36 / 46 / 51 / 34 / 24 pt` at `33 / 67 / 100 / 133 / 167 ms`.
+  /// `36 / 46 / 51 / 34 / 24 pt` at `33 / 67 / 100 / 133 / 167 ms`, keeping
+  /// leading-edge overshoot around `~18–22 pt`.
   static const double _openDriftPeakPx = 56.0;
 
-  /// Peak drift for 5-item (~250 pt) and 2-item (~104 pt) menus
-  /// (see [computeOpenDrift]).
-  static const double _openDriftPeakMediumPx = 66.0;
-  static const double _openDriftPeakCompactPx = 12.0;
+  /// Peak drift for 5-item (~250 pt) and 2-item (~104 pt) menus, calibrated
+  /// against live 60 fps iOS 27.0 `UIMenu` captures (`round` & `pill`,
+  /// downward & upward — direction-symmetric):
+  /// - 2-item (`104 pt`): `14.3–16.0 pt` native anchor peak → `14.0 pt` (`~16.1 pt` at `114 pt`).
+  /// - 5-item (`251 pt`): `44.0–46.3 pt` native anchor peak, `17.7–18.3 pt` leading overshoot → `44.0 pt`.
+  /// Strictly monotonic with [_openDriftPeakPx] (`14 < 44 < 56 pt`).
+  static const double _openDriftPeakMediumPx = 44.0;
+  static const double _openDriftPeakCompactPx = 14.0;
 
   /// Calibrated iOS 27.0 (`24A434`) `AnimationKit.LensingSDFLayer` +
   /// `CASDFGlassDisplacementEffect` + `displacementMap` constants for menu
@@ -716,8 +722,8 @@ class LiquidMorphPhysics {
     final fade = 1.0 - _smoothstep01((elapsedSeconds - 0.26) / 0.14);
     final double peak;
     if (menuHeight < 250.0) {
-      // Compact menus (< 250 pt): native 2-item (104 pt) peaks at ~13.7 pt
-      // rather than 66 pt; taper smoothly down to 0 below trigger height (48 pt).
+      // Compact menus (< 250 pt): native 2-item (104 pt) peaks at ~14–16 pt
+      // rather than 44 pt; taper smoothly down to 0 below trigger height (48 pt).
       final tinyScale = ((menuHeight - 48.0) / 56.0).clamp(0.0, 1.0);
       final compactBase = _openDriftPeakCompactPx * tinyScale;
       final shortF = ((menuHeight - 104.0) / 146.0).clamp(0.0, 1.0);

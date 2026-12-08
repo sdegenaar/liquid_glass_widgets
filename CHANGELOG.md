@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Calibrated `GlassMenu` opening vertical drift to match iOS 27:** Medium 5-item menus (and 6–9 item menus) no longer dip ~20 pt too far past their resting position mid-open, scaling smoothly and monotonically from compact 2-item to tall 10-item menus across round, pill, downward, and upward triggers.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.
