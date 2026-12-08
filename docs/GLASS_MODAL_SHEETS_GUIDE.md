@@ -19,7 +19,8 @@ Settings for the primary content and the sheet's basic behavior.
 | `barrierColor` | `Color?` | `null` | (In `show`) Optional scrim color for the modal barrier. When `null`, resolves brightness-aware (`0x2B000000` light / `0x6D000000` dark under `ios26` / `ios27`, or `GlassDefaults.barrierColor` / `black54` under `classic`). |
 | `isDismissible` | `bool` | `true` | (In `show`) Controls `barrierDismissible`. If `true`, the `Scaffold` background triggers `snapToState(GlassSheetState.hidden)`. |
 | `useRootNavigator` | `bool` | `false` | (In `show`) If true, pushes the modal onto the top-level `Navigator`, bypassing local navigation stacks. |
-| `barrierLabel` | `String` | `'Dismiss'` | Accessibility label for the modal barrier. |
+| `barrierLabel` | `String?` | `null` | (In `show`) Accessibility label for the modal barrier. When `null`, uses `CupertinoLocalizations.modalBarrierDismissLabel` if the app provides one, else `'Dismiss'`. |
+| `canDismiss` | `bool Function()?` | `null` | Asked before the sheet hides (swipe down, barrier tap, drag-handle screen-reader tap, or the controller's `snapToState(hidden)`); returning `false` settles it back at its detent. `show` answers it from the route, so a `PopScope(canPop: false)` inside the sheet keeps it open and receives `onPopInvokedWithResult(false, null)`. |
 | `morphFrom` | `GlassMorphAnchor?` | `null` | (In `show`) Presents by morphing out of a `GlassMorphTrigger` instead of sliding up. The anchor both locates the trigger and empties it for the duration. |
 | `morphFromRect` | `Rect?` | `null` | (In `show`) For triggers that can't be wrapped — an explicit global rect. The trigger stays painted, so the anchor blob is suppressed and the droplet blooms from the rect's centre. Mutually exclusive with `morphFrom`. |
 | `morphSpeed` | `MorphSpeed` | `normal` | (In `show`) Spring profile for the morph. `normal` is the 375 ms iOS 26 native-parity profile. Also sizes the route transition so the page stays mounted for the whole morph. |
@@ -270,6 +271,8 @@ Configure the realism of the glass and how it turns into a solid color.
 | :--- | :--- | :--- | :--- |
 | `showDragIndicator` | `bool` | `true` | Toggle the horizontal grab handle at the top. |
 | `dragIndicatorColor` | `Color?` | `null` | Custom color for the grab handle bar. |
+| `dragIndicatorSemanticLabel` | `String?` | `null` | Screen-reader label for the grab handle. Defaults to `'Drag handle'`; pass a localized string. |
+| `dragIndicatorSemanticHint` | `String?` | `null` | Screen-reader hint for the grab handle. Defaults to `'Swipe down to dismiss'`; pass a localized string. |
 | `enableTopFade` | `bool` | `false` | Gradient fade-out at the top edge in Full state. |
 | `topFadeHeight` | `double` | `40.0` | Depth of the top fade-out zone. |
 | `maintainContentGlass` | `bool` | `true` | Keep items glassy even if background becomes solid. |
@@ -453,7 +456,8 @@ Provides real-time telemetry to children.
 ---
 
 ## 16. Accessibility & Semantics
-- **Drag Handle**: Wrapped in `Semantics` with label "Drag handle" and hint "Swipe down to dismiss".
+- **Drag Handle**: Wrapped in `Semantics` with label "Drag handle" and hint "Swipe down to dismiss". Localize them with `dragIndicatorSemanticLabel` / `dragIndicatorSemanticHint`.
+- **Barrier**: Announces `barrierLabel`, falling back to `CupertinoLocalizations.modalBarrierDismissLabel`, then "Dismiss".
 - **Focus Bridge**: Uses a `Focus` widget to automatically snap the sheet to `full` state if a child (like a `TextField`) gains focus.
 - **Haptics**:
   - `selectionClick()`: Fired on initial touch.

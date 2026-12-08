@@ -1,7 +1,12 @@
 # Unreleased
 
+## Features
+
+- **Localizable `GlassModalSheet` screen-reader strings:** `GlassModalSheet.show` gains `barrierLabel`, and `GlassModalSheet`, `GlassModalSheet.show`, and `GlassModalSheetScaffold` gain `dragIndicatorSemanticLabel` and `dragIndicatorSemanticHint`. Without `barrierLabel`, the barrier now uses `CupertinoLocalizations.modalBarrierDismissLabel` when available; the drag handle keeps its English defaults.
+
 ## Bug Fixes
 
+- **`GlassModalSheet.show` now respects `PopScope`:** A swipe down, barrier tap, or drag-handle screen-reader tap no longer closes a sheet whose content has `PopScope(canPop: false)`; the sheet settles back at its detent and `onPopInvokedWithResult` is called with `didPop: false`, as for a page. `GlassModalSheet` and `GlassModalSheetScaffold` expose the same check as an optional `canDismiss` callback.
 - **Debug overlap warning for pinned navigation bar clusters (#244):** `GlassNavPinnedHost` now reports a deduplicated `FlutterError` in debug builds when settled horizontal leading and trailing clusters exceed the available bar width (ignoring mid-transition morphs, cross-fades, covering routes, and active sheet holds, with zero overhead in release builds). Thanks to [@JakeThomson](https://github.com/JakeThomson) for reporting this.
 
 ## Documentation

@@ -379,6 +379,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       {bool animate = true, double velocity = 0}) {
     if (!mounted || _fitted.morphClosing) return;
 
+    // A refused dismissal settles back where the sheet rests instead.
+    if (state == GlassSheetState.hidden &&
+        _settledState != GlassSheetState.hidden &&
+        !(widget.canDismiss?.call() ?? true)) {
+      state = _settledState;
+    }
+
     if (widget.mode == GlassSheetMode.persistent &&
         state == GlassSheetState.hidden) {
       state = GlassSheetState.peek;
@@ -1416,6 +1423,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           bottomRadius: metrics.bottomRadius,
           showDragIndicator: widget.showDragIndicator,
           dragIndicatorColor: widget.dragIndicatorColor,
+          dragIndicatorSemanticLabel: widget.dragIndicatorSemanticLabel,
+          dragIndicatorSemanticHint: widget.dragIndicatorSemanticHint,
           dragIndicatorWidth: widget.dragIndicatorWidth,
           dragIndicatorHeight: widget.dragIndicatorHeight,
           dragIndicatorTopPadding: widget.dragIndicatorTopPadding,
