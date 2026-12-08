@@ -1036,18 +1036,33 @@ void main() {
           peakT = t;
         }
       }
-      expect(peak, inInclusiveRange(50.0, 57.0));
+      // Tall 10-item (520 pt) MM1 ty peaks at ~39.5 pt (native presentation trace
+      // ~42 pt; the remaining ~31 pt early anchor peak comes from the 250 -> 520
+      // bounds-height spring in computeOpeningPlatterGeometry).
+      expect(peak, inInclusiveRange(37.0, 44.0));
       expect(peakT, inInclusiveRange(0.08, 0.14));
       // Exactly zero well before the open controller settles (~420 ms).
       expect(d(0.40), equals(0.0));
       expect(d(0.60), equals(0.0));
-      // Compact 2-item (~114 pt) menu scales down to native ~13.7 pt peak.
+      // Compact 2-item (~104 pt) menu matches traced MM1 ty (~24–26 pt).
+      final shortPeak = LiquidMorphPhysics.computeOpenDrift(
+        elapsedSeconds: peakT,
+        menuHeight: 104.0,
+      );
+      expect(shortPeak, inInclusiveRange(22.0, 28.0));
+      // Medium 5-item (~250 pt) menu matches traced MM1 ty (~44–46 pt).
+      final mediumPeak = LiquidMorphPhysics.computeOpenDrift(
+        elapsedSeconds: peakT,
+        menuHeight: 250.0,
+      );
+      expect(mediumPeak, inInclusiveRange(41.0, 48.0));
+      // Tiny trigger-height (<= 48 pt) menu tapers cleanly to zero.
       expect(
         LiquidMorphPhysics.computeOpenDrift(
           elapsedSeconds: peakT,
-          menuHeight: 114.0,
+          menuHeight: 48.0,
         ),
-        inInclusiveRange(12.0, 19.0),
+        equals(0.0),
       );
       // Mid-close reopen at 70% open attenuates drift to 30%.
       expect(
@@ -1057,6 +1072,195 @@ void main() {
         ),
         closeTo(d(peakT) * 0.30, 1e-9),
       );
+    });
+
+    test(
+        'computeOpeningPlatterGeometry matches iOS 27 short, medium, and tall envelopes',
+        () {
+      const origin = Rect.fromLTWH(179.0, 150.0, 44.0, 44.0);
+      ({
+        double maxW,
+        double maxH,
+        double maxAnc,
+        double minAnc,
+        double maxLead,
+        double maxCtr,
+        double ancPeakT,
+      }) sample(double h, {double w = 250.0, bool upward = false}) {
+        final resting = upward
+            ? Rect.fromLTWH(201.0 - w * 0.5, origin.bottom - h, w, h)
+            : Rect.fromLTWH(201.0 - w * 0.5, origin.top, w, h);
+        var maxW = 0.0;
+        var maxH = 0.0;
+        var maxAnc = double.negativeInfinity;
+        var minAnc = double.infinity;
+        var maxLead = double.negativeInfinity;
+        var maxCtr = double.negativeInfinity;
+        var ancPeakT = 0.0;
+        for (var i = 0; i <= 210; i++) {
+          final t = i * 0.002;
+          final g = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+            originRect: origin,
+            restingRect: resting,
+            targetRadius: 26.0,
+            elapsedSeconds: t,
+          );
+          final r = g.rect;
+          final anc =
+              upward ? (resting.bottom - r.bottom) : (r.top - resting.top);
+          final lead =
+              upward ? (resting.top - r.top) : (r.bottom - resting.bottom);
+          final ctr = 0.5 * (anc + lead);
+          if (r.width > maxW) maxW = r.width;
+          if (r.height > maxH) maxH = r.height;
+          if (anc > maxAnc) {
+            maxAnc = anc;
+            ancPeakT = t;
+          }
+          if (anc < minAnc) minAnc = anc;
+          if (lead > maxLead) maxLead = lead;
+          if (ctr > maxCtr) maxCtr = ctr;
+        }
+        return (
+          maxW: maxW,
+          maxH: maxH,
+          maxAnc: maxAnc,
+          minAnc: minAnc,
+          maxLead: maxLead,
+          maxCtr: maxCtr,
+          ancPeakT: ancPeakT,
+        );
+      }
+
+      // Exact C0 origin at t = 0 and exact resting rect at t >= 0.40 s.
+      for (final h in [48.0, 104.0, 251.0, 520.0]) {
+        final resting = Rect.fromLTWH(76.0, origin.top, 250.0, h);
+        final atStart = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+          originRect: origin,
+          restingRect: resting,
+          targetRadius: 26.0,
+          elapsedSeconds: 0.0,
+        );
+        expect(atStart.rect.left, closeTo(origin.left, 1e-9));
+        expect(atStart.rect.top, closeTo(origin.top, 1e-9));
+        expect(atStart.rect.width, closeTo(origin.width, 1e-9));
+        expect(atStart.rect.height, closeTo(origin.height, 1e-9));
+        final atSettle = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+          originRect: origin,
+          restingRect: resting,
+          targetRadius: 26.0,
+          elapsedSeconds: 0.40,
+        );
+        expect(atSettle.rect, equals(resting));
+        expect(atSettle.borderRadius, equals(math.min(26.0, h * 0.5)));
+        expect(atSettle.progress, equals(1.0));
+        final atReopenFull = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+          originRect: origin,
+          restingRect: resting,
+          targetRadius: 26.0,
+          elapsedSeconds: 0.0,
+          openStartProgress: 1.0,
+        );
+        expect(atReopenFull.rect, equals(resting));
+      }
+
+      // Short 2-item (104 pt): native anc 14.3–16.0, lead 19.0–20.3, h 108.7.
+      final short = sample(104.0);
+      expect(short.maxAnc, inInclusiveRange(13.0, 17.5));
+      expect(short.maxLead, inInclusiveRange(17.5, 21.5));
+      expect(short.maxH, inInclusiveRange(106.5, 110.5));
+
+      // Medium 5-item (251 pt): native anc 44.0–46.3, lead 17.7–18.3, h 258.0, w 256.7.
+      final med = sample(251.0);
+      expect(med.maxAnc, inInclusiveRange(42.0, 47.0));
+      expect(med.maxLead, inInclusiveRange(17.5, 21.5));
+      expect(med.maxCtr, inInclusiveRange(23.5, 27.5));
+      expect(med.maxW, inInclusiveRange(255.0, 258.5));
+      expect(med.maxH, inInclusiveRange(256.0, 260.0));
+
+      // Tall 10-item (520 pt): native anc 70.0–72.7 earlier than medium,
+      // top rebound ~−4.7, lead 22.0, h 542.0.
+      final tall = sample(520.0);
+      expect(tall.maxAnc, inInclusiveRange(68.0, 74.0));
+      expect(tall.ancPeakT, lessThan(med.ancPeakT));
+      expect(tall.minAnc, inInclusiveRange(-5.5, -2.5));
+      expect(tall.maxLead, inInclusiveRange(20.5, 24.5));
+      expect(tall.maxH, inInclusiveRange(538.0, 546.0));
+
+      // Exact downward/upward symmetry across short, medium, and tall.
+      for (final h in [104.0, 251.0, 520.0]) {
+        final dn = sample(h);
+        final up = sample(h, upward: true);
+        expect(up.maxAnc, closeTo(dn.maxAnc, 1e-6));
+        expect(up.maxLead, closeTo(dn.maxLead, 1e-6));
+        expect(up.maxH, closeTo(dn.maxH, 1e-6));
+      }
+
+      // Total visible anchor peak is strictly non-decreasing across all heights.
+      var prevAnc = -1.0;
+      for (final h in [
+        44.0,
+        48.0,
+        60.0,
+        80.0,
+        104.0,
+        114.0,
+        150.0,
+        200.0,
+        251.0,
+        320.0,
+        390.0,
+        482.0,
+        520.0,
+        640.0,
+        780.0,
+      ]) {
+        final s = sample(h);
+        expect(s.maxAnc, greaterThanOrEqualTo(prevAnc - 1e-6),
+            reason: 'anchor peak decreased at h=$h (${s.maxAnc} < $prevAnc)');
+        expect(s.maxH / h, lessThanOrEqualTo(1.055),
+            reason: 'height overshoot too large at h=$h (${s.maxH})');
+        prevAnc = s.maxAnc;
+      }
+
+      // Tiny menus (<= 80 pt) never dip backward past the trigger edge.
+      for (final h in [44.0, 48.0, 60.0, 80.0]) {
+        expect(sample(h).minAnc, greaterThanOrEqualTo(-0.5));
+      }
+
+      // Vertically centred menus (Δy == 0) expand symmetrically with zero drift.
+      final centredRest = Rect.fromCenter(
+        center: origin.center,
+        width: 250.0,
+        height: 250.0,
+      );
+      final centred = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+        originRect: origin,
+        restingRect: centredRest,
+        targetRadius: 26.0,
+        elapsedSeconds: 0.11,
+      );
+      expect(centred.rect.center.dy, closeTo(origin.center.dy, 1e-9));
+
+      // Extreme custom widths (100 pt, 360 pt) remain bounded and continuous.
+      for (final w in [100.0, 360.0]) {
+        for (final h in [48.0, 104.0, 250.0, 520.0]) {
+          final s = sample(h, w: w);
+          expect(s.maxH / h, lessThanOrEqualTo(1.055),
+              reason: 'overshoot at ${w}x$h: ${s.maxH}');
+          expect(s.maxAnc, lessThanOrEqualTo(78.0));
+        }
+      }
+
+      // Degenerate zero-size menu returns restingRect safely without NaN.
+      final empty = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+        originRect: origin,
+        restingRect: Rect.fromLTWH(100.0, 100.0, 0.0, 0.0),
+        targetRadius: 26.0,
+        elapsedSeconds: 0.10,
+      );
+      expect(empty.rect.isFinite, isTrue);
+      expect(empty.borderRadius, equals(0.0));
     });
 
     test('menu open size curve is faster than the shared smootherstep start',

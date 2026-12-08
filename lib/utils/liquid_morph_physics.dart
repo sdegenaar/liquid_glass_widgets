@@ -346,15 +346,40 @@ class LiquidMorphPhysics {
   /// [computeOpenDrift] to a unit pulse.
   static const double _openDriftUnitPeak = 0.2865;
 
-  /// Peak vertical drift (px) of the opening platter (see [computeOpenDrift]).
-  /// Native silhouette centres lead the size-synchronous centre by
-  /// `36 / 46 / 51 / 34 / 24 pt` at `33 / 67 / 100 / 133 / 167 ms`.
-  static const double _openDriftPeakPx = 56.0;
+  /// Peak `MM1` `TransformView` vertical neck drift (px) for tall (`~520 pt`,
+  /// 10-item) menus (see [computeOpenDrift] and [computeOpeningPlatterGeometry]).
+  ///
+  /// Live iOS 27.0 (`24A434`) `CALayer.presentation()` traces show `MM1 ty`
+  /// peaks at **`23.4–24.5 pt`** (2-item `104 pt`), **`44.6–45.5 pt`** (5-item
+  /// `251 pt`), and **`42.1–42.2 pt`** (10-item `520 pt`) — slightly lower on
+  /// tall menus because the remaining anchor excursion (`~31 pt`, lifting total
+  /// anchor drift to `~71–73 pt` early at `52–82 ms`) comes from scaling the
+  /// square-to-target bounds height (`250 → 520 pt`) in
+  /// [computeOpeningPlatterGeometry]. Total visible anchor-edge overshoot is
+  /// strictly monotonic across all menu heights (`0 → 15 → 44 → 71 → 75 pt`).
+  static const double _openDriftPeakPx = 39.5;
+  static const double _openDriftPeakMediumPx = 44.0;
+  static const double _openDriftPeakCompactPx = 25.5;
 
-  /// Peak drift for 5-item (~250 pt) and 2-item (~104 pt) menus
-  /// (see [computeOpenDrift]).
-  static const double _openDriftPeakMediumPx = 66.0;
-  static const double _openDriftPeakCompactPx = 12.0;
+  /// Shared underdamped spring driving both the uniform open scale and the
+  /// square-to-target `MagicMorphView` #1 bounds height in
+  /// [computeOpeningPlatterGeometry]:
+  /// `ω₀ = 18.0 rad/s, ζ = 0.74` (`≈ spring(duration: 0.35 s, bounce: 0.26)`).
+  static const double _openMenuSpringOmega0 = 18.0;
+  static const double _openMenuSpringZeta = 0.74;
+
+  /// Native iOS 27 `MagicMorphView` #1 initial square `presB` height (`250 pt`),
+  /// capped smoothly for compact (`≤ 2.25×` resting height) and ultra-tall
+  /// (`≤ 310 pt` delta above `250 pt`) menus so custom dimensions stay bounded.
+  static const double _openMenuRefSquareHeightPx = 250.0;
+  static const double _openMenuMaxBoundsRatio = 2.25;
+  static const double _openMenuMaxBoundsDeltaPx = 310.0;
+
+  /// Smooth C¹ tail fade window bringing the post-`1.0` spring overshoot back
+  /// to exact `1.0` by `0.40 s` (before `GlassMorphController` settles at
+  /// `~420–440 ms`).
+  static const double _openMenuOvershootFadeStart = 0.29;
+  static const double _openMenuOvershootFadeDuration = 0.11;
 
   /// Calibrated iOS 27.0 (`24A434`) `AnimationKit.LensingSDFLayer` +
   /// `CASDFGlassDisplacementEffect` + `displacementMap` constants for menu
@@ -690,18 +715,18 @@ class LiquidMorphPhysics {
     return 1.0 - (1.0 + omega * t) * math.exp(-omega * t);
   }
 
-  /// Vertical open drift (logical px, signed by nothing — callers multiply by
-  /// the travel direction) of the opening platter past its resting position.
+  /// Vertical `MM1` neck-container open drift (logical px, unsigned — callers
+  /// multiply by the travel direction) paired with the square-to-target bounds
+  /// shift in [computeOpeningPlatterGeometry].
   ///
   /// Native iOS 27's visible glass is dragged by the background `CASDFLayer`
-  /// neck container (`MM1` `TransformView`), whose traced `ty` rises to
-  /// `+46.9 pt` and springs back with a small `−2 pt` undershoot. A
-  /// closed-form two-spring fit to the 60 fps trace (`0.8 px` RMS) is
-  /// `A · [S(τ; ω = 24, ζ = 0.6) − S(τ; ω = 20, ζ = 0.9)]`, peaking `~110 ms`
-  /// after onset. Starting strictly at `0.0` (`elapsedSeconds == 0`) and
-  /// scaling down for compact (`< 250 pt`) menus (`~13.7 pt` native peak on a
-  /// 2-item `104 pt` menu) and partial mid-close reopens ([openStartProgress])
-  /// keeps open trajectories C¹ smooth and proportional across all heights.
+  /// neck container (`MM1` `TransformView`), whose traced `CALayer.presentation`
+  /// `ty` peaks at `~24 pt` (2-item `104 pt`), `~45 pt` (5-item `251 pt`), and
+  /// `~42 pt` (10-item `520 pt`) around `~110–117 ms` and springs back with a
+  /// small `−2 pt` undershoot. A closed-form two-spring fit (`0.8 px` RMS) is
+  /// `A · [S(τ; ω = 24, ζ = 0.6) − S(τ; ω = 20, ζ = 0.9)]`, faded smoothly to
+  /// exact `0.0` by `0.40 s` and attenuated by `(1 − openStartProgress)` on
+  /// partial mid-close reopens.
   static double computeOpenDrift({
     required double elapsedSeconds,
     double menuHeight = 520.0,
@@ -716,8 +741,8 @@ class LiquidMorphPhysics {
     final fade = 1.0 - _smoothstep01((elapsedSeconds - 0.26) / 0.14);
     final double peak;
     if (menuHeight < 250.0) {
-      // Compact menus (< 250 pt): native 2-item (104 pt) peaks at ~13.7 pt
-      // rather than 66 pt; taper smoothly down to 0 below trigger height (48 pt).
+      // Compact menus (< 250 pt): taper from the traced 2-item (~104 pt) MM1 ty
+      // peak smoothly down to 0 at trigger height (48 pt).
       final tinyScale = ((menuHeight - 48.0) / 56.0).clamp(0.0, 1.0);
       final compactBase = _openDriftPeakCompactPx * tinyScale;
       final shortF = ((menuHeight - 104.0) / 146.0).clamp(0.0, 1.0);
@@ -729,6 +754,137 @@ class LiquidMorphPhysics {
     }
     final remainingTravel = 1.0 - openStartProgress.clamp(0.0, 1.0);
     return peak * diff / _openDriftUnitPeak * fade * remainingTravel;
+  }
+
+  /// Analytical open-phase geometry (`rect`, `borderRadius`, and spring
+  /// `progress`) for trigger-anchored `GlassMenu` platters, calibrated to live
+  /// iOS 27.0 (`24A434`) `MagicMorphView` #1 `CALayer.presentation()` traces
+  /// and 60 fps recordings across short (`104 pt`), medium (`251 pt`), and tall
+  /// (`520 pt`) menus in both round/pill and downward/upward configurations.
+  ///
+  /// Native `UIMenu` drives both its uniform scale `sc(t)` and its initial
+  /// square-to-target bounds height (`250 → menuHeight`) with a single
+  /// underdamped spring (`ω₀ = 18.0 rad/s, ζ = 0.74`, matching SwiftUI
+  /// `spring(duration: 0.35, bounce: 0.26)`), combined with the `MM1` neck
+  /// drift pulse ([computeOpenDrift]). That unified law reproduces:
+  /// - **Short (2-item, `104 pt`):** early height bounce (`+4.5%`), `~15 pt`
+  ///   anchor drift, and `~19 pt` leading-edge overshoot.
+  /// - **Medium (5-item, `251 pt`):** `~44–45 pt` anchor drift, `~19–20 pt`
+  ///   leading-edge overshoot, and `+2.6%` uniform width/height settle bounce.
+  /// - **Tall (10-item, `520 pt`):** earlier `~71 pt` anchor peak while at
+  ///   mid-height, `−4.2 pt` top rebound, `+4.3%` height overshoot (`542 pt`),
+  ///   and `~23 pt` leading-edge overshoot.
+  ///
+  /// Guarantees exact [originRect] when `elapsedSeconds <= 0` (and
+  /// `openStartProgress == 0`) and exact [restingRect] for
+  /// `elapsedSeconds >= 0.40` (before `GlassMorphController` settles at
+  /// `~420–440 ms`). Direction-symmetric across downward and upward openings,
+  /// tapering smoothly to zero around vertically centred (`|Δy| < 16 pt`) and
+  /// tiny (`≤ 48 pt`) menus.
+  static ({Rect rect, double borderRadius, double progress})
+      computeOpeningPlatterGeometry({
+    required Rect originRect,
+    required Rect restingRect,
+    required double targetRadius,
+    required double elapsedSeconds,
+    double openStartProgress = 0.0,
+  }) {
+    final targetW = restingRect.width;
+    final targetH = restingRect.height;
+    if (targetW <= 1e-3 || targetH <= 1e-3) {
+      final maxR = math.max(0.0, math.min(targetW, targetH) * 0.5);
+      return (
+        rect: restingRect,
+        borderRadius: targetRadius.clamp(0.0, maxR),
+        progress: 1.0,
+      );
+    }
+
+    final clampedStart = openStartProgress.clamp(0.0, 1.0);
+    final remaining = 1.0 - clampedStart;
+    final t = elapsedSeconds > 0.0 ? elapsedSeconds : 0.0;
+    const settleSeconds =
+        _openMenuOvershootFadeStart + _openMenuOvershootFadeDuration;
+    final double rUnit;
+    if (t <= 0.0) {
+      rUnit = 0.0;
+    } else if (t >= settleSeconds) {
+      rUnit = 1.0;
+    } else {
+      final rawStep =
+          _stepResponse(t, _openMenuSpringOmega0, _openMenuSpringZeta);
+      if (rawStep <= 1.0) {
+        rUnit = rawStep;
+      } else {
+        final overshootFade = 1.0 -
+            _smoothstep01(
+              (t - _openMenuOvershootFadeStart) /
+                  _openMenuOvershootFadeDuration,
+            );
+        rUnit = 1.0 + (rawStep - 1.0) * overshootFade;
+      }
+    }
+
+    if (remaining <= 0.0 || t >= settleSeconds) {
+      final maxR = math.min(targetW, targetH) * 0.5;
+      return (
+        rect: restingRect,
+        borderRadius: targetRadius.clamp(0.0, maxR),
+        progress: 1.0,
+      );
+    }
+
+    final r = clampedStart + remaining * rUnit;
+    final coreW = originRect.width;
+    final coreH = originRect.height;
+    final tinyFloor = math.max(coreH, 48.0);
+    final tinySpan = math.max(104.0 - tinyFloor, 1.0);
+    final tinyScale = ((targetH - tinyFloor) / tinySpan).clamp(0.0, 1.0);
+    final clampedRef = _openMenuRefSquareHeightPx.clamp(
+      targetH - _openMenuMaxBoundsDeltaPx,
+      targetH * _openMenuMaxBoundsRatio,
+    );
+    final hb0 = math.max(
+      targetH + (clampedRef - targetH) * tinyScale,
+      math.max(coreH, 1.0),
+    );
+
+    final scW = (coreW / targetW) + (1.0 - coreW / targetW) * r;
+    final scH = (coreH / hb0) + (1.0 - coreH / hb0) * r;
+    final hb = hb0 + (targetH - hb0) * r;
+    final width = (r == 0.0) ? coreW : math.max(0.0, targetW * scW);
+    final height = (r == 0.0) ? coreH : math.max(0.0, hb * scH);
+
+    final totalDy = restingRect.center.dy - originRect.center.dy;
+    final dirScale = (totalDy / 16.0).clamp(-1.0, 1.0);
+    final linearH = coreH + (targetH - coreH) * r;
+    final ty = computeOpenDrift(
+      elapsedSeconds: t,
+      menuHeight: targetH,
+      openStartProgress: clampedStart,
+    );
+    final centerX = originRect.center.dx +
+        (restingRect.center.dx - originRect.center.dx) * r;
+    final centerY = originRect.center.dy +
+        totalDy * r +
+        dirScale * (0.5 * (height - linearH) + 0.5 * r * (targetH - hb) + ty);
+
+    final radius = computeOpenCornerRadius(
+      currentSize: Size(width, height),
+      restingSize: Size(targetW, targetH),
+      targetRadius: targetRadius,
+      elapsedSeconds: t,
+      openStartProgress: clampedStart,
+    );
+    return (
+      rect: Rect.fromCenter(
+        center: Offset(centerX, centerY),
+        width: width,
+        height: height,
+      ),
+      borderRadius: radius,
+      progress: r,
+    );
   }
 
   /// Open size progress of a large `GlassMenu` morph (`scaleDelta > 3`) as a

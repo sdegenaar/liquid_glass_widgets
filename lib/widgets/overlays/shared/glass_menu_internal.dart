@@ -935,7 +935,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final bool hasPrevPlatter = wasInFlight &&
         _lastPlatterRect != null &&
         _morphController.value > 0.005 &&
-        _morphController.value < 0.995;
+        (_morphController.animation.isAnimating ||
+            _morphController.value < 0.995);
     final Rect? prevPlatterRect = hasPrevPlatter ? _lastPlatterRect : null;
     final double? prevPlatterRadius =
         hasPrevPlatter ? _lastPlatterRadius : null;
@@ -1690,7 +1691,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final bool hasPrevPlatter = _morphController.isShowing &&
         _lastPlatterRect != null &&
         _morphController.value > 0.005 &&
-        _morphController.value < 0.995;
+        (_morphController.animation.isAnimating ||
+            _morphController.value < 0.995);
     final Rect? prevPlatterRect = hasPrevPlatter ? _lastPlatterRect : null;
     final double? prevPlatterRadius =
         hasPrevPlatter ? _lastPlatterRadius : null;
@@ -1840,56 +1842,67 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       baseRect = closedGeo.rect;
       baseRadius = closedGeo.borderRadius;
     } else {
-      final sizeProgress =
-          (!_morphController.disableAnimations && scaleDelta > 3.0)
-              ? LiquidMorphPhysics.computeMenuOpenSizeProgress(rawValue)
-              : state.sizeT.clamp(0.0, 1.0);
-      final double baseWidth =
-          lerpDouble(coreW, menuWidth, sizeProgress)!.clamp(0.0, menuWidth);
-      final double baseHeight = lerpDouble(coreH, targetHeight, sizeProgress)!
-          .clamp(0.0, targetHeight);
-      final double triggerRadius =
-          _triggerBorderRadius ?? (_triggerSize!.shortestSide / 2.0);
-      baseRadius =
-          (!_morphController.disableAnimations && !widget.morphFromZero)
-              ? LiquidMorphPhysics.computeOpenCornerRadius(
-                  currentSize: Size(baseWidth, baseHeight),
-                  restingSize: Size(menuWidth, targetHeight),
-                  targetRadius: widget.menuBorderRadius,
-                  elapsedSeconds: _morphController.phaseElapsedSeconds,
-                  openStartProgress: _morphController.openStartProgress,
-                )
-              : LiquidMorphPhysics.computeCornerRadius(
-                  currentSize: Size(baseWidth, baseHeight),
-                  triggerRadius: triggerRadius,
-                  targetRadius: widget.menuBorderRadius,
-                  progress: sizeProgress,
-                );
-      final interpolated = Rect.lerp(originRect, restingRect, sizeProgress)!;
+      final bool timedOpen =
+          !_morphController.disableAnimations && !widget.morphFromZero;
       final totalDelta = restingRect.center - originRect.center;
       final maxDrift = isPremiumQuality ? 14.0 : 8.0;
       final detachRelease =
           isPremiumQuality ? (1.0 - state.anchorScale * 0.65) : 1.0;
-      anchorDriftX =
-          (totalDelta.dx * (state.pathT - sizeProgress) * detachRelease)
-              .clamp(-maxDrift, maxDrift);
-      anchorDriftY =
-          (totalDelta.dy * (state.pathT - sizeProgress) * detachRelease)
-              .clamp(-maxDrift, maxDrift);
-      final bool timedDrift =
-          !_morphController.disableAnimations && !widget.morphFromZero;
-      final double platterDriftY = timedDrift
-          ? totalDelta.dy.sign *
-              LiquidMorphPhysics.computeOpenDrift(
-                elapsedSeconds: _morphController.phaseElapsedSeconds,
-                menuHeight: targetHeight,
-                openStartProgress: _morphController.openStartProgress,
-              )
-          : anchorDriftY;
-      final Offset baseCenter =
-          interpolated.center + Offset(anchorDriftX, platterDriftY);
-      double baseLeft = baseCenter.dx - baseWidth * 0.5;
-      double baseTop = baseCenter.dy - baseHeight * 0.5;
+
+      final double baseWidth;
+      final double baseHeight;
+      double baseLeft;
+      double baseTop;
+
+      if (timedOpen) {
+        final openGeo = LiquidMorphPhysics.computeOpeningPlatterGeometry(
+          originRect: originRect,
+          restingRect: restingRect,
+          targetRadius: widget.menuBorderRadius,
+          elapsedSeconds: _morphController.phaseElapsedSeconds,
+          openStartProgress: _morphController.openStartProgress,
+        );
+        final clampedProgress = openGeo.progress.clamp(0.0, 1.0);
+        anchorDriftX =
+            (totalDelta.dx * (state.pathT - clampedProgress) * detachRelease)
+                .clamp(-maxDrift, maxDrift);
+        anchorDriftY =
+            (totalDelta.dy * (state.pathT - clampedProgress) * detachRelease)
+                .clamp(-maxDrift, maxDrift);
+        baseWidth = openGeo.rect.width;
+        baseHeight = openGeo.rect.height;
+        baseLeft = openGeo.rect.left + anchorDriftX;
+        baseTop = openGeo.rect.top;
+        baseRadius = openGeo.borderRadius;
+      } else {
+        final sizeProgress =
+            (!_morphController.disableAnimations && scaleDelta > 3.0)
+                ? LiquidMorphPhysics.computeMenuOpenSizeProgress(rawValue)
+                : state.sizeT.clamp(0.0, 1.0);
+        baseWidth =
+            lerpDouble(coreW, menuWidth, sizeProgress)!.clamp(0.0, menuWidth);
+        baseHeight = lerpDouble(coreH, targetHeight, sizeProgress)!
+            .clamp(0.0, targetHeight);
+        final double triggerRadius =
+            _triggerBorderRadius ?? (_triggerSize!.shortestSide / 2.0);
+        baseRadius = LiquidMorphPhysics.computeCornerRadius(
+          currentSize: Size(baseWidth, baseHeight),
+          triggerRadius: triggerRadius,
+          targetRadius: widget.menuBorderRadius,
+          progress: sizeProgress,
+        );
+        final interpolated = Rect.lerp(originRect, restingRect, sizeProgress)!;
+        anchorDriftX =
+            (totalDelta.dx * (state.pathT - sizeProgress) * detachRelease)
+                .clamp(-maxDrift, maxDrift);
+        anchorDriftY =
+            (totalDelta.dy * (state.pathT - sizeProgress) * detachRelease)
+                .clamp(-maxDrift, maxDrift);
+        final Offset baseCenter =
+            interpolated.center + Offset(anchorDriftX, anchorDriftY);
+        baseLeft = baseCenter.dx - baseWidth * 0.5;
+        baseTop = baseCenter.dy - baseHeight * 0.5;
+      }
 
       // Keep mid-flight open drift inside screen bounds when
       // autoAdjustToScreen is enabled.
@@ -2068,10 +2081,10 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     final double currentWidth =
         (baseGeo.rect.width + _platterInterruptSizeDelta.dx * interruptDecay)
-            .clamp(0.0, menuWidth);
+            .clamp(0.0, double.infinity);
     final double currentHeight =
         (baseGeo.rect.height + _platterInterruptSizeDelta.dy * interruptDecay)
-            .clamp(0.0, targetHeight);
+            .clamp(0.0, double.infinity);
     final double shortestHalfNow =
         math.max(0.0, math.min(currentWidth, currentHeight) * 0.5);
     final double currentRadius =
@@ -2429,7 +2442,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     final double menuWidth = widget.menuWidth.toDouble();
     final double contentScale =
-        menuWidth > 0.0 ? (currentWidth / menuWidth).clamp(0.20, 1.0) : 1.0;
+        menuWidth > 0.0 ? (currentWidth / menuWidth).clamp(0.20, 1.05) : 1.0;
     // Note: On Impeller (GlassQuality.premium, useOwnLayer: false), grouped SDF
     // shapes inside AdaptiveLiquidGlassLayer remain 100% opaque until
     // !state.isPlatterActive (uShapeData[] has no per-shape opacity).
