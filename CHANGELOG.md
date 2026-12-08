@@ -2,6 +2,7 @@
 
 ## Bug Fixes
 
+- **Fixed `GlassScaffold(edgeStyle: .blur)` edge darkening inside `GlassModalSheet` and rounded clips (#619):** `ProgressiveBlur` now keeps its Gaussian taps inside the strip's outer edges and any enclosing `ClipRSuperellipse`, `ClipRRect`, or `ClipRect` without adding an offscreen `saveLayer`, preventing dark modal barriers or bright exterior backgrounds from bleeding into rounded top or bottom edges (including `GlassSurfaceStyle.solid` and `GlassQuality.standard`). Also fixed `ProgressiveBlur` gradient alignment inside `GlassQuality.standard` glass surfaces.
 - **Fixed `GlassMenu` over-counting short `maxLines > 1` rows (#513):** Menu rows with `maxLines: 2` (or higher) whose title fits on fewer lines are now pre-measured with `TextPainter` at the row's actual text width and cached per open cycle, removing empty bottom tails and keeping the hover pill, slide-to-select hit rows, and nested submenu cards aligned from frame 1. Thanks to [@almazfm](https://github.com/almazfm) for reporting and analysing this issue.
 
 # 1.26.0
