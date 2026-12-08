@@ -630,6 +630,132 @@ void main() {
       await tester.pump();
       expect(activated, isTrue);
     });
+
+    testWidgets(
+        'horizontal finger-scrub glides across pill items and activates on release',
+        (tester) async {
+      final tapped = <String>[];
+      await tester.pumpWidget(
+        wrapApp(
+          GlassEditMenu(
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(200, 300),
+            ),
+            items: [
+              GlassEditMenuItem(
+                label: 'Cut',
+                onPressed: () => tapped.add('Cut'),
+              ),
+              GlassEditMenuItem(
+                label: 'Copy',
+                onPressed: () => tapped.add('Copy'),
+              ),
+              GlassEditMenuItem(
+                label: 'Paste',
+                onPressed: () => tapped.add('Paste'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cutCenter = tester.getCenter(find.text('Cut'));
+      final pasteCenter = tester.getCenter(find.text('Paste'));
+      final gesture = await tester.startGesture(cutCenter);
+      await tester.pump();
+      await gesture.moveTo(pasteCenter);
+      await tester.pumpAndSettle();
+      // Sliding rounded highlight capsule should be mounted while scrubbing.
+      expect(find.byType(AnimatedPositioned), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tapped, ['Paste']);
+    });
+
+    testWidgets('horizontal finger-scrub respects RTL slot mirroring',
+        (tester) async {
+      final tapped = <String>[];
+      await tester.pumpWidget(
+        wrapApp(
+          textDirection: TextDirection.rtl,
+          GlassEditMenu(
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(200, 300),
+            ),
+            items: [
+              GlassEditMenuItem(
+                label: 'Cut',
+                onPressed: () => tapped.add('Cut'),
+              ),
+              GlassEditMenuItem(
+                label: 'Copy',
+                onPressed: () => tapped.add('Copy'),
+              ),
+              GlassEditMenuItem(
+                label: 'Paste',
+                onPressed: () => tapped.add('Paste'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cutCenter = tester.getCenter(find.text('Cut'));
+      final pasteCenter = tester.getCenter(find.text('Paste'));
+      // In RTL, Cut is to the right of Paste.
+      expect(cutCenter.dx, greaterThan(pasteCenter.dx));
+
+      final gesture = await tester.startGesture(cutCenter);
+      await tester.pump();
+      await gesture.moveTo(pasteCenter);
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tapped, ['Paste']);
+    });
+
+    testWidgets('dragging vertically away from pill cancels without firing',
+        (tester) async {
+      final tapped = <String>[];
+      await tester.pumpWidget(
+        wrapApp(
+          GlassEditMenu(
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(200, 300),
+            ),
+            items: [
+              GlassEditMenuItem(
+                label: 'Cut',
+                onPressed: () => tapped.add('Cut'),
+              ),
+              GlassEditMenuItem(
+                label: 'Copy',
+                onPressed: () => tapped.add('Copy'),
+              ),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final cutCenter = tester.getCenter(find.text('Cut'));
+      final copyCenter = tester.getCenter(find.text('Copy'));
+      final gesture = await tester.startGesture(cutCenter);
+      await tester.pump();
+      await gesture.moveTo(copyCenter);
+      await tester.pump();
+      // Pull far below the pill (> 28pt slop).
+      await gesture.moveTo(copyCenter + const Offset(0, 120));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tapped, isEmpty);
+    });
   });
 
   group('Input widget & SelectionArea integration', () {

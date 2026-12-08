@@ -56,7 +56,7 @@ Every optical or component addition in this package must preserve these engine g
 
 The subsections below provide implementation briefs for the remaining items linked from [`ROADMAP.md`](ROADMAP.md).
 
-### GlassEditMenu
+### GlassEditMenu *(Shipped in `v1.27.0`)*
 - **Apple equivalent:** `UIEditMenuInteraction`
 - **Target files:** `lib/widgets/overlays/glass_edit_menu.dart` (exported via [`lib/liquid_glass_widgets.dart`](../lib/liquid_glass_widgets.dart)).
 - **API shape:**

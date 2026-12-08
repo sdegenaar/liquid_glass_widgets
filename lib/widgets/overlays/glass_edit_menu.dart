@@ -404,6 +404,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
   bool _didStartOpen = false;
   bool _isExpanded = false;
   int _pageIndex = 0;
+  int? _scrubSlot;
 
   @override
   void initState() {
@@ -753,9 +754,12 @@ class _GlassEditMenuState extends State<GlassEditMenu>
       quality: effectiveQuality,
     );
 
+    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     final Widget pillContent = _buildPillContent(
       items: items,
+      itemWidths: itemWidths,
       pageIndices: pageIndices,
+      pillWidth: pillWidth,
       labelStyle: pillLabelStyle,
       destructiveColor: destructiveColor,
       dividerColor: dividerColor,
@@ -765,18 +769,24 @@ class _GlassEditMenuState extends State<GlassEditMenu>
       showTrailingChevron: showTrailingChevron,
       overflowToMenu: overflowToMenu,
       isRtl: isRtl,
+      reduceMotion: reduceMotion,
       onPrevPage: () {
         HapticFeedback.selectionClick();
-        setState(() => _pageIndex = math.max(0, safePage - 1));
+        setState(() {
+          _scrubSlot = null;
+          _pageIndex = math.max(0, safePage - 1);
+        });
       },
       onNextOrOverflow: () {
         if (overflowToMenu) {
+          setState(() => _scrubSlot = null);
           _expandMenu();
         } else {
           HapticFeedback.selectionClick();
-          setState(
-            () => _pageIndex = math.min(plan.pages.length - 1, safePage + 1),
-          );
+          setState(() {
+            _scrubSlot = null;
+            _pageIndex = math.min(plan.pages.length - 1, safePage + 1);
+          });
         }
       },
     );
@@ -898,7 +908,9 @@ class _GlassEditMenuState extends State<GlassEditMenu>
 
   Widget _buildPillContent({
     required List<GlassEditMenuItem> items,
+    required List<double> itemWidths,
     required List<int> pageIndices,
+    required double pillWidth,
     required TextStyle labelStyle,
     required Color destructiveColor,
     required Color dividerColor,
@@ -908,10 +920,13 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     required bool showTrailingChevron,
     required bool overflowToMenu,
     required bool isRtl,
+    required bool reduceMotion,
     required VoidCallback onPrevPage,
     required VoidCallback onNextOrOverflow,
   }) {
     final children = <Widget>[];
+    final logicalSlots = <({double width, bool enabled, VoidCallback onTap})>[];
+    final suppressButtonHighlight = _scrubSlot != null;
 
     void addDivider() {
       children.add(
@@ -924,6 +939,11 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     }
 
     if (showLeadingChevron) {
+      logicalSlots.add((
+        width: _kChevronWidth,
+        enabled: true,
+        onTap: onPrevPage,
+      ));
       children.add(
         _EditMenuChevronButton(
           icon: isRtl
@@ -932,6 +952,8 @@ class _GlassEditMenuState extends State<GlassEditMenu>
           color: labelColor,
           highlightColor: highlightColor,
           semanticLabel: 'Previous',
+          suppressHighlight: suppressButtonHighlight,
+          reduceMotion: reduceMotion,
           onTap: onPrevPage,
         ),
       );
@@ -940,7 +962,13 @@ class _GlassEditMenuState extends State<GlassEditMenu>
 
     for (var i = 0; i < pageIndices.length; i++) {
       if (i > 0) addDivider();
-      final item = items[pageIndices[i]];
+      final itemIndex = pageIndices[i];
+      final item = items[itemIndex];
+      logicalSlots.add((
+        width: itemWidths[itemIndex],
+        enabled: item.isInteractive,
+        onTap: () => _invokeItem(item),
+      ));
       children.add(
         Flexible(
           child: _EditMenuPillButton(
@@ -949,6 +977,8 @@ class _GlassEditMenuState extends State<GlassEditMenu>
                 ? labelStyle.copyWith(color: destructiveColor)
                 : labelStyle,
             highlightColor: highlightColor,
+            suppressHighlight: suppressButtonHighlight,
+            reduceMotion: reduceMotion,
             onTap: () => _invokeItem(item),
           ),
         ),
@@ -957,6 +987,11 @@ class _GlassEditMenuState extends State<GlassEditMenu>
 
     if (showTrailingChevron) {
       addDivider();
+      logicalSlots.add((
+        width: _kChevronWidth,
+        enabled: true,
+        onTap: onNextOrOverflow,
+      ));
       children.add(
         _EditMenuChevronButton(
           icon: isRtl
@@ -965,15 +1000,106 @@ class _GlassEditMenuState extends State<GlassEditMenu>
           color: labelColor,
           highlightColor: highlightColor,
           semanticLabel: overflowToMenu ? 'More actions' : 'Next',
+          suppressHighlight: suppressButtonHighlight,
+          reduceMotion: reduceMotion,
           onTap: onNextOrOverflow,
         ),
       );
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: children,
+    // Resolve exact visual left/width for each slot so the sliding capsule
+    // highlight and horizontal finger-scrub hit testing match both LTR & RTL.
+    final dividerTotal = math.max(0, logicalSlots.length - 1) * _kDividerWidth;
+    final rawSlotsWidth =
+        logicalSlots.fold<double>(0.0, (sum, s) => sum + s.width);
+    final availableForSlots = math.max(1.0, pillWidth - dividerTotal);
+    final scale = rawSlotsWidth > availableForSlots
+        ? availableForSlots / rawSlotsWidth
+        : 1.0;
+
+    final slotRects = <({double left, double width})>[];
+    var cursor = 0.0;
+    for (var i = 0; i < logicalSlots.length; i++) {
+      if (i > 0) cursor += _kDividerWidth;
+      final w = logicalSlots[i].width * scale;
+      final visualLeft = isRtl ? math.max(0.0, pillWidth - cursor - w) : cursor;
+      slotRects.add((left: visualLeft, width: w));
+      cursor += w;
+    }
+
+    int? hitSlot(Offset localPosition) {
+      if (localPosition.dy < -28.0 ||
+          localPosition.dy > GlassEditMenu.kPillHeight + 28.0 ||
+          localPosition.dx < 0.0 ||
+          localPosition.dx > pillWidth) {
+        return null;
+      }
+      for (var i = 0; i < slotRects.length; i++) {
+        final r = slotRects[i];
+        if (localPosition.dx >= r.left &&
+            localPosition.dx <= r.left + r.width + _kDividerWidth) {
+          return logicalSlots[i].enabled ? i : null;
+        }
+      }
+      return null;
+    }
+
+    void updateScrub(Offset localPosition) {
+      final next = hitSlot(localPosition);
+      if (next == _scrubSlot) return;
+      if (next != null) HapticFeedback.selectionClick();
+      setState(() => _scrubSlot = next);
+    }
+
+    final activeScrub = _scrubSlot != null && _scrubSlot! < slotRects.length
+        ? slotRects[_scrubSlot!]
+        : null;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onHorizontalDragStart: (d) => updateScrub(d.localPosition),
+      onHorizontalDragUpdate: (d) => updateScrub(d.localPosition),
+      onHorizontalDragCancel: () {
+        if (_scrubSlot != null) setState(() => _scrubSlot = null);
+      },
+      onHorizontalDragEnd: (_) {
+        final idx = _scrubSlot;
+        if (idx != null) setState(() => _scrubSlot = null);
+        if (idx != null &&
+            idx < logicalSlots.length &&
+            logicalSlots[idx].enabled) {
+          logicalSlots[idx].onTap();
+        }
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (activeScrub != null)
+            AnimatedPositioned(
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 110),
+              curve: Curves.easeOutCubic,
+              left: activeScrub.left + 3.0,
+              width: math.max(0.0, activeScrub.width - 6.0),
+              top: 3.0,
+              bottom: 3.0,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: highlightColor,
+                    borderRadius: BorderRadius.circular(20.0),
+                  ),
+                ),
+              ),
+            ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: children,
+          ),
+        ],
+      ),
     );
   }
 
@@ -1115,11 +1241,15 @@ class _EditMenuInteractiveRegion extends StatefulWidget {
     required this.semanticLabel,
     required this.onTap,
     required this.builder,
+    this.suppressHighlight = false,
+    this.reduceMotion = false,
   });
 
   final bool enabled;
   final String semanticLabel;
   final VoidCallback onTap;
+  final bool suppressHighlight;
+  final bool reduceMotion;
   final Widget Function(BuildContext context, bool highlighted) builder;
 
   @override
@@ -1136,7 +1266,11 @@ class _EditMenuInteractiveRegionState
   @override
   Widget build(BuildContext context) {
     final enabled = widget.enabled;
-    final highlighted = enabled && (_pressed || _hovered || _focused);
+    final highlighted = enabled &&
+        !widget.suppressHighlight &&
+        (_pressed || _hovered || _focused);
+    final pressedScale =
+        enabled && _pressed && !widget.suppressHighlight ? 0.96 : 1.0;
     return Semantics(
       button: true,
       enabled: enabled,
@@ -1171,7 +1305,14 @@ class _EditMenuInteractiveRegionState
           onTapUp: enabled ? (_) => setState(() => _pressed = false) : null,
           onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
           onTap: enabled ? widget.onTap : null,
-          child: widget.builder(context, highlighted),
+          child: AnimatedScale(
+            scale: pressedScale,
+            duration: widget.reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 100),
+            curve: Curves.easeOutCubic,
+            child: widget.builder(context, highlighted),
+          ),
         ),
       ),
     );
@@ -1184,11 +1325,15 @@ class _EditMenuPillButton extends StatelessWidget {
     required this.labelStyle,
     required this.highlightColor,
     required this.onTap,
+    this.suppressHighlight = false,
+    this.reduceMotion = false,
   });
 
   final GlassEditMenuItem item;
   final TextStyle labelStyle;
   final Color highlightColor;
+  final bool suppressHighlight;
+  final bool reduceMotion;
   final VoidCallback onTap;
 
   @override
@@ -1197,20 +1342,32 @@ class _EditMenuPillButton extends StatelessWidget {
     return _EditMenuInteractiveRegion(
       enabled: interactive,
       semanticLabel: item.semanticLabel ?? item.label,
+      suppressHighlight: suppressHighlight,
+      reduceMotion: reduceMotion,
       onTap: onTap,
       builder: (context, highlighted) => Container(
         height: GlassEditMenu.kPillHeight,
         constraints: const BoxConstraints(minWidth: 44.0),
-        padding: const EdgeInsets.symmetric(horizontal: 14.0),
-        color: highlighted ? highlightColor : null,
-        alignment: Alignment.center,
-        child: Opacity(
-          opacity: interactive ? 1.0 : 0.4,
-          child: Text(
-            item.label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: labelStyle,
+        padding: const EdgeInsets.all(3.0),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: highlighted ? highlightColor : null,
+            borderRadius: BorderRadius.circular(20.0),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11.0),
+            child: Center(
+              widthFactor: 1.0,
+              child: Opacity(
+                opacity: interactive ? 1.0 : 0.4,
+                child: Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -1225,12 +1382,16 @@ class _EditMenuChevronButton extends StatelessWidget {
     required this.highlightColor,
     required this.semanticLabel,
     required this.onTap,
+    this.suppressHighlight = false,
+    this.reduceMotion = false,
   });
 
   final IconData icon;
   final Color color;
   final Color highlightColor;
   final String semanticLabel;
+  final bool suppressHighlight;
+  final bool reduceMotion;
   final VoidCallback onTap;
 
   @override
@@ -1238,13 +1399,22 @@ class _EditMenuChevronButton extends StatelessWidget {
     return _EditMenuInteractiveRegion(
       enabled: true,
       semanticLabel: semanticLabel,
+      suppressHighlight: suppressHighlight,
+      reduceMotion: reduceMotion,
       onTap: onTap,
       builder: (context, highlighted) => Container(
         width: 40.0,
         height: GlassEditMenu.kPillHeight,
-        color: highlighted ? highlightColor : null,
-        alignment: Alignment.center,
-        child: Icon(icon, size: 16.0, color: color),
+        padding: const EdgeInsets.all(3.0),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: highlighted ? highlightColor : null,
+            borderRadius: BorderRadius.circular(20.0),
+          ),
+          child: Center(
+            child: Icon(icon, size: 16.0, color: color),
+          ),
+        ),
       ),
     );
   }
