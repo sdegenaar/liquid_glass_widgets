@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -6,7 +7,12 @@ import 'package:flutter/widgets.dart';
 
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
 import '../../src/engine/rendering/liquid_glass_render_object.dart'
-    show findEnclosingBackdropPassRect, findEnclosingImageFilterTransform;
+    show
+        LiquidGlassRenderObject,
+        findEnclosingBackdropPassRect,
+        findEnclosingImageFilterTransform,
+        isBackdropPassBoundary;
+import '../../src/engine/liquid_glass.dart' show RenderLiquidGlass;
 import '../../src/engine/shader_image_filter.dart';
 
 /// The edge a [ProgressiveBlur] is *strongest* at; it eases to perfectly sharp
@@ -227,6 +233,7 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
         direction: widget.direction,
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
         backdropKey: widget.backdropKey,
+        skipParentClip: true,
         child: const SizedBox.expand(),
       ),
     );
@@ -234,8 +241,32 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   }
 }
 
-/// The eight uniforms describing the blur region, in the order the program
-/// declares them (float indices 2-9).
+/// FP16-safe sentinel used for unbounded max clip coordinates in
+/// `progressive_blur.frag` (`min(uSize, boxMax)` clamps it to the pass size).
+const double _kUnboundedClipPx = 32768.0;
+
+/// Computes the Lamé corner `(zonePx, exponent)` used by
+/// `shaders/progressive_blur.frag` to bound separable blur taps inside a
+/// circular [RRect] (`isSuperellipse: false`) or Flutter's [RSuperellipse]
+/// (`isSuperellipse: true`, matching `sdfSquircle` in `shaders/sdf.glsl`).
+(double zonePx, double exponent) _progressiveBlurCornerLame({
+  required double radiusPx,
+  required double halfShortPx,
+  required bool isSuperellipse,
+}) {
+  if (radiusPx <= 0.5 || halfShortPx <= 0.5) return (0.0, 2.0);
+  final r = math.min(radiusPx, halfShortPx);
+  if (!isSuperellipse) return (r, 2.0);
+  final zone = math.min(r * 1.528, halfShortPx);
+  final base =
+      (1.0 - 0.29289322 * (r / math.max(zone, 1e-4))).clamp(0.5, 0.9999);
+  final n = -1.0 / (math.log(base) / math.ln2);
+  return (zone, n);
+}
+
+/// The 24 float uniforms describing the blur region and enclosing sampling clip,
+/// in the order `shaders/progressive_blur.frag` declares them (float indices
+/// 2–25).
 ///
 /// Pure, and public to tests, because the defect this replaced was a hard-coded
 /// zero in the middle of a widget build — which no test could see: the shader
@@ -250,23 +281,138 @@ List<double> progressiveBlurUniforms({
   required double falloff,
   required ProgressiveBlurDirection direction,
   required double axis,
-}) =>
-    <double>[
-      maxSigma * devicePixelRatio,
-      falloff,
-      direction._uniform,
-      axis, // 0 = horizontal, 1 = vertical
-      origin.dx * devicePixelRatio,
-      origin.dy * devicePixelRatio,
-      size.width * devicePixelRatio,
-      size.height * devicePixelRatio,
-    ];
+  Rect? clipBounds,
+  Rect? cornerRect,
+  BorderRadius cornerRadii = BorderRadius.zero,
+  bool isSuperellipse = false,
+}) {
+  final dpr = devicePixelRatio;
+  final bL = clipBounds != null ? clipBounds.left * dpr : 0.0;
+  final bT = clipBounds != null ? clipBounds.top * dpr : 0.0;
+  final bR = clipBounds != null ? clipBounds.right * dpr : _kUnboundedClipPx;
+  final bB = clipBounds != null ? clipBounds.bottom * dpr : _kUnboundedClipPx;
+
+  final cL = cornerRect != null ? cornerRect.left * dpr : bL;
+  final cT = cornerRect != null ? cornerRect.top * dpr : bT;
+  final cR = cornerRect != null ? cornerRect.right * dpr : bR;
+  final cB = cornerRect != null ? cornerRect.bottom * dpr : bB;
+
+  final halfShortPx = cornerRect != null
+      ? math.min(cornerRect.width, cornerRect.height) * 0.5 * dpr
+      : 0.0;
+  final scaled = cornerRect != null
+      ? cornerRadii.toRRect(Offset.zero & cornerRect.size).scaleRadii()
+      : RRect.zero;
+  final (zTL, eTL) = _progressiveBlurCornerLame(
+    radiusPx: math.max(scaled.tlRadiusX, scaled.tlRadiusY) * dpr,
+    halfShortPx: halfShortPx,
+    isSuperellipse: isSuperellipse,
+  );
+  final (zTR, eTR) = _progressiveBlurCornerLame(
+    radiusPx: math.max(scaled.trRadiusX, scaled.trRadiusY) * dpr,
+    halfShortPx: halfShortPx,
+    isSuperellipse: isSuperellipse,
+  );
+  final (zBR, eBR) = _progressiveBlurCornerLame(
+    radiusPx: math.max(scaled.brRadiusX, scaled.brRadiusY) * dpr,
+    halfShortPx: halfShortPx,
+    isSuperellipse: isSuperellipse,
+  );
+  final (zBL, eBL) = _progressiveBlurCornerLame(
+    radiusPx: math.max(scaled.blRadiusX, scaled.blRadiusY) * dpr,
+    halfShortPx: halfShortPx,
+    isSuperellipse: isSuperellipse,
+  );
+
+  return <double>[
+    maxSigma * dpr,
+    falloff,
+    direction._uniform,
+    axis, // 0 = horizontal, 1 = vertical
+    origin.dx * dpr,
+    origin.dy * dpr,
+    size.width * dpr,
+    size.height * dpr,
+    bL,
+    bT,
+    bR,
+    bB,
+    cL,
+    cT,
+    cR,
+    cB,
+    zTL,
+    zTR,
+    zBR,
+    zBL,
+    eTL,
+    eTR,
+    eBR,
+    eBL,
+  ];
+}
 
 // Everything below is reachable only with a compiled FragmentProgram, which a
 // headless VM never provides — so it cannot be exercised by `flutter test`, and
 // the region maths is factored into [progressiveBlurUniforms] above so that the
 // part which CAN be tested, is.
 // coverage:ignore-start
+
+@immutable
+final class _SamplingClipPx {
+  const _SamplingClipPx({
+    required this.bounds,
+    required this.cornerRect,
+    required this.zoneTL,
+    required this.zoneTR,
+    required this.zoneBR,
+    required this.zoneBL,
+    required this.expTL,
+    required this.expTR,
+    required this.expBR,
+    required this.expBL,
+  });
+
+  final Rect bounds;
+  final Rect cornerRect;
+  final double zoneTL;
+  final double zoneTR;
+  final double zoneBR;
+  final double zoneBL;
+  final double expTL;
+  final double expTR;
+  final double expBR;
+  final double expBL;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _SamplingClipPx &&
+          bounds == other.bounds &&
+          cornerRect == other.cornerRect &&
+          zoneTL == other.zoneTL &&
+          zoneTR == other.zoneTR &&
+          zoneBR == other.zoneBR &&
+          zoneBL == other.zoneBL &&
+          expTL == other.expTL &&
+          expTR == other.expTR &&
+          expBR == other.expBR &&
+          expBL == other.expBL;
+
+  @override
+  int get hashCode => Object.hash(
+        bounds,
+        cornerRect,
+        zoneTL,
+        zoneTR,
+        zoneBR,
+        zoneBL,
+        expTL,
+        expTR,
+        expBR,
+        expBL,
+      );
+}
 
 /// Applies the two-pass shader as a backdrop filter.
 ///
@@ -301,6 +447,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
     required this.direction,
     required this.devicePixelRatio,
     this.backdropKey,
+    this.skipParentClip = false,
     required Widget super.child,
   });
 
@@ -311,6 +458,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
   final ProgressiveBlurDirection direction;
   final double devicePixelRatio;
   final BackdropKey? backdropKey;
+  final bool skipParentClip;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
@@ -322,6 +470,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
         direction: direction,
         devicePixelRatio: devicePixelRatio,
         backdropKey: backdropKey,
+        skipParentClip: skipParentClip,
       );
 
   @override
@@ -337,6 +486,7 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
         direction: direction,
         devicePixelRatio: devicePixelRatio,
         backdropKey: backdropKey,
+        skipParentClip: skipParentClip,
       );
 }
 
@@ -354,13 +504,15 @@ class _RenderProgressiveBlur extends RenderProxyBox
     required ProgressiveBlurDirection direction,
     required double devicePixelRatio,
     BackdropKey? backdropKey,
+    bool skipParentClip = false,
   })  : _hShader = hShader,
         _vShader = vShader,
         _maxSigma = maxSigma,
         _falloff = falloff,
         _direction = direction,
         _devicePixelRatio = devicePixelRatio,
-        _backdropKey = backdropKey;
+        _backdropKey = backdropKey,
+        _skipParentClip = skipParentClip;
 
   ui.FragmentShader _hShader;
   ui.FragmentShader _vShader;
@@ -369,10 +521,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
   ProgressiveBlurDirection _direction;
   double _devicePixelRatio;
   BackdropKey? _backdropKey;
+  bool _skipParentClip;
 
   ui.ImageFilter? _cachedFilter;
   Offset? _cachedOriginPx;
   Size? _cachedSize;
+  _SamplingClipPx? _cachedClip;
 
   /// One setter for the lot: every field arrives from the same widget on the
   /// same rebuild, so a single comparison is all the change detection this
@@ -386,6 +540,7 @@ class _RenderProgressiveBlur extends RenderProxyBox
     required ProgressiveBlurDirection direction,
     required double devicePixelRatio,
     BackdropKey? backdropKey,
+    bool skipParentClip = false,
   }) {
     if (identical(_hShader, hShader) &&
         identical(_vShader, vShader) &&
@@ -393,7 +548,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
         _falloff == falloff &&
         _direction == direction &&
         _devicePixelRatio == devicePixelRatio &&
-        identical(_backdropKey, backdropKey)) {
+        identical(_backdropKey, backdropKey) &&
+        _skipParentClip == skipParentClip) {
       return;
     }
     _hShader = hShader;
@@ -403,6 +559,7 @@ class _RenderProgressiveBlur extends RenderProxyBox
     _direction = direction;
     _devicePixelRatio = devicePixelRatio;
     _backdropKey = backdropKey;
+    _skipParentClip = skipParentClip;
     _cachedFilter = null;
     markNeedsPaint();
   }
@@ -418,40 +575,225 @@ class _RenderProgressiveBlur extends RenderProxyBox
   GeometryTransformTrackingLayer setUpLayer(Offset offset) =>
       super.setUpLayer(offset)..updateAtComposite = _reconcilePassAtComposite;
 
-  /// Physical-pixel origin of this strip inside the Impeller compositor pass
-  /// that its [BackdropFilterLayer] actually samples from — matching
-  /// `FlutterFragCoord()` inside `progressive_blur.frag`.
-  Offset _computeOriginPx() {
+  /// Physical-pixel origin and enclosing clip contour inside the Impeller
+  /// compositor pass that this [BackdropFilterLayer] actually samples from —
+  /// matching `FlutterFragCoord()` inside `progressive_blur.frag`.
+  (Offset originPx, _SamplingClipPx clip) _computePassGeometry() {
     final dpr = _devicePixelRatio;
-    final filterChild = findEnclosingImageFilterTransform(this)?.child;
+    final filterTransform = findEnclosingImageFilterTransform(this);
+    final filterChild = filterTransform?.child;
     final originInSpace = localToGlobal(Offset.zero, ancestor: filterChild);
     final passRect = findEnclosingBackdropPassRect(this);
-    if (passRect == null) {
-      return originInSpace * dpr;
-    }
     // Impeller allocates offscreen pass textures on whole physical pixel
     // boundaries (matching LiquidGlassRenderObject.writeScreenUniformsWith).
-    final passOriginPx = Offset(
-      (passRect.left * dpr).floorToDouble(),
-      (passRect.top * dpr).floorToDouble(),
+    final passOriginPx = passRect == null
+        ? Offset.zero
+        : Offset(
+            (passRect.left * dpr).floorToDouble(),
+            (passRect.top * dpr).floorToDouble(),
+          );
+    final originPx = originInSpace * dpr - passOriginPx;
+    final clip = _resolveSamplingClipPx(
+      dpr: dpr,
+      filterTransform: filterTransform,
+      filterChild: filterChild,
+      passOriginPx: passOriginPx,
     );
-    return originInSpace * dpr - passOriginPx;
+    return (originPx, clip);
+  }
+
+  /// Intersects enclosing clip ancestors inside the current backdrop pass so
+  /// Gaussian blur taps never cross a sheet's top edge or rounded corners into
+  /// exterior modal-barrier pixels (#619).
+  _SamplingClipPx _resolveSamplingClipPx({
+    required double dpr,
+    required RenderTransform? filterTransform,
+    required RenderObject? filterChild,
+    required Offset passOriginPx,
+  }) {
+    double bL = 0.0;
+    double bT = 0.0;
+    double bR = _kUnboundedClipPx;
+    double bB = _kUnboundedClipPx;
+
+    Rect? cornerRect;
+    double zTL = 0.0, zTR = 0.0, zBR = 0.0, zBL = 0.0;
+    double eTL = 2.0, eTR = 2.0, eBR = 2.0, eBL = 2.0;
+
+    Rect toPassPx(RenderBox node, Rect local) {
+      final transformed = MatrixUtils.transformRect(
+        node.getTransformTo(filterChild),
+        local,
+      );
+      return Rect.fromLTRB(
+        transformed.left * dpr - passOriginPx.dx,
+        transformed.top * dpr - passOriginPx.dy,
+        transformed.right * dpr - passOriginPx.dx,
+        transformed.bottom * dpr - passOriginPx.dy,
+      );
+    }
+
+    void intersectBounds(Rect r) {
+      if (r.left > bL) bL = r.left;
+      if (r.top > bT) bT = r.top;
+      if (r.right < bR) bR = r.right;
+      if (r.bottom < bB) bB = r.bottom;
+    }
+
+    void recordRounded(
+      RenderBox node,
+      RRect localRRect, {
+      required bool isSuperellipse,
+    }) {
+      final scaled = localRRect.scaleRadii();
+      final rectPx = toPassPx(node, scaled.outerRect);
+      intersectBounds(rectPx);
+      if (cornerRect != null) return;
+      final sx = scaled.width > 0 ? rectPx.width / scaled.width : dpr;
+      final sy = scaled.height > 0 ? rectPx.height / scaled.height : dpr;
+      final halfShortPx = math.min(rectPx.width, rectPx.height) * 0.5;
+      final (tlZ, tlE) = _progressiveBlurCornerLame(
+        radiusPx: math.max(scaled.tlRadiusX * sx, scaled.tlRadiusY * sy),
+        halfShortPx: halfShortPx,
+        isSuperellipse: isSuperellipse,
+      );
+      final (trZ, trE) = _progressiveBlurCornerLame(
+        radiusPx: math.max(scaled.trRadiusX * sx, scaled.trRadiusY * sy),
+        halfShortPx: halfShortPx,
+        isSuperellipse: isSuperellipse,
+      );
+      final (brZ, brE) = _progressiveBlurCornerLame(
+        radiusPx: math.max(scaled.brRadiusX * sx, scaled.brRadiusY * sy),
+        halfShortPx: halfShortPx,
+        isSuperellipse: isSuperellipse,
+      );
+      final (blZ, blE) = _progressiveBlurCornerLame(
+        radiusPx: math.max(scaled.blRadiusX * sx, scaled.blRadiusY * sy),
+        halfShortPx: halfShortPx,
+        isSuperellipse: isSuperellipse,
+      );
+      if (tlZ > 0.5 || trZ > 0.5 || brZ > 0.5 || blZ > 0.5) {
+        cornerRect = rectPx;
+        zTL = tlZ;
+        zTR = trZ;
+        zBR = brZ;
+        zBL = blZ;
+        eTL = tlE;
+        eTR = trE;
+        eBR = brE;
+        eBL = blE;
+      }
+    }
+
+    // Skip ProgressiveBlur's own wrapper ClipRect so the opposite (sharp) edge
+    // remains open to sample scrolling content just beyond a short blur strip.
+    RenderObject? cursor = _skipParentClip ? parent?.parent : parent;
+    bool passedThroughGlassShape = false;
+    while (cursor != null && !identical(cursor, filterTransform)) {
+      if (cursor is RenderLiquidGlass) {
+        passedThroughGlassShape = true;
+        cursor = cursor.parent;
+        continue;
+      }
+
+      bool isSaveLayerClip = false;
+      if (cursor is RenderBox && cursor.hasSize) {
+        switch (cursor) {
+          case RenderClipRSuperellipse(:final clipBehavior)
+              when clipBehavior != Clip.none:
+            isSaveLayerClip = clipBehavior == Clip.antiAliasWithSaveLayer;
+            final clipper = cursor.clipper;
+            final RRect rrect;
+            if (clipper != null) {
+              final rs = clipper.getClip(cursor.size);
+              rrect = RRect.fromRectAndCorners(
+                rs.outerRect,
+                topLeft: Radius.elliptical(rs.tlRadiusX, rs.tlRadiusY),
+                topRight: Radius.elliptical(rs.trRadiusX, rs.trRadiusY),
+                bottomRight: Radius.elliptical(rs.brRadiusX, rs.brRadiusY),
+                bottomLeft: Radius.elliptical(rs.blRadiusX, rs.blRadiusY),
+              );
+            } else {
+              rrect = cursor.borderRadius
+                  .resolve(cursor.textDirection)
+                  .toRRect(Offset.zero & cursor.size);
+            }
+            recordRounded(cursor, rrect, isSuperellipse: true);
+          case RenderClipRRect(:final clipBehavior)
+              when clipBehavior != Clip.none:
+            isSaveLayerClip = clipBehavior == Clip.antiAliasWithSaveLayer;
+            final rrect = cursor.clipper?.getClip(cursor.size) ??
+                cursor.borderRadius
+                    .resolve(cursor.textDirection)
+                    .toRRect(Offset.zero & cursor.size);
+            recordRounded(cursor, rrect, isSuperellipse: false);
+          case RenderClipRect(:final clipBehavior)
+              when clipBehavior != Clip.none:
+            isSaveLayerClip = clipBehavior == Clip.antiAliasWithSaveLayer;
+            final local = cursor.clipper?.getClip(cursor.size) ??
+                (Offset.zero & cursor.size);
+            intersectBounds(toPassPx(cursor, local));
+          case RenderPhysicalModel(:final clipBehavior, :final shape)
+              when clipBehavior != Clip.none && shape == BoxShape.rectangle:
+            isSaveLayerClip = clipBehavior == Clip.antiAliasWithSaveLayer;
+            final br = cursor.borderRadius;
+            if (br != null && br != BorderRadius.zero) {
+              recordRounded(
+                cursor,
+                br.toRRect(Offset.zero & cursor.size),
+                isSuperellipse: false,
+              );
+            } else {
+              intersectBounds(toPassPx(cursor, Offset.zero & cursor.size));
+            }
+          default:
+            break;
+        }
+      }
+
+      if (isSaveLayerClip) break;
+      final isBoundary = isBackdropPassBoundary(
+        cursor,
+        passedThroughGlassShape: passedThroughGlassShape,
+      );
+      if (cursor is LiquidGlassRenderObject) {
+        passedThroughGlassShape = false;
+      }
+      if (isBoundary) break;
+      cursor = cursor.parent;
+    }
+
+    final bounds = Rect.fromLTRB(bL, bT, bR, bB);
+    return _SamplingClipPx(
+      bounds: bounds,
+      cornerRect: cornerRect ?? bounds,
+      zoneTL: zTL,
+      zoneTR: zTR,
+      zoneBR: zBR,
+      zoneBL: zBL,
+      expTL: eTL,
+      expTR: eTR,
+      expBR: eBR,
+      expBL: eBL,
+    );
   }
 
   /// Checks during `addToScene` (after `flushPaint`) whether the pass-relative
-  /// origin changed — e.g. because an ancestor [LiquidGlassRenderObject]
-  /// opened/closed its backdrop pass later in the same paint flush, or because
-  /// this strip moved relative to its pass. Returning `true` when the origin
-  /// is unchanged avoids redundant repaints while dragging an enclosing sheet.
+  /// origin or enclosing clip contour changed — e.g. because an ancestor
+  /// [LiquidGlassRenderObject] opened/closed its backdrop pass later in the
+  /// same paint flush, a sheet's corner radius animated, or this strip moved
+  /// relative to its pass. Returning `true` when unchanged avoids redundant
+  /// repaints while idle or dragging an enclosing sheet.
   bool _reconcilePassAtComposite() {
     if (!attached || _cachedOriginPx == null || !hasSize) return true;
     final Offset currentOriginPx;
+    final _SamplingClipPx currentClip;
     try {
-      currentOriginPx = _computeOriginPx();
+      (currentOriginPx, currentClip) = _computePassGeometry();
     } catch (_) {
       return true;
     }
-    if (currentOriginPx == _cachedOriginPx) {
+    if (currentOriginPx == _cachedOriginPx && currentClip == _cachedClip) {
       return true;
     }
     final binding = SchedulerBinding.instance;
@@ -478,19 +820,23 @@ class _RenderProgressiveBlur extends RenderProxyBox
     if (child == null) {
       _blur.layer = null;
       _cachedOriginPx = null;
+      _cachedClip = null;
       super.paint(context, offset);
       return;
     }
-    // The offset in the enclosing Impeller backdrop pass's physical coordinate
-    // space — which is what the shader's FlutterFragCoord() is expressed in
-    // (root screen space when top-level, or relative to the nearest enclosing
-    // BackdropFilter / own-layer glass / ShaderMask / translucent Opacity /
-    // saveLayer clip / ImageFilterLayer transform subpass).
-    final originPx = _computeOriginPx();
+    // The offset and enclosing clip contour in the Impeller backdrop pass's
+    // physical coordinate space — which is what the shader's FlutterFragCoord()
+    // is expressed in (root screen space when top-level, or relative to the
+    // nearest enclosing BackdropFilter / own-layer glass / ShaderMask /
+    // translucent Opacity / saveLayer clip / ImageFilterLayer subpass).
+    final (originPx, clip) = _computePassGeometry();
     var filter = _cachedFilter;
-    if (filter == null || _cachedOriginPx != originPx || _cachedSize != size) {
-      _configure(_hShader, 0, originPx);
-      _configure(_vShader, 1, originPx);
+    if (filter == null ||
+        _cachedOriginPx != originPx ||
+        _cachedSize != size ||
+        _cachedClip != clip) {
+      _configure(_hShader, 0, originPx, clip);
+      _configure(_vShader, 1, originPx, clip);
       // Separable 2-pass: horizontal (inner) then vertical (outer) = a clean
       // 2-D gaussian.
       filter = _cachedFilter = ui.ImageFilter.compose(
@@ -505,6 +851,7 @@ class _RenderProgressiveBlur extends RenderProxyBox
       );
       _cachedOriginPx = originPx;
       _cachedSize = size;
+      _cachedClip = clip;
     }
 
     final blur = (_blur.layer ??= BackdropFilterLayer())
@@ -514,7 +861,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
     context.pushLayer(blur, super.paint, offset);
   }
 
-  void _configure(ui.FragmentShader shader, double axis, Offset originPx) {
+  void _configure(
+    ui.FragmentShader shader,
+    double axis,
+    Offset originPx,
+    _SamplingClipPx clip,
+  ) {
     final dpr = _devicePixelRatio;
     shader
       ..setFloat(2, _maxSigma * dpr)
@@ -524,7 +876,23 @@ class _RenderProgressiveBlur extends RenderProxyBox
       ..setFloat(6, originPx.dx)
       ..setFloat(7, originPx.dy)
       ..setFloat(8, size.width * dpr)
-      ..setFloat(9, size.height * dpr);
+      ..setFloat(9, size.height * dpr)
+      ..setFloat(10, clip.bounds.left)
+      ..setFloat(11, clip.bounds.top)
+      ..setFloat(12, clip.bounds.right)
+      ..setFloat(13, clip.bounds.bottom)
+      ..setFloat(14, clip.cornerRect.left)
+      ..setFloat(15, clip.cornerRect.top)
+      ..setFloat(16, clip.cornerRect.right)
+      ..setFloat(17, clip.cornerRect.bottom)
+      ..setFloat(18, clip.zoneTL)
+      ..setFloat(19, clip.zoneTR)
+      ..setFloat(20, clip.zoneBR)
+      ..setFloat(21, clip.zoneBL)
+      ..setFloat(22, clip.expTL)
+      ..setFloat(23, clip.expTR)
+      ..setFloat(24, clip.expBR)
+      ..setFloat(25, clip.expBL);
   }
 }
 // coverage:ignore-end

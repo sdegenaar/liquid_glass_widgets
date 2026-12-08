@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Fixed `GlassScaffold(edgeStyle: .blur)` edge darkening inside `GlassModalSheet` and rounded clips (#619):** `ProgressiveBlur` now keeps its Gaussian taps inside the strip's outer edges and any enclosing `ClipRSuperellipse`, `ClipRRect`, or `ClipRect` without adding an offscreen `saveLayer`, preventing dark modal barriers or bright exterior backgrounds from bleeding into rounded top or bottom edges (including `GlassSurfaceStyle.solid` and `GlassQuality.standard`). Also fixed `ProgressiveBlur` gradient alignment inside `GlassQuality.standard` glass surfaces.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.
