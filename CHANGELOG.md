@@ -1,10 +1,12 @@
-# Unreleased
+# 1.26.1
+
+Fixes progressive-blur edge darkening inside rounded modal sheets and clips, removes extra bottom spacing on short multiline `GlassMenu` rows, and aligns `GlassMenu` opening morph and vertical drift with iOS 27.
 
 ## Bug Fixes
 
-- **Fixed `GlassScaffold(edgeStyle: .blur)` edge darkening inside `GlassModalSheet` and rounded clips (#619):** `ProgressiveBlur` now keeps its Gaussian taps inside the strip's outer edges and any enclosing `ClipRSuperellipse`, `ClipRRect`, or `ClipRect` without adding an offscreen `saveLayer`, preventing dark modal barriers or bright exterior backgrounds from bleeding into rounded top or bottom edges (including `GlassSurfaceStyle.solid` and `GlassQuality.standard`). Also fixed `ProgressiveBlur` gradient alignment inside `GlassQuality.standard` glass surfaces.
-- **Fixed `GlassMenu` over-counting short `maxLines > 1` rows (#513):** Menu rows with `maxLines: 2` (or higher) whose title fits on fewer lines are now pre-measured with `TextPainter` at the row's actual text width and cached per open cycle, removing empty bottom tails and keeping the hover pill, slide-to-select hit rows, and nested submenu cards aligned from frame 1. Thanks to [@almazfm](https://github.com/almazfm) for reporting and analysing this issue.
-- **Calibrated `GlassMenu` opening morph and drift to match iOS 27 (#622):** Aligns opening scale, vertical drift, and subtle spring settle across short, medium, and tall menus (downward and upward, round and pill triggers). Medium 5-item menus no longer overshoot ~20 pt too far mid-open, short menus gain native's crisp early bounce, and tall menus peak earlier and settle cleanly into place.
+- **Fixed `GlassScaffold(edgeStyle: .blur)` edge darkening inside `GlassModalSheet` and rounded clips (#619, #620):** `ProgressiveBlur` now keeps its sampling within the strip's outer edges and enclosing `ClipRSuperellipse`, `ClipRRect`, or `ClipRect` bounds (including nested rounded clips) without adding an offscreen `saveLayer`, preventing dark barriers or bright exterior backgrounds from bleeding into rounded top or bottom corners across `GlassSurfaceStyle.solid` and `GlassQuality.standard`. Also fixes `ProgressiveBlur` gradient alignment inside `GlassQuality.standard` glass surfaces. Thanks to [@yuanzhihong1](https://github.com/yuanzhihong1) for reporting this issue.
+- **Fixed `GlassMenu` over-counting short `maxLines > 1` rows (#513, #621):** Menu rows with `maxLines > 1` whose title fits on fewer lines are now measured at their actual available text width and cached per open cycle, eliminating empty bottom tails while keeping the hover pill, slide-to-select hit targets, and nested submenu cards aligned from frame 1. Thanks to [@almazfm](https://github.com/almazfm) for reporting and analysing this issue.
+- **Calibrated `GlassMenu` opening morph and drift to match iOS 27 (#622):** Aligns opening scale, vertical drift, and subtle spring settle across short, medium, and tall menus (downward and upward, round and pill triggers). Medium 5-item menus no longer overshoot ~20 pt too far mid-open, short menus gain native's crisp early bounce, tall menus peak earlier and settle cleanly into place, and mid-overshoot dismissal stays continuous with no snap.
 
 # 1.26.0
 
