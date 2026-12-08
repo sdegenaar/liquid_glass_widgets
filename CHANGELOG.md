@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Fixed `GlassMenu` over-counting short `maxLines > 1` rows (#513):** Menu rows with `maxLines: 2` (or higher) whose title fits on fewer lines are now pre-measured with `TextPainter` at the row's actual text width and cached per open cycle, removing empty bottom tails and keeping the hover pill, slide-to-select hit rows, and nested submenu cards aligned from frame 1. Thanks to [@almazfm](https://github.com/almazfm) for reporting and analysing this issue.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.
