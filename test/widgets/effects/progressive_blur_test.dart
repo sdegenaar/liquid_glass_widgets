@@ -189,8 +189,60 @@ void main() {
       expect(u[3], 1);
     });
 
-    test('emits exactly the eight uniforms the program declares', () {
-      expect(uniforms().length, 8);
+    test('emits all 24 uniforms the program declares (indices 2..25)', () {
+      final u = uniforms();
+      expect(u.length, 24);
+      // Default clip bounds are unbounded [0, 0, 32768, 32768] and square.
+      expect(u.sublist(8, 12), [0, 0, 32768, 32768]);
+      expect(u.sublist(12, 16), [0, 0, 32768, 32768]);
+      expect(u.sublist(16, 20), [0, 0, 0, 0]);
+      expect(u.sublist(20, 24), [2, 2, 2, 2]);
+    });
+
+    test('encodes circular RRect and squircle RSuperellipse corner uniforms',
+        () {
+      const bounds = Rect.fromLTRB(8, 280, 392, 792);
+      const radii = BorderRadius.vertical(top: Radius.circular(38));
+
+      final rrect = progressiveBlurUniforms(
+        origin: const Offset(8, 280),
+        size: const Size(384, 54),
+        devicePixelRatio: 2,
+        maxSigma: 18,
+        falloff: 2,
+        direction: ProgressiveBlurDirection.topToBottom,
+        axis: 0,
+        clipBounds: bounds,
+        cornerRect: bounds,
+        cornerRadii: radii,
+        isSuperellipse: false,
+      );
+      expect(rrect.sublist(8, 12), [16, 560, 784, 1584]);
+      expect(rrect.sublist(16, 20), [76, 76, 0, 0]);
+      expect(rrect.sublist(20, 24), [2, 2, 2, 2]);
+
+      final squircle = progressiveBlurUniforms(
+        origin: const Offset(8, 280),
+        size: const Size(384, 54),
+        devicePixelRatio: 2,
+        maxSigma: 18,
+        falloff: 2,
+        direction: ProgressiveBlurDirection.topToBottom,
+        axis: 0,
+        clipBounds: bounds,
+        cornerRect: bounds,
+        cornerRadii: radii,
+        isSuperellipse: true,
+      );
+      // Matches sdfSquircle: zone = r * 1.528, n ≈ 3.2572 when unclamped.
+      expect(squircle[16], closeTo(76 * 1.528, 1e-3));
+      expect(squircle[17], closeTo(76 * 1.528, 1e-3));
+      expect(squircle[18], 0);
+      expect(squircle[19], 0);
+      expect(squircle[20], closeTo(3.2572, 1e-3));
+      expect(squircle[21], closeTo(3.2572, 1e-3));
+      expect(squircle[22], 2);
+      expect(squircle[23], 2);
     });
   });
 }
