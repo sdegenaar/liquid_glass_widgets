@@ -177,10 +177,11 @@ or Skia → OpenGL ES (`--no-enable-impeller`)
   issue `#616`) because `dart:ui` cannot distinguish Impeller Vulkan from GLES.
   Pass `warmUpMode: GlassWarmUpMode.always` to opt into upfront preloading on
   Android.
-- Under `GlassAdaptiveScope`, Android devices default to conservative warm-up
-  seeding (`standard` until Phase 2 finishes) unless `initialQuality` is set,
-  protecting GLES-only devices from cold-start jank while promoting capable
-  Vulkan devices to `premium`.
+- Under `GlassAdaptiveScope`, Android devices start at `maxQuality` (`premium`
+  by default) when `initialQuality` is `null`, and Phase 2 warm-up benchmarks
+  raster frame times to step down slower devices automatically (or restore the
+  in-session verdict on remount). Pass `initialQuality: GlassQuality.standard`
+  to start conservatively and skip Phase 2.
 
 ### Skia (Legacy)
 

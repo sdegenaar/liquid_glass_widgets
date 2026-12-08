@@ -655,8 +655,8 @@ class GlassNavPinnedHost extends StatelessWidget {
 /// horizontal bar's leading and trailing clusters overlap at rest.
 ///
 /// Subclassing [Stack] / [RenderStack] preserves hit-testing, paint order,
-/// `Positioned.directional` layout, and `find.byType(Stack)` callers, with
-/// zero release-build overhead.
+/// `Positioned.directional` layout, and `Stack` / `RenderStack` subtype checks,
+/// with zero release-build overhead.
 class _PinnedBarOverlapStack extends Stack {
   const _PinnedBarOverlapStack({
     required this.checkOverlap,

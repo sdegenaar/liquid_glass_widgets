@@ -47,7 +47,7 @@ in your discussion post. Thank you 🙏
 
 Within a single app process, `GlassAdaptiveScope` caches the settled quality automatically. Across cold starts, you can restore a saved tier with `initialQuality` to skip Phase 2 warm-up on repeat launches.
 
-Because `initialQuality` skips warm-up, **do not persist it indefinitely without an expiry** — otherwise a single disturbed launch (thermal throttling, background work, or first-launch shader compilation) would stay locked on every later launch. Store a timestamp and app version alongside the verdict and pass `null` once expired so the device re-measures cleanly without bouncing slow devices on every start:
+Because `initialQuality` skips warm-up, **do not persist it indefinitely without an expiry** — otherwise a single disturbed launch (thermal throttling, background work, or first-launch shader compilation) would stay locked on every later launch. Store a timestamp and app version alongside the verdict, and persist from `onDiagnostic` (skipping `restoredFromCache` so cold-start restores do not refresh the timestamp and defeat the TTL; `warmupComplete` also refreshes fast devices that stay at `premium`):
 
 ```dart
 const kQualityTtl = Duration(days: 7);
@@ -60,12 +60,14 @@ void main() async {
   final saved = prefs.getString('glass_quality');
   final savedAtMs = prefs.getInt('glass_quality_saved_at');
   final savedVersion = prefs.getString('glass_quality_version');
+  final nowMs = DateTime.now().millisecondsSinceEpoch;
+  final ageMs = savedAtMs == null ? null : nowMs - savedAtMs;
   final isFresh = saved != null &&
-      savedAtMs != null &&
       savedVersion == kAppVersion &&
-      DateTime.now().millisecondsSinceEpoch - savedAtMs <
-          kQualityTtl.inMilliseconds;
-  final initial = isFresh ? GlassQuality.values.byName(saved) : null;
+      ageMs != null &&
+      ageMs >= 0 &&
+      ageMs < kQualityTtl.inMilliseconds;
+  final initial = isFresh ? GlassQuality.values.asNameMap()[saved] : null;
 
   await LiquidGlassWidgets.initialize();
 
@@ -75,8 +77,9 @@ void main() async {
     adaptiveConfig: GlassAdaptiveScopeConfig(
       initialQuality: initial,
       allowStepUp: true,
-      onQualityChanged: (_, to) {
-        prefs.setString('glass_quality', to.name);
+      onDiagnostic: (d) {
+        if (d.reason == GlassQualityChangeReason.restoredFromCache) return;
+        prefs.setString('glass_quality', d.to.name);
         prefs.setInt(
           'glass_quality_saved_at',
           DateTime.now().millisecondsSinceEpoch,

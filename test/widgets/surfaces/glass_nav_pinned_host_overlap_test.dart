@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/surfaces/shared/glass_nav_pinned_host.dart';
@@ -307,7 +308,7 @@ void main() {
       expect(errors, isEmpty);
     });
 
-    testWidgets('preserves find.byType(Stack) inside GlassNavPinnedHost',
+    testWidgets('preserves Stack and RenderStack inside GlassNavPinnedHost',
         (tester) async {
       await tester.pumpWidget(
         buildHost(
@@ -319,13 +320,14 @@ void main() {
         ),
       );
 
-      expect(
-        find.descendant(
-          of: find.byType(GlassNavPinnedHost),
-          matching: find.byType(Stack),
-        ),
-        findsWidgets,
+      final stacks = find.descendant(
+        of: find.byType(GlassNavPinnedHost),
+        matching: find.byWidgetPredicate((widget) => widget is Stack),
       );
+      expect(stacks, findsAtLeastNWidgets(2));
+      for (final element in stacks.evaluate()) {
+        expect(element.renderObject, isA<RenderStack>());
+      }
     });
 
     testWidgets(
