@@ -125,6 +125,44 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _itemHeightCache.clear();
   }
 
+  /// Snapshots inherited typography/icon dependencies during
+  /// [didChangeDependencies] so [_getScaledItemHeight] performs zero
+  /// `InheritedWidget` lookups on 120 Hz morph ticks and pointer-move drags.
+  void _syncItemHeightEnv(BuildContext ctx) {
+    final menuWidth = widget.menuWidth;
+    final textScaler =
+        MediaQuery.maybeTextScalerOf(ctx) ?? TextScaler.noScaling;
+    final textDirection = Directionality.maybeOf(ctx) ?? TextDirection.ltr;
+    final defaultTextStyle = DefaultTextStyle.of(ctx);
+    final boldText = MediaQuery.maybeBoldTextOf(ctx) ?? false;
+    final locale = Localizations.maybeLocaleOf(ctx);
+    final defaultIconSize = IconTheme.of(ctx).size ?? 24.0;
+
+    if (_heightCacheMenuWidth != menuWidth ||
+        (!identical(_heightCacheTextScaler, textScaler) &&
+            _heightCacheTextScaler != textScaler) ||
+        _heightCacheTextDirection != textDirection ||
+        (!identical(_heightCacheDefaultTextStyle, defaultTextStyle.style) &&
+            _heightCacheDefaultTextStyle != defaultTextStyle.style) ||
+        _heightCacheTextWidthBasis != defaultTextStyle.textWidthBasis ||
+        _heightCacheTextHeightBehavior != defaultTextStyle.textHeightBehavior ||
+        _heightCacheBoldText != boldText ||
+        (!identical(_heightCacheLocale, locale) &&
+            _heightCacheLocale != locale) ||
+        _heightCacheDefaultIconSize != defaultIconSize) {
+      _itemHeightCache.clear();
+      _heightCacheMenuWidth = menuWidth;
+      _heightCacheTextScaler = textScaler;
+      _heightCacheTextDirection = textDirection;
+      _heightCacheDefaultTextStyle = defaultTextStyle.style;
+      _heightCacheTextWidthBasis = defaultTextStyle.textWidthBasis;
+      _heightCacheTextHeightBehavior = defaultTextStyle.textHeightBehavior;
+      _heightCacheBoldText = boldText;
+      _heightCacheLocale = locale;
+      _heightCacheDefaultIconSize = defaultIconSize;
+    }
+  }
+
   // --- Layered submenus (GlassMenuItem.submenu) ---
   // Every pushed level opens a second glass card OVER the menu body (the way
   // native iOS context menus open submenus): the body below stays where it is,
@@ -292,6 +330,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     _morphController.setDisableAnimations(
       GlassAccessibilityData.of(context).reduceMotion,
     );
+    _syncItemHeightEnv(context);
     _updateRouteListener();
   }
 
@@ -3011,48 +3050,42 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _getScaledItemHeight(Widget item, BuildContext context) {
     if (item is GlassMenuItem) {
       final menuWidth = widget.menuWidth;
-      final textScaler =
-          MediaQuery.maybeTextScalerOf(context) ?? TextScaler.noScaling;
-      final textDirection =
-          Directionality.maybeOf(context) ?? TextDirection.ltr;
-      final defaultTextStyle = DefaultTextStyle.of(context);
-      final boldText = MediaQuery.maybeBoldTextOf(context) ?? false;
-      final locale = Localizations.maybeLocaleOf(context);
-      final defaultIconSize = IconTheme.of(context).size ?? 24.0;
-
-      if (_heightCacheMenuWidth != menuWidth ||
-          (!identical(_heightCacheTextScaler, textScaler) &&
-              _heightCacheTextScaler != textScaler) ||
-          _heightCacheTextDirection != textDirection ||
-          (!identical(_heightCacheDefaultTextStyle, defaultTextStyle.style) &&
-              _heightCacheDefaultTextStyle != defaultTextStyle.style) ||
-          _heightCacheTextWidthBasis != defaultTextStyle.textWidthBasis ||
-          _heightCacheTextHeightBehavior !=
-              defaultTextStyle.textHeightBehavior ||
-          _heightCacheBoldText != boldText ||
-          (!identical(_heightCacheLocale, locale) &&
-              _heightCacheLocale != locale) ||
-          _heightCacheDefaultIconSize != defaultIconSize) {
+      if (_heightCacheDefaultTextStyle == null) {
+        _syncItemHeightEnv(context);
+      } else if (_heightCacheMenuWidth != menuWidth) {
         _itemHeightCache.clear();
         _heightCacheMenuWidth = menuWidth;
-        _heightCacheTextScaler = textScaler;
-        _heightCacheTextDirection = textDirection;
-        _heightCacheDefaultTextStyle = defaultTextStyle.style;
-        _heightCacheTextWidthBasis = defaultTextStyle.textWidthBasis;
-        _heightCacheTextHeightBehavior = defaultTextStyle.textHeightBehavior;
-        _heightCacheBoldText = boldText;
-        _heightCacheLocale = locale;
-        _heightCacheDefaultIconSize = defaultIconSize;
       }
 
       final cached = _itemHeightCache[item];
       if (cached != null) return cached;
+
+      final textScaler = _heightCacheTextScaler ?? TextScaler.noScaling;
+      final textDirection = _heightCacheTextDirection ?? TextDirection.ltr;
+      final baseTextStyle = _heightCacheDefaultTextStyle ?? const TextStyle();
+      final textWidthBasis =
+          _heightCacheTextWidthBasis ?? TextWidthBasis.parent;
+      final textHeightBehavior = _heightCacheTextHeightBehavior;
+      final boldText = _heightCacheBoldText ?? false;
+      final locale = _heightCacheLocale;
+      final defaultIconSize = _heightCacheDefaultIconSize ?? 24.0;
 
       // Mirror GlassMenu list padding (12 * 2) and GlassMenuItem container
       // padding (16 * 2 horizontal, 8 * 2 vertical).
       const listHorizontalPadding = 24.0;
       const itemHorizontalPadding = 32.0;
       const itemVerticalPadding = 16.0;
+
+      TextStyle resolveStyle(TextStyle? raw) {
+        var effective = raw == null
+            ? baseTextStyle
+            : (raw.inherit ? baseTextStyle.merge(raw) : raw);
+        if (boldText) {
+          effective =
+              effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+        }
+        return effective;
+      }
 
       double leadingWidth = 0.0;
       double leadingHeight = 0.0;
@@ -3082,9 +3115,32 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
           final size = trailing.size ?? defaultIconSize;
           trailingWidth = size;
           trailingHeight = size;
-        } else if (trailing is SizedBox && trailing.width != null) {
-          trailingWidth = trailing.width!;
+        } else if (trailing is SizedBox) {
+          trailingWidth = trailing.width ?? 24.0;
           trailingHeight = trailing.height ?? 0.0;
+        } else if (trailing is Text && trailing.data != null) {
+          // Trailing is an unflexed Row child, so RenderFlex measures it with
+          // unbounded width before allocating remaining space to Expanded.
+          final tp = TextPainter(
+            text: TextSpan(
+              text: trailing.data!,
+              style: resolveStyle(trailing.style),
+            ),
+            textDirection: trailing.textDirection ?? textDirection,
+            textScaler: trailing.textScaler ?? textScaler,
+            maxLines: trailing.maxLines,
+            locale: trailing.locale ?? locale,
+            textWidthBasis: trailing.textWidthBasis ?? textWidthBasis,
+            textHeightBehavior:
+                trailing.textHeightBehavior ?? textHeightBehavior,
+          );
+          try {
+            tp.layout();
+            trailingWidth = tp.width;
+            trailingHeight = tp.height;
+          } finally {
+            tp.dispose();
+          }
         } else {
           // Matches GlassMenuItem's 24 pt trailing reservation when the
           // custom widget's intrinsic width is unknown prior to layout.
@@ -3105,15 +3161,6 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             trailingWidth,
       );
 
-      TextStyle resolveStyle(TextStyle raw) {
-        var effective = raw.inherit ? defaultTextStyle.style.merge(raw) : raw;
-        if (boldText) {
-          effective =
-              effective.merge(const TextStyle(fontWeight: FontWeight.bold));
-        }
-        return effective;
-      }
-
       double measureText(String text, TextStyle style, int maxLines) {
         final painter = TextPainter(
           text: TextSpan(text: text, style: style),
@@ -3122,8 +3169,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
           maxLines: maxLines,
           ellipsis: '\u2026',
           locale: locale,
-          textWidthBasis: defaultTextStyle.textWidthBasis,
-          textHeightBehavior: defaultTextStyle.textHeightBehavior,
+          textWidthBasis: textWidthBasis,
+          textHeightBehavior: textHeightBehavior,
         );
         try {
           painter.layout(maxWidth: textWidth);

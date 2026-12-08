@@ -459,5 +459,81 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'measures Text trailing shortcuts and height-only SizedBox trailing widgets accurately',
+      (tester) async {
+        tester.view.physicalSize = const Size(500, 900);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        // menuWidth=320 => row inner width = 320 - 24 - 32 = 264 pt.
+        // In Ahem: 'Quick Action' = 12 * 17 = 204 pt (fits 1 line if trailing
+        // were assumed 24 pt: 240 pt > 204 pt), while 'Shift+Cmd+K' = 11 * 13
+        // = 143 pt leaves only 121 pt, forcing a 2-line wrap.
+        await tester.pumpWidget(
+          _buildHost(
+            menuWidth: 320,
+            items: [
+              GlassMenuItem(
+                key: const ValueKey('shortcut'),
+                title: 'Quick Action',
+                maxLines: 2,
+                trailing: const Text(
+                  'Shift+Cmd+K',
+                  style: TextStyle(fontSize: 13),
+                ),
+                onTap: () {},
+              ),
+              GlassMenuItem(
+                key: const ValueKey('tallTrailing'),
+                title: 'Box',
+                maxLines: 2,
+                trailing: const SizedBox(height: 60),
+                onTap: () {},
+              ),
+              GlassMenuItem(
+                key: const ValueKey('below'),
+                title: 'Below',
+                maxLines: 2,
+                onTap: () {},
+              ),
+            ],
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final shortcutH =
+            tester.getSize(find.byKey(const ValueKey('shortcut'))).height;
+        final tallTrailingH =
+            tester.getSize(find.byKey(const ValueKey('tallTrailing'))).height;
+        final belowRect = tester.getRect(find.byKey(const ValueKey('below')));
+
+        expect(shortcutH,
+            greaterThan(44.0)); // Wrapped onto 2 lines (2 * lineH + 16)
+        expect(tallTrailingH, closeTo(76.0, 0.5)); // 60 + 16
+        expect(
+          tester.getSize(_scrollViewFinder()).height,
+          closeTo(
+              24.0 + shortcutH + tallTrailingH + belowRect.height + 4.0, 0.5),
+        );
+
+        final scroll =
+            tester.widget<SingleChildScrollView>(_scrollViewFinder());
+        expect(scroll.physics, isA<NeverScrollableScrollPhysics>());
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+
+        await mouse.moveTo(belowRect.center);
+        await tester.pumpAndSettle();
+        final pillRect = tester.getRect(_pillFinder());
+        expect(pillRect.top, closeTo(belowRect.top, 0.5));
+        expect(pillRect.height, closeTo(belowRect.height, 0.5));
+      },
+    );
   });
 }
