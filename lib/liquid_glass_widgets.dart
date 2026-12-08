@@ -36,6 +36,7 @@ export 'theme/glass_theme_settings.dart';
 
 // Types
 export 'types/glass_child_paint_order.dart';
+export 'types/glass_lens_backdrop_pass.dart';
 export 'types/glass_quality.dart';
 export 'types/glass_style.dart'; // GlassStyle enum
 export 'types/glass_surface_style.dart'; // GlassSurfaceStyle enum

@@ -4,6 +4,10 @@
 
 - **Opt-in child paint order:** `AdaptiveGlass` and `LightweightLiquidGlass` accept `childPaintOrder: GlassChildPaintOrder.belowOptics` to paint the child before the glass optics. The default, `aboveOptics`, keeps child pixels above the optics. Nested grouped shapes honor their own paint order, and grouped frost preserves content painted below the optics. Shader-free fallbacks keep their existing order.
 
+## Bug Fixes
+
+- **Aligned live glass in custom offscreen passes:** Hosts can implement `GlassLensBackdropPass` so premium glass keeps refraction and highlights aligned inside a clipped, translated surface, including when dragging a switch or slider in a sheet. Clipping and weighted frost stay aligned even on the first frame when the host enables its pass; captured backgrounds are unchanged.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.
