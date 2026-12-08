@@ -414,6 +414,152 @@ final class _SamplingClipPx {
       );
 }
 
+typedef _RoundedClipCandidate = ({
+  Rect rect,
+  double zTL,
+  double zTR,
+  double zBR,
+  double zBL,
+  double eTL,
+  double eTR,
+  double eBR,
+  double eBL,
+});
+
+/// Signed inward 45° diagonal cut of a Lamé corner `(z, n)` along one axis.
+double _lameDiagCut(double zonePx, double exp) =>
+    zonePx <= 0.5 ? 0.0 : zonePx * (1.0 - math.pow(0.5, 1.0 / exp));
+
+/// Returns `true` when candidate `(score, zone)` cuts strictly deeper into the
+/// interior than `(bestScore, bestZone)` (tie-breaking equal diagonal cuts —
+/// e.g. an `RSuperellipse(r)` over a circular `RRect(r)` — by wider shoulder
+/// `zone`).
+bool _cornerCutsDeeper(
+  double score,
+  double zone,
+  double bestScore,
+  double bestZone,
+) {
+  if (score > bestScore + 0.5) return true;
+  if ((score - bestScore).abs() <= 0.5 && zone > bestZone + 0.5) return true;
+  return false;
+}
+
+/// Resolves the effective rounded clip contour from 2+ nested rounded clip
+/// ancestors so an inner smaller-radius clip cannot mask a larger outer sheet
+/// corner (#619).
+_SamplingClipPx _mergeNestedRoundedClips({
+  required Rect bounds,
+  required List<_RoundedClipCandidate> clips,
+  required ProgressiveBlurDirection direction,
+}) {
+  _RoundedClipCandidate pickCorner(
+    double Function(_RoundedClipCandidate c) scoreOf,
+    double Function(_RoundedClipCandidate c) zoneOf,
+  ) {
+    var best = clips.first;
+    var bestScore = scoreOf(best);
+    var bestZone = zoneOf(best);
+    for (var i = 1; i < clips.length; i++) {
+      final cand = clips[i];
+      final s = scoreOf(cand);
+      final z = zoneOf(cand);
+      if (_cornerCutsDeeper(s, z, bestScore, bestZone)) {
+        best = cand;
+        bestScore = s;
+        bestZone = z;
+      }
+    }
+    return best;
+  }
+
+  double tlScore(_RoundedClipCandidate c) =>
+      c.rect.left + c.rect.top + 2.0 * _lameDiagCut(c.zTL, c.eTL);
+  double trScore(_RoundedClipCandidate c) =>
+      -c.rect.right + c.rect.top + 2.0 * _lameDiagCut(c.zTR, c.eTR);
+  double brScore(_RoundedClipCandidate c) =>
+      -c.rect.right - c.rect.bottom + 2.0 * _lameDiagCut(c.zBR, c.eBR);
+  double blScore(_RoundedClipCandidate c) =>
+      c.rect.left - c.rect.bottom + 2.0 * _lameDiagCut(c.zBL, c.eBL);
+
+  final wTL = pickCorner(tlScore, (c) => c.zTL);
+  final wTR = pickCorner(trScore, (c) => c.zTR);
+  final wBR = pickCorner(brScore, (c) => c.zBR);
+  final wBL = pickCorner(blScore, (c) => c.zBL);
+
+  bool aligned(double a, double b) => (a - b).abs() <= 0.5;
+  final allOnBounds = (wTL.zTL <= 0.5 ||
+          (aligned(wTL.rect.left, bounds.left) &&
+              aligned(wTL.rect.top, bounds.top))) &&
+      (wTR.zTR <= 0.5 ||
+          (aligned(wTR.rect.right, bounds.right) &&
+              aligned(wTR.rect.top, bounds.top))) &&
+      (wBR.zBR <= 0.5 ||
+          (aligned(wBR.rect.right, bounds.right) &&
+              aligned(wBR.rect.bottom, bounds.bottom))) &&
+      (wBL.zBL <= 0.5 ||
+          (aligned(wBL.rect.left, bounds.left) &&
+              aligned(wBL.rect.bottom, bounds.bottom)));
+
+  if (allOnBounds) {
+    return _SamplingClipPx(
+      bounds: bounds,
+      cornerRect: bounds,
+      zoneTL: wTL.zTL,
+      zoneTR: wTR.zTR,
+      zoneBR: wBR.zBR,
+      zoneBL: wBL.zBL,
+      expTL: wTL.eTL,
+      expTR: wTR.eTR,
+      expBR: wBR.eBR,
+      expBL: wBL.eBL,
+    );
+  }
+
+  // When a winning corner sits slightly outside the intersected rect (e.g. an
+  // outer r=38 sheet wrapping an inner 4 pt-inset r=8 card), select the single
+  // clip whose strong-edge corner protrudes farthest into [bounds] and retain
+  // its true corner anchor rect while [bounds] clamps the straight edges.
+  double strongExcess(_RoundedClipCandidate c) => switch (direction) {
+        ProgressiveBlurDirection.topToBottom => math.max(
+            tlScore(c) - (bounds.left + bounds.top),
+            trScore(c) - (-bounds.right + bounds.top),
+          ),
+        ProgressiveBlurDirection.bottomToTop => math.max(
+            blScore(c) - (bounds.left - bounds.bottom),
+            brScore(c) - (-bounds.right - bounds.bottom),
+          ),
+        ProgressiveBlurDirection.leftToRight => math.max(
+            tlScore(c) - (bounds.left + bounds.top),
+            blScore(c) - (bounds.left - bounds.bottom),
+          ),
+        ProgressiveBlurDirection.rightToLeft => math.max(
+            trScore(c) - (-bounds.right + bounds.top),
+            brScore(c) - (-bounds.right - bounds.bottom),
+          ),
+      };
+  double strongZone(_RoundedClipCandidate c) => switch (direction) {
+        ProgressiveBlurDirection.topToBottom => math.max(c.zTL, c.zTR),
+        ProgressiveBlurDirection.bottomToTop => math.max(c.zBL, c.zBR),
+        ProgressiveBlurDirection.leftToRight => math.max(c.zTL, c.zBL),
+        ProgressiveBlurDirection.rightToLeft => math.max(c.zTR, c.zBR),
+      };
+
+  final primary = pickCorner(strongExcess, strongZone);
+  return _SamplingClipPx(
+    bounds: bounds,
+    cornerRect: primary.rect,
+    zoneTL: primary.zTL,
+    zoneTR: primary.zTR,
+    zoneBR: primary.zBR,
+    zoneBL: primary.zBL,
+    expTL: primary.eTL,
+    expTR: primary.eTR,
+    expBR: primary.eBR,
+    expBL: primary.eBL,
+  );
+}
+
 /// Applies the two-pass shader as a backdrop filter.
 ///
 /// A render object rather than a [BackdropFilter] under a [LayoutBuilder]
@@ -616,9 +762,10 @@ class _RenderProgressiveBlur extends RenderProxyBox
     double bR = _kUnboundedClipPx;
     double bB = _kUnboundedClipPx;
 
-    Rect? cornerRect;
-    double zTL = 0.0, zTR = 0.0, zBR = 0.0, zBL = 0.0;
-    double eTL = 2.0, eTR = 2.0, eBR = 2.0, eBL = 2.0;
+    // Fast path keeps 0 or 1 rounded clip with zero List allocation; only
+    // allocate when 2+ rounded clip ancestors are nested inside the same pass.
+    _RoundedClipCandidate? firstRounded;
+    List<_RoundedClipCandidate>? nestedRounded;
 
     Rect toPassPx(RenderBox node, Rect local) {
       final transformed = MatrixUtils.transformRect(
@@ -648,7 +795,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
       final scaled = localRRect.scaleRadii();
       final rectPx = toPassPx(node, scaled.outerRect);
       intersectBounds(rectPx);
-      if (cornerRect != null) return;
       final sx = scaled.width > 0 ? rectPx.width / scaled.width : dpr;
       final sy = scaled.height > 0 ? rectPx.height / scaled.height : dpr;
       final halfShortPx = math.min(rectPx.width, rectPx.height) * 0.5;
@@ -673,15 +819,22 @@ class _RenderProgressiveBlur extends RenderProxyBox
         isSuperellipse: isSuperellipse,
       );
       if (tlZ > 0.5 || trZ > 0.5 || brZ > 0.5 || blZ > 0.5) {
-        cornerRect = rectPx;
-        zTL = tlZ;
-        zTR = trZ;
-        zBR = brZ;
-        zBL = blZ;
-        eTL = tlE;
-        eTR = trE;
-        eBR = brE;
-        eBL = blE;
+        final cand = (
+          rect: rectPx,
+          zTL: tlZ,
+          zTR: trZ,
+          zBR: brZ,
+          zBL: blZ,
+          eTL: tlE,
+          eTR: trE,
+          eBR: brE,
+          eBL: blE,
+        );
+        if (firstRounded == null) {
+          firstRounded = cand;
+        } else {
+          (nestedRounded ??= <_RoundedClipCandidate>[firstRounded!]).add(cand);
+        }
       }
     }
 
@@ -764,17 +917,38 @@ class _RenderProgressiveBlur extends RenderProxyBox
     }
 
     final bounds = Rect.fromLTRB(bL, bT, bR, bB);
+    if (nestedRounded != null) {
+      return _mergeNestedRoundedClips(
+        bounds: bounds,
+        clips: nestedRounded!,
+        direction: _direction,
+      );
+    }
+    if (firstRounded case final c?) {
+      return _SamplingClipPx(
+        bounds: bounds,
+        cornerRect: c.rect,
+        zoneTL: c.zTL,
+        zoneTR: c.zTR,
+        zoneBR: c.zBR,
+        zoneBL: c.zBL,
+        expTL: c.eTL,
+        expTR: c.eTR,
+        expBR: c.eBR,
+        expBL: c.eBL,
+      );
+    }
     return _SamplingClipPx(
       bounds: bounds,
-      cornerRect: cornerRect ?? bounds,
-      zoneTL: zTL,
-      zoneTR: zTR,
-      zoneBR: zBR,
-      zoneBL: zBL,
-      expTL: eTL,
-      expTR: eTR,
-      expBR: eBR,
-      expBL: eBL,
+      cornerRect: bounds,
+      zoneTL: 0.0,
+      zoneTR: 0.0,
+      zoneBR: 0.0,
+      zoneBL: 0.0,
+      expTL: 2.0,
+      expTR: 2.0,
+      expBR: 2.0,
+      expBL: 2.0,
     );
   }
 

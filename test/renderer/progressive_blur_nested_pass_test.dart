@@ -1204,4 +1204,311 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'ProgressiveBlur resolves nested rounded clips without losing larger outer superellipse corners (#619)',
+    skip: skip,
+    (tester) async {
+      const dpr = 2.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(400 * dpr, 500 * dpr);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
+      );
+      await tester.runAsync(() => ProgressiveBlur.preload());
+
+      // (label, innerPadding, innerRadius)
+      final cases = [
+        ('flush r=8 in squircle r=38', EdgeInsets.zero, 8.0),
+        ('flush RRect(38) in squircle r=38', EdgeInsets.zero, 38.0),
+        (
+          '4pt inset r=8 in squircle r=38',
+          const EdgeInsets.symmetric(horizontal: 4),
+          8.0,
+        ),
+        (
+          '60pt inset r=16 in squircle r=38',
+          const EdgeInsets.symmetric(horizontal: 60),
+          16.0,
+        ),
+        (
+          'half-width left r=12 in squircle r=38',
+          const EdgeInsets.only(right: 192),
+          12.0,
+        ),
+      ];
+
+      for (final (label, inset, innerR) in cases) {
+        Future<({Uint8List rgba, int w, int h})> pump(bool withBlur) async {
+          final key = GlobalKey();
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: key,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: ColoredBox(
+                  color: const Color(0xFF000000),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 8,
+                        top: 100,
+                        width: 384,
+                        height: 360,
+                        child: ClipRSuperellipse(
+                          borderRadius: BorderRadius.circular(38),
+                          child: Padding(
+                            padding: inset,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(innerR),
+                              child: Stack(
+                                children: [
+                                  const Positioned.fill(
+                                    child: ColoredBox(color: Color(0xFFFFFFFF)),
+                                  ),
+                                  if (withBlur)
+                                    const Positioned(
+                                      left: 0,
+                                      top: 0,
+                                      right: 0,
+                                      height: 60,
+                                      child: ProgressiveBlur(
+                                        maxSigma: 18,
+                                        falloff: 2.0,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final img = await tester.runAsync(
+            () => (key.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage(pixelRatio: dpr),
+          );
+          try {
+            final bytes = await tester.runAsync(
+              () => img!.toByteData(format: ui.ImageByteFormat.rawRgba),
+            );
+            return (
+              rgba: Uint8List.fromList(bytes!.buffer.asUint8List()),
+              w: img!.width,
+              h: img.height,
+            );
+          } finally {
+            img?.dispose();
+          }
+        }
+
+        final ref = await pump(false);
+        final blurred = await pump(true);
+        double maxDrop = 0.0;
+        var worst = '';
+        for (var py = (100 * dpr).floor(); py < (164 * dpr).ceil(); py++) {
+          for (var px = (8 * dpr).floor(); px < (392 * dpr).ceil(); px++) {
+            final i = (py * ref.w + px) * 4;
+            if (ref.rgba[i] < 254) {
+              continue;
+            }
+            final drop = (ref.rgba[i] - blurred.rgba[i]).toDouble();
+            if (drop > maxDrop) {
+              maxDrop = drop;
+              worst = '(${px / dpr}, ${py / dpr}) '
+                  'ref=${ref.rgba[i]} blur=${blurred.rgba[i]}';
+            }
+          }
+        }
+        expect(
+          maxDrop,
+          lessThanOrEqualTo(2.0),
+          reason: '$label maxDrop=$maxDrop at $worst',
+        );
+      }
+    },
+  );
+
+  testWidgets(
+    'ProgressiveBlur clamps leftToRight and rightToLeft strips inside ClipRSuperellipse and keeps sharp edges open (#619)',
+    skip: skip,
+    (tester) async {
+      const dpr = 2.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(400 * dpr, 400 * dpr);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
+      );
+      await tester.runAsync(() => ProgressiveBlur.preload());
+
+      for (final dir in [
+        ProgressiveBlurDirection.leftToRight,
+        ProgressiveBlurDirection.rightToLeft,
+      ]) {
+        final isLeft = dir == ProgressiveBlurDirection.leftToRight;
+        Future<({Uint8List rgba, int w, int h})> pump(bool withBlur) async {
+          final key = GlobalKey();
+          await tester.pumpWidget(
+            RepaintBoundary(
+              key: key,
+              child: Directionality(
+                textDirection: TextDirection.ltr,
+                child: ColoredBox(
+                  color: const Color(0xFF000000),
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 40,
+                        top: 40,
+                        width: 320,
+                        height: 320,
+                        child: ClipRSuperellipse(
+                          borderRadius: BorderRadius.circular(38),
+                          child: Stack(
+                            children: [
+                              const Positioned.fill(
+                                child: ColoredBox(color: Color(0xFFFFFFFF)),
+                              ),
+                              if (withBlur)
+                                Positioned(
+                                  top: 0,
+                                  bottom: 0,
+                                  left: isLeft ? 0 : null,
+                                  right: isLeft ? null : 0,
+                                  width: 60,
+                                  child: ProgressiveBlur(
+                                    direction: dir,
+                                    maxSigma: 18,
+                                    falloff: 2.0,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          final img = await tester.runAsync(
+            () => (key.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary)
+                .toImage(pixelRatio: dpr),
+          );
+          try {
+            final bytes = await tester.runAsync(
+              () => img!.toByteData(format: ui.ImageByteFormat.rawRgba),
+            );
+            return (
+              rgba: Uint8List.fromList(bytes!.buffer.asUint8List()),
+              w: img!.width,
+              h: img.height,
+            );
+          } finally {
+            img?.dispose();
+          }
+        }
+
+        final ref = await pump(false);
+        final blurred = await pump(true);
+        double maxDrop = 0.0;
+        var worst = '';
+        for (var py = (40 * dpr).floor(); py < (360 * dpr).ceil(); py++) {
+          for (var px = (40 * dpr).floor(); px < (360 * dpr).ceil(); px++) {
+            final i = (py * ref.w + px) * 4;
+            if (ref.rgba[i] < 254) {
+              continue;
+            }
+            final drop = (ref.rgba[i] - blurred.rgba[i]).toDouble();
+            if (drop > maxDrop) {
+              maxDrop = drop;
+              worst = '(${px / dpr}, ${py / dpr}) '
+                  'ref=${ref.rgba[i]} blur=${blurred.rgba[i]}';
+            }
+          }
+        }
+        expect(
+          maxDrop,
+          lessThanOrEqualTo(2.0),
+          reason: '$dir maxDrop=$maxDrop at $worst',
+        );
+
+        // Verify opposite sharp edge remains open horizontally.
+        final openKey = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: openKey,
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: ColoredBox(
+                color: const Color(0xFFFFFFFF),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: isLeft ? 30 : 0,
+                      right: isLeft ? 0 : 30,
+                      child: const ColoredBox(color: Color(0xFF000000)),
+                    ),
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: isLeft ? 0 : null,
+                      right: isLeft ? null : 0,
+                      width: 30,
+                      child: ProgressiveBlur(
+                        direction: dir,
+                        maxSigma: 18,
+                        falloff: 1.0,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final openImg = await tester.runAsync(
+          () => (openKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary)
+              .toImage(pixelRatio: dpr),
+        );
+        final openBytes = await tester.runAsync(
+          () => openImg!.toByteData(format: ui.ImageByteFormat.rawRgba),
+        );
+        final d = openBytes!.buffer.asUint8List();
+        final sampleX = isLeft ? 15.0 : 385.0;
+        final idx =
+            ((200 * dpr).round() * openImg!.width + (sampleX * dpr).round()) *
+                4;
+        openImg.dispose();
+        expect(
+          d[idx],
+          lessThan(248),
+          reason: '$dir sharp edge must sample black band past width=30; '
+              'got ${d[idx]}',
+        );
+      }
+    },
+  );
 }
