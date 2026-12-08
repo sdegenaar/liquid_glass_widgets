@@ -1,3 +1,13 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Debug overlap warning for pinned navigation bar clusters (#244):** `GlassNavPinnedHost` now reports a deduplicated `FlutterError` in debug builds when settled horizontal leading and trailing clusters exceed the available bar width (ignoring mid-transition morphs, cross-fades, covering routes, and active sheet holds, with zero overhead in release builds). Thanks to [@JakeThomson](https://github.com/JakeThomson) for reporting this.
+
+## Documentation
+
+- **Adaptive quality cold-start persistence & dartdoc fixes (#515):** Updated `docs/ADAPTIVE_QUALITY.md` to recommend expiring persisted `initialQuality` verdicts via timestamp and app version so a single disturbed launch does not stay locked permanently, and corrected stale `initialQuality` default descriptions on `GlassAdaptiveScopeConfig` and `LiquidGlassWidgets.wrap`. Thanks to [@almazfm](https://github.com/almazfm) for flagging the gap.
+
 # 1.26.1
 
 Fixes progressive-blur edge darkening inside rounded modal sheets and clips, removes extra bottom spacing on short multiline `GlassMenu` rows, and aligns `GlassMenu` opening morph and vertical drift with iOS 27.

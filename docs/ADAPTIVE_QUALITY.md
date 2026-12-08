@@ -45,15 +45,27 @@ in your discussion post. Thank you 🙏
 
 ## Persisting Settled Quality Across Cold Starts
 
-Within a single app process, `GlassAdaptiveScope` caches the settled quality automatically. Across cold starts, use `onQualityChanged` + `initialQuality` with `SharedPreferences` (or your preferred storage) to skip the 3-second warm-up window on repeat launches:
+Within a single app process, `GlassAdaptiveScope` caches the settled quality automatically. Across cold starts, you can restore a saved tier with `initialQuality` to skip Phase 2 warm-up on repeat launches.
+
+Because `initialQuality` skips warm-up, **do not persist it indefinitely without an expiry** — otherwise a single disturbed launch (thermal throttling, background work, or first-launch shader compilation) would stay locked on every later launch. Store a timestamp and app version alongside the verdict and pass `null` once expired so the device re-measures cleanly without bouncing slow devices on every start:
 
 ```dart
+const kQualityTtl = Duration(days: 7);
+const kAppVersion = '1.0.0'; // read from package_info_plus or --dart-define
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   final prefs = await SharedPreferences.getInstance();
   final saved = prefs.getString('glass_quality');
-  final initial = saved != null ? GlassQuality.values.byName(saved) : null;
+  final savedAtMs = prefs.getInt('glass_quality_saved_at');
+  final savedVersion = prefs.getString('glass_quality_version');
+  final isFresh = saved != null &&
+      savedAtMs != null &&
+      savedVersion == kAppVersion &&
+      DateTime.now().millisecondsSinceEpoch - savedAtMs <
+          kQualityTtl.inMilliseconds;
+  final initial = isFresh ? GlassQuality.values.byName(saved) : null;
 
   await LiquidGlassWidgets.initialize();
 
@@ -63,7 +75,14 @@ void main() async {
     adaptiveConfig: GlassAdaptiveScopeConfig(
       initialQuality: initial,
       allowStepUp: true,
-      onQualityChanged: (_, to) => prefs.setString('glass_quality', to.name),
+      onQualityChanged: (_, to) {
+        prefs.setString('glass_quality', to.name);
+        prefs.setInt(
+          'glass_quality_saved_at',
+          DateTime.now().millisecondsSinceEpoch,
+        );
+        prefs.setString('glass_quality_version', kAppVersion);
+      },
     ),
   ));
 }

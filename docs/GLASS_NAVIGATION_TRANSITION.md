@@ -423,9 +423,12 @@ that future.
   circular button's, so a single action is 2pt larger than a single `separate`
   one. Unifying them would resize every shipped one-action bar, so it is
   deliberately left for a major.
-- Two wide clusters can meet in the middle of the bar. iOS 27 answers this
-  with `UIBarButtonItem.visibilityPriority` and `ToolbarOverflowMenu`; nothing
-  here clamps or overflows yet.
+- Two wide clusters can meet in the middle of the bar. In debug builds,
+  `GlassNavPinnedHost` reports a `FlutterError` when settled leading and
+  trailing clusters overlap (`leading + trailing > available`, ignoring
+  mid-transition morphs and cross-fades); nothing clamps or overflows yet
+  (`UIBarButtonItem.visibilityPriority` and horizontal overflow remain
+  deferred).
 - Changing a pinned bar's `actions` in place via `setState` swaps the capsule's
   contents without animating the resize, and without materializing an item
   that appears or disappears. The effect is driven by route progress, and at
