@@ -342,15 +342,17 @@ class GlassAdaptiveScopeConfig {
   /// Defaults to [GlassQuality.premium].
   final GlassQuality maxQuality;
 
-  /// The quality to display before the warm-up benchmark completes.
-  /// When null (the default), the scope determines the best safe quality
-  /// (maxQuality on Apple, standard on Android).
+  /// The quality tier to start at, skipping Phase 2 (the warm-up benchmark)
+  /// and jumping directly to Phase 3 (runtime hysteresis).
   ///
-  /// **Warning for Android**: Forcing this to [GlassQuality.premium] bypasses
-  /// the conservative seeding. While `LiquidGlassWidgets.initialize()` protects
-  /// against ANRs by pre-compiling the shaders, if you disable warm-up
-  /// (`warmUpMode: GlassWarmUpMode.never`), forcing premium on
-  /// frame 1 may cause a severe stutter or ANR on GLES-only Android devices.
+  /// When `null` (the default), the scope starts at [maxQuality] (or the
+  /// in-session cached verdict if a previous scope settled) and runs Phase 2
+  /// warm-up.
+  ///
+  /// When restoring a persisted verdict across cold starts, pair it with a
+  /// timestamp / app-version expiry (passing `null` once stale) so a single
+  /// disturbed launch does not stay locked forever. See
+  /// [GlassAdaptiveScope.initialQuality] for details.
   final GlassQuality? initialQuality;
 
   /// The raster frame duration target in milliseconds. Defaults to `16` (60 fps).
@@ -558,23 +560,43 @@ class GlassAdaptiveScope extends StatefulWidget {
   /// using this quality as the starting point — eliminating the ~3-second
   /// warm-up jank window on repeat launches.
   ///
-  /// **Use this to restore a persisted quality across cold starts:**
+  /// **Use this to restore a persisted quality across cold starts** — pair it
+  /// with a TTL and app-version check, and persist from [onDiagnostic] while
+  /// skipping [GlassQualityChangeReason.restoredFromCache] (so cold-start
+  /// restores do not extend the TTL, and `warmupComplete` also records devices
+  /// that remain at `premium`). See `docs/ADAPTIVE_QUALITY.md` for a complete
+  /// example including app-version invalidation:
   ///
   /// ```dart
-  /// // In main.dart — persist settled quality to SharedPreferences:
+  /// // In main.dart — persist settled quality with expiry:
   /// final prefs = await SharedPreferences.getInstance();
   /// final saved = prefs.getString('glass_quality');
-  /// final initial = saved != null
-  ///     ? GlassQuality.values.byName(saved)
-  ///     : null; // null = run Phase 2 on first launch
+  /// final savedAt = prefs.getInt('glass_quality_saved_at');
+  /// final ageMs = savedAt == null
+  ///     ? null
+  ///     : DateTime.now().millisecondsSinceEpoch - savedAt;
+  /// final isFresh = saved != null &&
+  ///     ageMs != null &&
+  ///     ageMs >= 0 &&
+  ///     ageMs < const Duration(days: 7).inMilliseconds;
+  /// final initial = isFresh
+  ///     ? GlassQuality.values.asNameMap()[saved]
+  ///     : null; // null = run Phase 2 warm-up
   ///
   /// runApp(LiquidGlassWidgets.wrap(
-  ///   const MyApp(),
+  ///   child: const MyApp(),
   ///   adaptiveQuality: true,
   ///   adaptiveConfig: GlassAdaptiveScopeConfig(
   ///     initialQuality: initial,
   ///     allowStepUp: true,
-  ///     onQualityChanged: (_, to) => prefs.setString('glass_quality', to.name),
+  ///     onDiagnostic: (d) {
+  ///       if (d.reason == GlassQualityChangeReason.restoredFromCache) return;
+  ///       prefs.setString('glass_quality', d.to.name);
+  ///       prefs.setInt(
+  ///         'glass_quality_saved_at',
+  ///         DateTime.now().millisecondsSinceEpoch,
+  ///       );
+  ///     },
   ///   ),
   /// ));
   /// ```
@@ -691,8 +713,6 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     WidgetsBinding.instance.addObserver(this);
     _adapter.start();
   }
-
-  /// Returns the safe cold-start quality when no [GlassAdaptiveScope.initialQuality]
 
   @override
   void didUpdateWidget(GlassAdaptiveScope oldWidget) {

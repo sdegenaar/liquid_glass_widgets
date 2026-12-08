@@ -428,7 +428,13 @@ class GlassNavPinnedHost extends StatelessWidget {
         GlassNavPinnedMetrics.toolbarHeight;
     final statusRow = StatusBarRow.of(context);
 
-    Widget chrome = Stack(
+    final checkOverlap = state.settled &&
+        !state.crossFade &&
+        state.coverage == 0.0 &&
+        state.presenting == null;
+
+    Widget chrome = _PinnedBarOverlapStack(
+      checkOverlap: checkOverlap,
       clipBehavior: Clip.none,
       children: [
         for (final side in _BarSide.values)
@@ -644,6 +650,131 @@ class GlassNavPinnedHost extends StatelessWidget {
 // =============================================================================
 // Clusters
 // =============================================================================
+
+/// [Stack] subclass that reports a debug [FlutterError] when the pinned
+/// horizontal bar's leading and trailing clusters overlap at rest.
+///
+/// Subclassing [Stack] / [RenderStack] preserves hit-testing, paint order,
+/// `Positioned.directional` layout, and `Stack` / `RenderStack` subtype checks,
+/// with zero release-build overhead.
+class _PinnedBarOverlapStack extends Stack {
+  const _PinnedBarOverlapStack({
+    required this.checkOverlap,
+    super.clipBehavior,
+    super.children,
+  });
+
+  final bool checkOverlap;
+
+  @override
+  _RenderPinnedBarOverlapStack createRenderObject(BuildContext context) {
+    return _RenderPinnedBarOverlapStack(
+      checkOverlap: checkOverlap,
+      alignment: alignment,
+      textDirection: textDirection ?? Directionality.maybeOf(context),
+      fit: fit,
+      clipBehavior: clipBehavior,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderPinnedBarOverlapStack renderObject,
+  ) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.checkOverlap = checkOverlap;
+  }
+}
+
+class _RenderPinnedBarOverlapStack extends RenderStack {
+  _RenderPinnedBarOverlapStack({
+    required bool checkOverlap,
+    super.alignment,
+    super.textDirection,
+    super.fit,
+    super.clipBehavior,
+  }) : _checkOverlap = checkOverlap;
+
+  static const double _overlapTolerance = 0.5;
+
+  bool _checkOverlap;
+  (double, double, double)? _lastReportedOverlap;
+
+  set checkOverlap(bool value) {
+    if (_checkOverlap == value) return;
+    _checkOverlap = value;
+    assert(() {
+      if (_checkOverlap) {
+        markNeedsLayout();
+      } else {
+        _lastReportedOverlap = null;
+      }
+      return true;
+    }());
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    assert(() {
+      _debugCheckClusterOverlap();
+      return true;
+    }());
+  }
+
+  void _debugCheckClusterOverlap() {
+    if (!_checkOverlap || !constraints.hasBoundedWidth || size.width <= 0) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final leading = firstChild;
+    final trailing = leading == null ? null : childAfter(leading);
+    if (leading == null || trailing == null) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final leadingWidth = leading.size.width;
+    final trailingWidth = trailing.size.width;
+    final availableWidth = size.width;
+    if (leadingWidth <= 0 || trailingWidth <= 0) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final overflow = leadingWidth + trailingWidth - availableWidth;
+    if (overflow <= _overlapTolerance) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final signature = (leadingWidth, trailingWidth, availableWidth);
+    if (_lastReportedOverlap == signature) return;
+    _lastReportedOverlap = signature;
+
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: FlutterError.fromParts([
+          ErrorSummary(
+            'GlassNavPinnedHost leading and trailing clusters overlap by '
+            '${overflow.toStringAsFixed(1)} pt.',
+          ),
+          ErrorDescription(
+            'Leading cluster width (${leadingWidth.toStringAsFixed(1)} pt) + '
+            'trailing cluster width (${trailingWidth.toStringAsFixed(1)} pt) '
+            'exceeds available bar width '
+            '(${availableWidth.toStringAsFixed(1)} pt).',
+          ),
+          ErrorHint(
+            'Reduce the number of GlassBarItem entries, shorten '
+            'GlassBarItem.text / GlassBarItem.custom widths, or collapse '
+            'secondary actions into a GlassBarItem.menu.',
+          ),
+        ]),
+        library: 'liquid_glass_widgets',
+        context: ErrorDescription('during layout of $runtimeType'),
+      ),
+    );
+  }
+}
 
 /// Which edge of the bar a cluster is anchored to.
 ///
