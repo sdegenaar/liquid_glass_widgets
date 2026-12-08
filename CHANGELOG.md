@@ -1,5 +1,9 @@
 # Unreleased
 
+## Features
+
+- **`GlassEditMenu` & `GlassEditMenuItem` (`UIEditMenuInteraction`):** Added a `46 pt` Liquid Glass text-selection and contextual edit menu with auto-flip placement (`15 pt` above/below selection, clamped inside safe areas and above the keyboard), horizontal pagination (`GlassEditMenuOverflowMode.paginate`), and a spring-morphed `250 pt` vertical overflow menu (`GlassEditMenuOverflowMode.menu`, with Cut/Copy/Paste header tiles and `Escape` collapse). Provides `GlassEditMenu.adaptiveBuilder` (default across `GlassTextField`, `GlassTextArea`, `GlassPasswordField`, `GlassSearchBar`, and `GlassTabBar.searchable` — preserving native iOS 16+ `SystemContextMenu` for zero paste permission prompts while upgrading Android, Desktop, and Web to Liquid Glass), `GlassEditMenu.builder`, `GlassEditMenu.selectableRegionBuilder` (for `SelectionArea` / `SelectableRegion`), and declarative `GlassEditMenu` / `.buttonItems` constructors.
+
 ## Bug Fixes
 
 - **Debug overlap warning for pinned navigation bar clusters (#244):** `GlassNavPinnedHost` now reports a deduplicated `FlutterError` in debug builds when settled horizontal leading and trailing clusters exceed the available bar width (ignoring mid-transition morphs, cross-fades, covering routes, and active sheet holds, with zero overhead in release builds). Thanks to [@JakeThomson](https://github.com/JakeThomson) for reporting this.
