@@ -467,5 +467,66 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
     });
+
+    testWidgets(
+      'clipped GlassGlowLayer bounds large glowRadius to clipBounds (drawRect) instead of an oversized drawCircle (#629)',
+      (tester) async {
+        final layerKey = GlobalKey<GlassGlowLayerState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 45,
+                height: 45,
+                child: GlassGlowLayer(
+                  key: layerKey,
+                  clipper: const ShapeBorderClipper(shape: CircleBorder()),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Huge glowRadius (e.g. legacy glowRadius: 20 -> 900 pt circle) on a
+        // 45x45 clipped button with blurRadius: 16 must draw a bounded rect
+        // inflated by 3σ (48 pt -> [-48, -48, 93, 93]), never a 900 pt circle.
+        layerKey.currentState!.updateTouch(
+          const Offset(22.5, 22.5),
+          radius: 20.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 16.0,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final expectedClipBounds =
+            const Rect.fromLTWH(0, 0, 45, 45).inflate(16.0 * 3.0);
+        expect(
+          find.byType(GlassGlowLayer),
+          paints..rect(rect: expectedClipBounds),
+        );
+
+        // Small glowRadius (0.3 -> 13.5 pt circle, smaller than clipBounds)
+        // keeps drawing a circle.
+        layerKey.currentState!.updateTouch(
+          const Offset(22.5, 22.5),
+          radius: 0.3,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 0.0,
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          find.byType(GlassGlowLayer),
+          paints..circle(),
+        );
+
+        layerKey.currentState!.removeTouch();
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

@@ -644,5 +644,66 @@ void main() {
       expect(glass.settings.glassColor.a, closeTo(0.85, 0.005));
       expect(innerIconThemeOf(tester).color, equals(CupertinoColors.black));
     });
+
+    testWidgets(
+      'glowRadius defaults to null (native 1.6x GlassButton sheen) and forwards overrides (#629)',
+      (tester) async {
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlassIconButton(
+                    key: const Key('default_glow'),
+                    icon: const Icon(CupertinoIcons.ellipsis),
+                    size: 45,
+                    onPressed: () {},
+                  ),
+                  GlassIconButton(
+                    key: const Key('custom_glow'),
+                    icon: const Icon(CupertinoIcons.ellipsis),
+                    size: 45,
+                    glowRadius: 4.0,
+                    onPressed: () {},
+                  ),
+                  GlassIconButton(
+                    key: const Key('disabled_glow'),
+                    icon: const Icon(CupertinoIcons.ellipsis),
+                    size: 45,
+                    glowRadius: 0.0,
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        GlassButton buttonOf(Key key) => tester.widget<GlassButton>(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(GlassButton),
+              ),
+            );
+        GlassGlow glowOf(Key key) => tester.widget<GlassGlow>(
+              find.descendant(
+                of: find.byKey(key),
+                matching: find.byType(GlassGlow),
+              ),
+            );
+
+        expect(buttonOf(const Key('default_glow')).glowRadius, isNull);
+        expect(
+            glowOf(const Key('default_glow')).glowRadius, closeTo(1.6, 1e-6));
+
+        expect(buttonOf(const Key('custom_glow')).glowRadius, equals(4.0));
+        expect(glowOf(const Key('custom_glow')).glowRadius, equals(4.0));
+
+        expect(buttonOf(const Key('disabled_glow')).glowRadius, equals(0.0));
+        expect(glowOf(const Key('disabled_glow')).glowRadius, equals(0.0));
+      },
+    );
   });
 }

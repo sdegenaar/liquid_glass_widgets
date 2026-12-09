@@ -816,7 +816,28 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
         canvas.save();
         canvas.translate(offset.dx, offset.dy);
         canvas.clipPath(_getClipPath(size));
-        canvas.drawCircle(_glowOffset, radius, paint);
+        // Bound the drawn primitive to the clip rect inflated by 3σ of the
+        // blur filter whenever the glow circle completely encloses it. The
+        // RadialGradient shader still uses the full unclipped (center, radius),
+        // and 3σ gives full Gaussian kernel support across every pixel inside
+        // `size`, so the clipped output is visually identical while preventing
+        // Impeller from allocating oversized offscreen blur textures for large
+        // glowRadius multipliers (e.g. glowRadius: 4–30 on a 44 pt button).
+        final blurPad = _glowBlurRadius > 0 ? _glowBlurRadius * 3.0 : 0.0;
+        final clipBounds = (Offset.zero & size).inflate(blurPad);
+        final maxDx = math.max(
+          (_glowOffset.dx - clipBounds.left).abs(),
+          (clipBounds.right - _glowOffset.dx).abs(),
+        );
+        final maxDy = math.max(
+          (_glowOffset.dy - clipBounds.top).abs(),
+          (clipBounds.bottom - _glowOffset.dy).abs(),
+        );
+        if (maxDx * maxDx + maxDy * maxDy <= radius * radius) {
+          canvas.drawRect(clipBounds, paint);
+        } else {
+          canvas.drawCircle(_glowOffset, radius, paint);
+        }
         canvas.restore();
       } else {
         canvas.drawCircle(offset + _glowOffset, radius, paint);

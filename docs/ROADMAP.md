@@ -1,15 +1,15 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-08 (v1.26.1)
+> Last updated: 2026-12-09 (v1.27.0)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
 
-For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.26.1` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
+For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAnimation optical equations and detailed implementation briefs for the post-`1.27.0` items below, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md).
 
 ---
 
-## Current Status (1.26.1)
+## Current Status (1.27.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
@@ -51,6 +51,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | `Opacity` / `SliverOpacity` glass alignment, sharp-edge blur stride & Impeller CI gate | ✅ Done (1.25.3) | Direct-canvas `paintLiquidGlassInOpacityPass` for `RenderOpacity` / `RenderSliverOpacity` / `RenderAnimatedOpacityMixin` (`#607`, `#613`), `ProgressiveBlur` sharp-edge tap-stride fix (`#608`), and enforced `impellerc` shader validation + 29 `test/renderer/` suites in CI (`#614`) |
 | Menu open edge warp, lazy sliver grouped sections, iOS 27 drag jelly & Android GLES preload deferral | ✅ Done (1.26.0) | `GlassMenu` `LensingSDFLayer`-calibrated opening edge refraction & reveal timing (`#593`, `#612`), `SliverGlassGroupedSection.builder` / `.fixedExtent` (`#599`, `#610`), `GlassModalSheet.show(morphFollowsFingerSideways:)` (`#611`), re-calibrated iOS 27 `IndicatorJellyPhysics.native` drag flattening + point-velocity scaling + non-stacking opt-in `dragVelocityThinning` (`#585`, `#609`), and deferred Android shader preload under `GlassWarmUpMode.auto` + `MultiShaderBuilder` in-flight dedup + bounded GLES `sdf.glsl` loop (`#616`, `#617`) |
 | Rounded-clip `ProgressiveBlur`, multiline `GlassMenu` sizing & unified iOS 27 menu open morph | ✅ Done (1.26.1) | Separable Lamé corner & enclosing clip clamping in `ProgressiveBlur` + `BackdropPassProvider` pass tracking on `GlassQuality.standard` (`#619`, `#620`), cached `TextPainter` pre-measurement for short `maxLines > 1` `GlassMenuItem` rows (`#513`, `#621`), and unified iOS 27 `computeOpeningPlatterGeometry` scale/bounds-height/drift spring + `hasPrevPlatter` overshoot-tail C⁰ continuity (`#622`) |
+| `GlassTextMagnifier`, `GlassEditMenu`, back-button history menu, `PopScope` sheet guard & `#629` glow perf | ✅ Done (1.27.0) | iOS 27 `GlassTextMagnifier` (`115 × 85 pt`, `1.25×`, edge-only native lens warp, `#627`), `GlassEditMenu` (`44 pt` pill + `250 pt` vertical overflow morph + horizontal scrub/pagination, `#624`, `#628`), back-button long-press history menu + `GlassNavigationHistoryObserver` (`#626`), `GlassModalSheet` `PopScope` / `canDismiss` + localizable semantics (`#625`), `GlassNavPinnedHost` debug overlap warning (`#244`), and `GlassIconButton.glowRadius` + bounded clipped `GlassGlowLayer` blur (`#629`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
