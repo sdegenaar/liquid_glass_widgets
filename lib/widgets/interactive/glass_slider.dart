@@ -813,29 +813,33 @@ class _GlassSliderState extends State<GlassSlider>
         children: [
           // Paint outside GlassEffect's shape clip, in the same thumb transform.
           // Fold the material fade into each shadow's alpha to avoid an
-          // extra opacity layer around the blurred shadow on Impeller.
+          // extra opacity layer around the blurred shadow on Impeller. Keep
+          // slot 0 occupied with SizedBox.shrink() once fully faded so
+          // GlassEffect never shifts index mid-drag and zero-alpha blurs skip.
           if (thumbShadow.isNotEmpty)
-            Positioned.fill(
-              child: Center(
-                child: SizedBox(
-                  width: thumbWidth,
-                  height: thumbHeight,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(borderRadius),
-                      boxShadow: [
-                        for (final shadow in thumbShadow)
-                          shadow.copyWith(
-                            color: shadow.color.withValues(
-                              alpha: shadow.color.a * shadowOpacity,
-                            ),
+            shadowOpacity > 0.0
+                ? Positioned.fill(
+                    child: Center(
+                      child: SizedBox(
+                        width: thumbWidth,
+                        height: thumbHeight,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(borderRadius),
+                            boxShadow: [
+                              for (final shadow in thumbShadow)
+                                shadow.copyWith(
+                                  color: shadow.color.withValues(
+                                    alpha: shadow.color.a * shadowOpacity,
+                                  ),
+                                ),
+                            ],
                           ),
-                      ],
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-              ),
-            ),
+                  )
+                : const SizedBox.shrink(),
           GlassEffect(
             shape: thumbShape,
             settings: resolvedThumbSettings,
@@ -869,7 +873,9 @@ class _GlassSliderState extends State<GlassSlider>
 
                   // Glowing element — only when interactionBehavior includes glow
                   // and the resolved glow color is non-transparent (skipping
-                  // iOS 27's default 0x00000000 glow avoids a saveLayer + 4 Tickers).
+                  // iOS 27's default 0x00000000 glow avoids 4 Tickers). Pass
+                  // glowOpacity + clipper directly instead of wrapping in a
+                  // fractional Opacity saveLayer.
                   if (transition > 0.05 &&
                       widget.interactionBehavior.hasGlow &&
                       (widget.glowColor ??
@@ -878,16 +884,15 @@ class _GlassSliderState extends State<GlassSlider>
                                       : const Color(0x1FFFFFFF)))
                               .a >
                           0.0)
-                    Opacity(
-                      opacity: transition,
-                      child: GlassGlow(
-                        glowColor: widget.glowColor ??
-                            const Color(0x1FFFFFFF), // white ~12%
-                        glowRadius: widget.glowRadius,
-                        child: SizedBox(
-                          width: thumbWidth,
-                          height: thumbHeight,
-                        ),
+                    GlassGlow(
+                      clipper: ShapeBorderClipper(shape: thumbShape),
+                      glowColor: widget.glowColor ??
+                          const Color(0x1FFFFFFF), // white ~12%
+                      glowRadius: widget.glowRadius,
+                      glowOpacity: transition,
+                      child: SizedBox(
+                        width: thumbWidth,
+                        height: thumbHeight,
                       ),
                     ),
                 ],

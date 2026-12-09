@@ -42,6 +42,7 @@ class LensInnerShadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (opacity <= 0.0 || shadowOpacity <= 0.0 || size.isEmpty) return;
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
       GlassDefaults.safeCircularRadius(borderRadius),

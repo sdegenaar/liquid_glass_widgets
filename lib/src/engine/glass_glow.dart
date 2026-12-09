@@ -52,12 +52,13 @@ class GlassGlow extends StatefulWidget {
   /// to fully transparent at the edge of the glow.
   final Color glowColor;
 
-  /// Additional blur sigma applied to the glow circle via a [MaskFilter].
+  /// Additional Gaussian blur sigma applied analytically to the glow halo.
   ///
-  /// A value of 0 (the default) produces a sharp-edged radial gradient with no
-  /// additional blur. Higher values soften the glow, creating a wider diffuse
-  /// halo. The blur is applied *on top of* the radial gradient fade-out, so
-  /// even moderate values (4–12) are clearly visible.
+  /// A value of 0 (the default) produces a linear radial gradient ending at
+  /// [glowRadius]. Higher values fold the equivalent isotropic 2D Gaussian
+  /// convolution directly into the [RadialGradient] stops out to
+  /// `radius + 3σ`, producing the same diffuse halo with zero [MaskFilter.blur]
+  /// offscreen blur passes or `3σ` primitive inflation on clipped surfaces.
   ///
   /// Corresponds to [GlassGlowColors.glowBlurRadius].
   final double glowBlurRadius;
@@ -753,6 +754,32 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
     markNeedsPaint();
   }
 
+  static const _sharpStops = <double>[0.0, 1.0];
+  Color? _cachedGradientColor;
+  List<double>? _cachedGradientWeights;
+  List<Color>? _cachedGradientColors;
+
+  List<Color> _resolveGradientColors(Color color, List<double>? weights) {
+    if (_cachedGradientColor == color &&
+        identical(_cachedGradientWeights, weights) &&
+        _cachedGradientColors != null) {
+      return _cachedGradientColors!;
+    }
+    final colors = weights == null
+        ? <Color>[color, color.withValues(alpha: 0.0)]
+        : List<Color>.generate(
+            weights.length,
+            (i) => color.withValues(
+              alpha: (color.a * weights[i]).clamp(0.0, 1.0),
+            ),
+            growable: false,
+          );
+    _cachedGradientColor = color;
+    _cachedGradientWeights = weights;
+    _cachedGradientColors = colors;
+    return colors;
+  }
+
   @override
   void paint(PaintingContext context, Offset offset) {
     // 1. Paint the children (which includes AdaptiveGlass taking its backdrop snapshot)
@@ -770,7 +797,7 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
 
     // 2. Global Specular Pulse (full-window additive highlight, driven by GlassModalSheet
     //    saturation controller during high-velocity drag interactions).
-    if (_pulse > 0) {
+    if (_pulse > 0 && !size.isEmpty) {
       final pulsePaint = Paint()
         // Renderer optical constant — pure white is the correct math anchor for saturation bloom.
         ..color = CupertinoColors.white.withValues(alpha: 0.08 * _pulse)
@@ -788,60 +815,203 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
     }
 
     // 3. Local Interactive Glow (finger glare — radial gradient following the touch point)
-    if (_glowColor.a > 0 && _glowRadius > 0) {
+    if (_glowColor.a > 0 && _glowRadius > 0 && !size.isEmpty) {
       // _glowOffset is in local layer coordinates: _handlePointer converts the
       // raw pointer position from GlassGlow-local → global → GlassGlowLayer-local
       // before calling updateTouch(), so no further adjustment is needed here.
       final shortSide = math.min(size.width, size.height);
       final radius = _glowRadius * shortSide + _glowSpreadRadius * shortSide;
+      if (radius <= 0) return;
+
+      final blurSigma = _glowBlurRadius > 0 ? _glowBlurRadius : 0.0;
+      final blurRatio = blurSigma / radius;
+      final ({List<double> stops, List<double> weights})? profile =
+          blurRatio >= _kMinGlowBlurRatio
+              ? computeBlurredRadialGlowProfile(blurRatio)
+              : null;
+      final effectiveRadius =
+          profile != null ? radius + blurSigma * 3.0 : radius;
+
+      final circleBounds =
+          Rect.fromCircle(center: _glowOffset, radius: effectiveRadius);
+      Rect? clippedDrawRect;
+      bool drawAsCircle = true;
+      if (hasClipper) {
+        // Because the Gaussian blur is folded analytically into the radial
+        // gradient (no MaskFilter.blur), no 3σ inflation is required. Intersect
+        // with the exact layout rect so wide controls never fall back to an
+        // oversized drawCircle on partial edge overlap, and skip entirely when
+        // the glow does not reach the surface.
+        final clipBounds = Offset.zero & size;
+        final intersection = circleBounds.intersect(clipBounds);
+        if (intersection.width <= 0 || intersection.height <= 0) return;
+        drawAsCircle = circleBounds.left >= clipBounds.left &&
+            circleBounds.top >= clipBounds.top &&
+            circleBounds.right <= clipBounds.right &&
+            circleBounds.bottom <= clipBounds.bottom;
+        if (!drawAsCircle) {
+          clippedDrawRect = intersection;
+        }
+      }
 
       // RadialGradient.createShader() bakes the center position into the shader
       // via the Rect passed to it — caching across position changes is incorrect.
-      // Per-frame creation is cheap for a simple radial gradient (uniform-only).
+      // Per-frame creation is uniform-only and avoids Impeller's multi-pass
+      // offscreen Gaussian blur targets altogether.
       final paint = Paint()
         ..shader = RadialGradient(
-          colors: [_glowColor, _glowColor.withValues(alpha: 0)],
-          stops: const [0.0, 1.0],
-        ).createShader(Rect.fromCircle(center: _glowOffset, radius: radius))
+          colors: _resolveGradientColors(_glowColor, profile?.weights),
+          stops: profile?.stops ?? _sharpStops,
+        ).createShader(circleBounds.shift(hasClipper ? Offset.zero : offset))
         ..blendMode = BlendMode.plus;
-
-      // Optional Gaussian blur to soften the glow halo. Only create the
-      // MaskFilter when non-zero to avoid a no-op allocation every frame.
-      if (_glowBlurRadius > 0) {
-        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, _glowBlurRadius);
-      }
 
       // Additive specular light, clipped to the glass geometry boundary.
       if (hasClipper) {
         canvas.save();
         canvas.translate(offset.dx, offset.dy);
         canvas.clipPath(_getClipPath(size));
-        // Bound the drawn primitive to the clip rect inflated by 3σ of the
-        // blur filter whenever the glow circle completely encloses it. The
-        // RadialGradient shader still uses the full unclipped (center, radius),
-        // and 3σ gives full Gaussian kernel support across every pixel inside
-        // `size`, so the clipped output is visually identical while preventing
-        // Impeller from allocating oversized offscreen blur textures for large
-        // glowRadius multipliers (e.g. glowRadius: 4–30 on a 44 pt button).
-        final blurPad = _glowBlurRadius > 0 ? _glowBlurRadius * 3.0 : 0.0;
-        final clipBounds = (Offset.zero & size).inflate(blurPad);
-        final maxDx = math.max(
-          (_glowOffset.dx - clipBounds.left).abs(),
-          (clipBounds.right - _glowOffset.dx).abs(),
-        );
-        final maxDy = math.max(
-          (_glowOffset.dy - clipBounds.top).abs(),
-          (clipBounds.bottom - _glowOffset.dy).abs(),
-        );
-        if (maxDx * maxDx + maxDy * maxDy <= radius * radius) {
-          canvas.drawRect(clipBounds, paint);
+        if (drawAsCircle) {
+          canvas.drawCircle(_glowOffset, effectiveRadius, paint);
         } else {
-          canvas.drawCircle(_glowOffset, radius, paint);
+          canvas.drawRect(clippedDrawRect!, paint);
         }
         canvas.restore();
       } else {
-        canvas.drawCircle(offset + _glowOffset, radius, paint);
+        canvas.drawCircle(offset + _glowOffset, effectiveRadius, paint);
       }
     }
   }
+}
+
+/// Below this `sigma / radius` ratio the Gaussian softening is sub-pixel at
+/// typical 8-bit glow alphas, so we keep the fast 2-stop radial ramp.
+const double _kMinGlowBlurRatio = 1e-3;
+const int _kMaxBlurredGlowProfileCacheEntries = 64;
+const int _kGlowQuadratureSteps = 32;
+
+final Map<int, ({List<double> stops, List<double> weights})>
+    _blurredGlowProfileCache = {};
+
+/// Computes normalized radial gradient `(stops, weights)` approximating the
+/// exact isotropic 2D Gaussian convolution `(f * G_k)(u)` of the linear ramp
+/// `f(rho) = max(0, 1 - rho)` with standard deviation [blurRatio] `k = σ / R`,
+/// sampled over `u ∈ [0, 1 + 3k]`.
+///
+/// Results are cached in a bounded map keyed on log-quantized [blurRatio] so
+/// repeated paints and sibling interactive controls share immutable lists.
+@visibleForTesting
+({List<double> stops, List<double> weights}) computeBlurredRadialGlowProfile(
+  double blurRatio,
+) {
+  assert(blurRatio > 0 && blurRatio.isFinite);
+  // Log-space quantization keeps relative spacing at ~0.2% across all scales.
+  final key = (math.log(blurRatio) * 512.0).round();
+  final cached = _blurredGlowProfileCache[key];
+  if (cached != null) return cached;
+
+  final k = math.exp(key / 512.0);
+  final rMax = 1.0 + 3.0 * k;
+  final raw = <double>[0.0, rMax];
+
+  // Cluster stops across the rounded cone apex [0, min(rMax, 3k)].
+  final apexEnd = math.min(rMax, 3.0 * k);
+  raw.add(apexEnd * 0.15);
+  raw.add(apexEnd * 0.35);
+  raw.add(apexEnd * 0.65);
+  raw.add(apexEnd);
+
+  // Cluster stops across the smoothed outer cutoff [max(0, 1 - 2.5k), 1 + 3k].
+  final kneeLo = math.max(0.0, 1.0 - 2.5 * k);
+  for (var i = 1; i < 8; i++) {
+    raw.add(kneeLo + (rMax - kneeLo) * (i / 8.0));
+  }
+
+  // Uniform baseline coverage across the full support.
+  for (var i = 1; i < 8; i++) {
+    raw.add(rMax * (i / 8.0));
+  }
+
+  raw.sort();
+  final stops = <double>[];
+  final weights = <double>[];
+  for (final u in raw) {
+    final t = u / rMax;
+    if (stops.isNotEmpty && (t - stops.last) < 1e-4) continue;
+    stops.add(t);
+    weights.add(_convolveLinearConeGaussian(u, k));
+  }
+  stops[stops.length - 1] = 1.0;
+  weights[weights.length - 1] = 0.0;
+
+  final profile = (
+    stops: List<double>.unmodifiable(stops),
+    weights: List<double>.unmodifiable(weights),
+  );
+  if (_blurredGlowProfileCache.length >= _kMaxBlurredGlowProfileCacheEntries) {
+    _blurredGlowProfileCache.remove(_blurredGlowProfileCache.keys.first);
+  }
+  _blurredGlowProfileCache[key] = profile;
+  return profile;
+}
+
+/// Evaluates the polar convolution integral of `f(rho) = 1 - rho` (`rho ∈ [0,1]`)
+/// with a unit-volume 2D Gaussian of standard deviation `k` at normalized
+/// radius `u`, using the overflow-safe scaled Bessel factorization
+/// `exp(-(u - rho)^2 / (2k^2)) * (exp(-z) * I_0(z))`, `z = u * rho / k^2`.
+double _convolveLinearConeGaussian(double u, double k) {
+  final lo = math.max(0.0, u - 4.0 * k);
+  final hi = math.min(1.0, u + 4.0 * k);
+  if (hi <= lo) return 0.0;
+  final h = (hi - lo) / _kGlowQuadratureSteps;
+  final invK2 = 1.0 / (k * k);
+  var sum = 0.0;
+  for (var i = 0; i < _kGlowQuadratureSteps; i++) {
+    final rho = lo + (i + 0.5) * h;
+    final diff = u - rho;
+    final z = u * rho * invK2;
+    sum += (1.0 - rho) *
+        rho *
+        invK2 *
+        math.exp(-0.5 * diff * diff * invK2) *
+        _besselI0Scaled(z);
+  }
+  return (sum * h).clamp(0.0, 1.0);
+}
+
+/// Exponentially scaled modified Bessel function `exp(-|x|) * I_0(x)` via the
+/// Abramowitz & Stegun §9.8.1 / §9.8.2 minimax polynomial approximations.
+double _besselI0Scaled(double x) {
+  final ax = x.abs();
+  if (ax < 3.75) {
+    final y = (ax / 3.75) * (ax / 3.75);
+    final poly = 1.0 +
+        y *
+            (3.5156229 +
+                y *
+                    (3.0899424 +
+                        y *
+                            (1.2067492 +
+                                y *
+                                    (0.2659732 +
+                                        y * (0.0360768 + y * 0.0045813)))));
+    return math.exp(-ax) * poly;
+  }
+  final y = 3.75 / ax;
+  final poly = 0.39894228 +
+      y *
+          (0.01328592 +
+              y *
+                  (0.00225319 +
+                      y *
+                          (-0.00157565 +
+                              y *
+                                  (0.00916281 +
+                                      y *
+                                          (-0.02057706 +
+                                              y *
+                                                  (0.02635537 +
+                                                      y *
+                                                          (-0.01647633 +
+                                                              y * 0.00392377)))))));
+  return poly / math.sqrt(ax);
 }
