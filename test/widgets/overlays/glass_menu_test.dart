@@ -2930,6 +2930,38 @@ void main() {
 
       controller.close();
       await tester.pumpAndSettle();
+
+      // 4. Mid-open close right at the ~260 ms spring overshoot peak preserves
+      // C0 width, height, and center continuity (no upper-clamp snap back).
+      controller.open();
+      await tester.pumpAndSettle();
+      final settledPlatter = tester.getRect(overlayContainers().last);
+      controller.close();
+      await tester.pumpAndSettle();
+
+      controller.open();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 260));
+      final beforePeakClose = tester.getRect(overlayContainers().last);
+      expect(beforePeakClose.width, greaterThan(settledPlatter.width + 2.0));
+      expect(beforePeakClose.height, greaterThan(settledPlatter.height + 2.0));
+
+      controller.close();
+      await tester.pump(); // frame 0 of close
+      final afterPeakClose = tester.getRect(overlayContainers().last);
+      expect(
+        (afterPeakClose.center - beforePeakClose.center).distance,
+        lessThan(0.5),
+      );
+      expect(
+        (afterPeakClose.width - beforePeakClose.width).abs(),
+        lessThan(0.5),
+      );
+      expect(
+        (afterPeakClose.height - beforePeakClose.height).abs(),
+        lessThan(0.5),
+      );
+      await tester.pumpAndSettle();
     });
   });
 }

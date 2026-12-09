@@ -8,6 +8,39 @@
 
 - **Aligned live glass in custom offscreen passes:** Hosts can implement `GlassLensBackdropPass` so premium glass keeps refraction and highlights aligned inside a clipped, translated surface, including when dragging a switch or slider in a sheet. Clipping and weighted frost stay aligned even on the first frame when the host enables its pass; captured backgrounds are unchanged.
 
+# 1.27.0
+
+Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.
+
+## Features
+
+- **`GlassTextMagnifier` (#627):** Added an iOS 27 Liquid Glass text selection loupe (`115 × 85 pt`, `1.25×` magnification, edge refraction, subtle chromatic dispersion, specular rim, and zero flat blue outline), wired as the default `magnifierConfiguration` across all glass text inputs via `GlassTextMagnifier.adaptiveConfiguration` and usable on any `CupertinoTextField`, `EditableText`, or `SelectableRegion`.
+- **`GlassEditMenu` & `GlassEditMenuItem` (#624, #628):** Added an iOS 27 `44 pt` Liquid Glass text-selection and contextual edit menu with auto-flip placement, horizontal finger-scrub, pagination (`GlassEditMenuOverflowMode.paginate`), and a spring-morphed `250 pt` vertical overflow menu (`GlassEditMenuOverflowMode.menu`, `Escape` collapse). Wired via `GlassEditMenu.adaptiveBuilder` across all glass text inputs (preserving native iOS 16+ `SystemContextMenu` to avoid paste prompts while upgrading Android, Desktop, and Web to Liquid Glass).
+- **Back-button long-press navigation history menu (#626):** Holding the pinned back button opens an anchored `GlassMenu` of ancestor routes with continuous slide-to-select and `Navigator.popUntil` (keeping `GlassNavigationPath` in sync). Titles resolve from `GlassAppBar.pinned`, `.navigationTitle(...)`, `CupertinoPageRoute.title`, or `backHistoryTitleBuilder`, with `GlassNavigationHistoryObserver` available for standalone `GlassNavigationShell` stacks with unpinned routes.
+- **Localizable `GlassModalSheet` screen-reader strings (#625):** `GlassModalSheet.show` gains `barrierLabel` (falling back to `CupertinoLocalizations.modalBarrierDismissLabel` when available), and `GlassModalSheet`, `GlassModalSheet.show`, and `GlassModalSheetScaffold` gain `dragIndicatorSemanticLabel` and `dragIndicatorSemanticHint`.
+
+## Bug Fixes
+
+- **Fixed `GlassIconButton` oversized press glow and bounded clipped glow blur (#629):** `GlassIconButton.glowRadius` now defaults to `null` (matching `GlassButton` and `GlassToggle` for the native `1.6×` specular glow) instead of passing `20` as a shorter-side multiplier. Clipped `GlassGlowLayer` passes also bound oversized glow draws to the clip rect inflated by `3σ`, preventing huge offscreen blur allocations on Impeller Vulkan even for large custom `glowRadius` values.
+- **`GlassModalSheet.show` respects `PopScope` (#625):** Swipe-down, barrier tap, and drag-handle dismissal no longer close a sheet whose content has `PopScope(canPop: false)`; the sheet settles back at its detent and invokes `onPopInvokedWithResult(false, null)`. `GlassModalSheet` and `GlassModalSheetScaffold` expose the same guard as `canDismiss`.
+- **Debug overlap warning for pinned navigation bar clusters (#244):** `GlassNavPinnedHost` now reports a deduplicated `FlutterError` in debug builds when settled leading and trailing clusters exceed the available bar width (zero overhead in release builds).
+
+## Documentation
+
+- **Adaptive quality cold-start persistence & dartdoc fixes (#515):** Updated `docs/ADAPTIVE_QUALITY.md` to recommend expiring persisted `initialQuality` verdicts by timestamp and app version, and corrected stale `initialQuality` default descriptions on `GlassAdaptiveScopeConfig` and `LiquidGlassWidgets.wrap`.
+
+Thanks to [@Muneersahel](https://github.com/Muneersahel) (#625) for `PopScope` and localization support, [@jfhair](https://github.com/jfhair) (#629) for the `GlassIconButton` glow benchmarks and diagnosis, [@JakeThomson](https://github.com/JakeThomson) (#244) for reporting pinned-bar overlap, and [@almazfm](https://github.com/almazfm) (#515) for flagging the adaptive quality persistence docs.
+
+# 1.26.1
+
+Fixes progressive-blur edge darkening inside rounded modal sheets and clips, removes extra bottom spacing on short multiline `GlassMenu` rows, and aligns `GlassMenu` opening morph and vertical drift with iOS 27.
+
+## Bug Fixes
+
+- **Fixed `GlassScaffold(edgeStyle: .blur)` edge darkening inside `GlassModalSheet` and rounded clips (#619, #620):** `ProgressiveBlur` now keeps its sampling within the strip's outer edges and enclosing `ClipRSuperellipse`, `ClipRRect`, or `ClipRect` bounds (including nested rounded clips) without adding an offscreen `saveLayer`, preventing dark barriers or bright exterior backgrounds from bleeding into rounded top or bottom corners across `GlassSurfaceStyle.solid` and `GlassQuality.standard`. Also fixes `ProgressiveBlur` gradient alignment inside `GlassQuality.standard` glass surfaces. Thanks to [@yuanzhihong1](https://github.com/yuanzhihong1) for reporting this issue.
+- **Fixed `GlassMenu` over-counting short `maxLines > 1` rows (#513, #621):** Menu rows with `maxLines > 1` whose title fits on fewer lines are now measured at their actual available text width and cached per open cycle, eliminating empty bottom tails while keeping the hover pill, slide-to-select hit targets, and nested submenu cards aligned from frame 1. Thanks to [@almazfm](https://github.com/almazfm) for reporting and analysing this issue.
+- **Calibrated `GlassMenu` opening morph and drift to match iOS 27 (#622):** Aligns opening scale, vertical drift, and subtle spring settle across short, medium, and tall menus (downward and upward, round and pill triggers). Medium 5-item menus no longer overshoot ~20 pt too far mid-open, short menus gain native's crisp early bounce, tall menus peak earlier and settle cleanly into place, and mid-overshoot dismissal stays continuous with no snap.
+
 # 1.26.0
 
 Adds iOS 27 opening edge refraction for `GlassMenu`, `SliverGlassGroupedSection` for lazy grouped lists, stronger iOS 27 tab-bar drag flattening, vertical-only morphed sheet dismissal, and deferred Android shader preloading.

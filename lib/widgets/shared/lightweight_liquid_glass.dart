@@ -11,6 +11,8 @@ import '../../constants/glass_defaults.dart';
 import '../../types/glass_child_paint_order.dart';
 import '../../src/engine/glass_face_optics.dart';
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
+import '../../src/engine/rendering/liquid_glass_render_object.dart'
+    show BackdropPassProvider;
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../theme/glass_theme.dart';
@@ -631,7 +633,8 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
 }
 
 class _RenderLightweightGlass extends RenderProxyBox
-    with TransformTrackingRenderObjectMixin {
+    with TransformTrackingRenderObjectMixin
+    implements BackdropPassProvider {
   _RenderLightweightGlass({
     required ui.FragmentShader? shader,
     required LiquidGlassSettings settings,
@@ -790,6 +793,12 @@ class _RenderLightweightGlass extends RenderProxyBox
       LayerHandle<BackdropFilterLayer>();
 
   @override
+  Rect? get activeBackdropPassRectLocal =>
+      hasSize && _backdropLayerHandle.layer != null
+          ? (Offset.zero & size)
+          : null;
+
+  @override
   void dispose() {
     _backdropLayerHandle.layer = null;
     _cachedBlurFilter = null;
@@ -881,9 +890,13 @@ class _RenderLightweightGlass extends RenderProxyBox
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (child == null || _settings.visibility <= 0.0) return;
+    if (child == null || _settings.visibility <= 0.0) {
+      _backdropLayerHandle.layer = null;
+      return;
+    }
 
     if (_shader == null) {
+      _backdropLayerHandle.layer = null;
       final paint = Paint()
         ..color = _settings.glassColor.withValues(
           alpha: (0.15 * _settings.visibility).clamp(0.0, 1.0),

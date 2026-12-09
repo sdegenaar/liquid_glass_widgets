@@ -48,7 +48,7 @@ import 'glass_button.dart';
 ///   icon: Icon(Icons.star),
 ///   onPressed: () {},
 ///   glowColor: Colors.yellow,
-///   glowRadius: 30,
+///   glowRadius: 1.5,
 /// )
 /// ```
 ///
@@ -99,7 +99,7 @@ class GlassIconButton extends StatelessWidget {
     this.shape = GlassIconButtonShape.circle,
     this.borderRadius = 12,
     this.glowColor,
-    this.glowRadius = 20,
+    this.glowRadius,
     this.interactionScale = 0.95,
     this.useOwnLayer = false,
     this.settings,
@@ -188,10 +188,14 @@ class GlassIconButton extends StatelessWidget {
   /// If null, uses white with low opacity.
   final Color? glowColor;
 
-  /// Radius of the glow effect in logical pixels.
+  /// Radius of the press glow effect as a multiple of [size].
   ///
-  /// Defaults to 20.
-  final double glowRadius;
+  /// Forwarded directly to [GlassButton.glowRadius]:
+  /// - `null` (default) — uses [GlassButton]'s native iOS 26/27 calibrated
+  ///   specular glow (`1.6×` [size] with creamy blur falloff).
+  /// - `0.0` — disables the local touch glow completely.
+  /// - `> 0.0` — explicit multiplier of [size] (e.g. `1.5`, `4.0`).
+  final double? glowRadius;
 
   // ===========================================================================
   // Glass Effect Properties

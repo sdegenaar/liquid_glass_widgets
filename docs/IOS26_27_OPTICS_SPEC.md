@@ -56,15 +56,15 @@ Every optical or component addition in this package must preserve these engine g
 
 The subsections below provide implementation briefs for the remaining items linked from [`ROADMAP.md`](ROADMAP.md).
 
-### GlassEditMenu
+### GlassEditMenu *(Shipped in `v1.27.0`)*
 - **Apple equivalent:** `UIEditMenuInteraction`
 - **Target files:** `lib/widgets/overlays/glass_edit_menu.dart` (exported via [`lib/liquid_glass_widgets.dart`](../lib/liquid_glass_widgets.dart)).
 - **API shape:**
   - Drop-in `CupertinoTextField(contextMenuBuilder: GlassEditMenu.builder)` and `SelectableRegion` integration.
   - `GlassEditMenu.buttonItems(...)` and declarative `GlassEditMenu(anchors:, items:)`.
 - **Geometry & Motion:**
-  - `46 pt` tall horizontal glass capsule positioned `15 pt` above (or auto-flipped below) the selection anchor rect, clamped inside safe areas.
-  - Pagination chevrons (`‹` / `›`) for wide item lists, plus an overflow chevron that liquid-morphs via `GlassMorphController` into a `250 pt` vertical `GlassMenu` with Cut / Copy / Paste header tiles.
+  - `44 pt` tall (`r = 22 pt`) horizontal glass capsule (`_UIEditMenuListView`, `15 pt` regular labels, `16 pt` cell padding, `18 pt` vertical hairline dividers between actions) positioned `15 pt` above (or auto-flipped below) the selection anchor rect, clamped inside safe areas and above keyboard `viewInsets`.
+  - Circular `36 × 36 pt` (`r = 18 pt`) tinted chevron buttons (`_UIEditMenuPageButton`) for horizontal pagination (`GlassEditMenuOverflowMode.paginate`) or spring-morphing into a trailing-aligned `250 pt` (`r = 32 pt`) vertical menu (`_UIContextMenuListView`, `42 pt` rows, `17 pt` labels) with `Escape` collapse.
   - Spring show/hide (`ω ≈ 22.8 rad/s` open, `19.1 rad/s` close, `ζ = 0.85`), respecting `MediaQuery.disableAnimations`.
 - **Requirements:** Full RTL layout, keyboard navigation, semantics, and `premium` / `standard` / `minimal` quality tiers.
 
@@ -77,13 +77,13 @@ The subsections below provide implementation briefs for the remaining items link
   - Integral `13 pt` glass arrow (`2.713 pt` tip radius, `5.5:6` slope, `2.6 pt` smooth-union fillet) encoded directly into the cached geometry matte on `premium` (seamless single-path vector on `standard`/`minimal`) — avoiding disconnected `ClipPath` tails.
   - Soft wide popover shadow calibrated to `_UIRoundedRectShadowView`.
 
-### Back-Button Long-Press Navigation History Menu
+### Back-Button Long-Press Navigation History Menu *(Shipped)*
 - **Apple equivalent:** `UINavigationBar` back-button long-press history menu
-- **Target files:** [`lib/widgets/surfaces/glass_navigation_shell.dart`](../lib/widgets/surfaces/glass_navigation_shell.dart), [`lib/widgets/surfaces/glass_pinned_bar_chrome.dart`](../lib/widgets/surfaces/glass_pinned_bar_chrome.dart), [`lib/widgets/surfaces/shared/glass_nav_pinned_host.dart`](../lib/widgets/surfaces/shared/glass_nav_pinned_host.dart).
-- **Behavior:**
-  - Holding the pinned back button for `600 ms` triggers a haptic selection tick and opens a `GlassMenu` anchored to the back button listing ancestor `Navigator` route titles (nearest ancestor first).
-  - Supports continuous drag / slide-to-select without lifting the finger and pops directly to the chosen route on release (`Navigator.popUntil`).
-  - Route titles sourced from route metadata (`GlassNavigationStack` / `CupertinoPageRoute.title` / optional callback), falling back cleanly when a stack has no titled ancestors.
+- **Files:** [`lib/widgets/surfaces/glass_navigation_shell.dart`](../lib/widgets/surfaces/glass_navigation_shell.dart), [`lib/widgets/surfaces/glass_navigation_stack.dart`](../lib/widgets/surfaces/glass_navigation_stack.dart), [`lib/widgets/surfaces/glass_pinned_bar_chrome.dart`](../lib/widgets/surfaces/glass_pinned_bar_chrome.dart), [`lib/widgets/surfaces/glass_app_bar.dart`](../lib/widgets/surfaces/glass_app_bar.dart), [`lib/widgets/surfaces/shared/glass_nav_pinned_host.dart`](../lib/widgets/surfaces/shared/glass_nav_pinned_host.dart).
+- **Implementation:**
+  - Holding the pinned back button for `600 ms` triggers `HapticFeedback.selectionClick()` and opens an anchored `GlassMenu` listing ancestor routes nearest-first, while single taps continue to pop with zero delay.
+  - Supports continuous drag / slide-to-select (`GlassMenuController.glideTo` / `endGlide` with a `10 pt` deadband) without lifting the finger, popping directly to the selected route via `Navigator.popUntil` while keeping `GlassNavigationPath` synchronized.
+  - Resolves titles from `backHistoryTitleBuilder`, `GlassNavBarRegistration.routeTitle` (auto-extracted from `GlassAppBar.pinned` `Text`/`RichText` titles and `GlassNavigationTitleScope` `.navigationTitle(...)`), and `CupertinoRouteTransitionMixin.title` (`GlassPageRoute` / `CupertinoPageRoute`), falling back cleanly when no ancestor carries a title or when `onBack` is overridden. `GlassNavigationStack` attaches a `GlassNavigationHistoryObserver` automatically; standalone `GlassNavigationShell` uses registered pinned routes or an optional `historyObserver`.
 
 ### Two-Layer IndicatorLensOptics on GlassSegmentedControl *(Shipped in `v1.24.0`)*
 - **Apple equivalent:** `UISegmentedControl` lifted `_UILiquidLensViewLargeVariantSpec` (`132 × 44 pt` on iOS 27.0 Build 24A434)

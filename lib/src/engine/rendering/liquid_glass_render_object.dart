@@ -99,6 +99,15 @@ Size _rootSurfaceSizeOf(RenderObject node) => switch (node.owner?.rootNode) {
       _ => Size.zero,
     };
 
+/// Implemented by internal render objects outside [RenderBackdropFilter] and
+/// [LiquidGlassRenderObject] that conditionally push a [BackdropFilterLayer]
+/// around their children (for example, `LightweightLiquidGlass`).
+abstract interface class BackdropPassProvider {
+  /// Local-space bounds of the active [BackdropFilterLayer] pass, or `null`
+  /// when painting directly into the enclosing pass.
+  Rect? get activeBackdropPassRectLocal;
+}
+
 @pragma('vm:prefer-inline')
 Rect? _boundedPassLocalRect(
   RenderObject cursor, {
@@ -112,6 +121,9 @@ Rect? _boundedPassLocalRect(
   if (cursor is RenderBackdropFilter && cursor.hasSize) {
     // Flutter's BackdropFilter opens a pass scoped to its own logical size.
     return Offset.zero & cursor.size;
+  }
+  if (cursor case final BackdropPassProvider provider) {
+    return provider.activeBackdropPassRectLocal;
   }
   if (cursor is LiquidGlassRenderObject) {
     if (enclosingGlassShape != null) {
@@ -294,7 +306,7 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
 /// pre-filter coordinate space.
 ///
 /// Recognises:
-///   1. Flutter's [RenderBackdropFilter].
+///   1. Flutter's [RenderBackdropFilter] and internal [BackdropPassProvider]s.
 ///   2. A backdrop pass that a [LiquidGlassRenderObject] opened around a
 ///      [RenderLiquidGlass] shape's content (or around direct children when
 ///      `encloseDirectChildrenInPass` is true).
@@ -321,6 +333,20 @@ Rect? findEnclosingBackdropPassRect(
       computePassRect: true,
       includeOwnedBackdropPass: includeOwnedBackdropPass,
     ).passRect;
+
+/// Returns `true` when [cursor] opens an Impeller compositor pass recognised by
+/// [findEnclosingBackdropPassRect] (including translucent opacity layers).
+bool isBackdropPassBoundary(
+  RenderObject cursor, {
+  required RenderLiquidGlass? enclosingGlassShape,
+}) =>
+    _boundedPassLocalRect(
+          cursor,
+          enclosingGlassShape: enclosingGlassShape,
+          ownedPassDescendant: null,
+        ) !=
+        null ||
+    _isTranslucentOpacityNode(cursor);
 
 /// Returns `true` when [node] sits inside an enclosing translucent
 /// [RenderOpacity], [RenderSliverOpacity], or [RenderAnimatedOpacityMixin]

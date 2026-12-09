@@ -91,6 +91,8 @@ class GlassNavigationStack extends StatefulWidget {
     this.transitionCornerRadius,
     this.navigatorKey,
     this.observers = const <NavigatorObserver>[],
+    this.enableBackButtonHistoryMenu = true,
+    this.backHistoryTitleBuilder,
   });
 
   /// The root widget displayed at the base of the navigation stack.
@@ -122,6 +124,19 @@ class GlassNavigationStack extends StatefulWidget {
 
   /// Optional navigator observers.
   final List<NavigatorObserver> observers;
+
+  /// Whether long-pressing (`600 ms`) the automatic back button opens a
+  /// navigation history menu listing ancestor routes, mirroring iOS
+  /// `UINavigationBar`.
+  ///
+  /// Defaults to `true`. Forwarded to the embedded [GlassNavigationShell].
+  final bool enableBackButtonHistoryMenu;
+
+  /// Optional custom title resolver for routes shown in the back-button
+  /// long-press navigation history menu.
+  ///
+  /// Forwarded to [GlassNavigationShell.backHistoryTitleBuilder].
+  final String? Function(Route<dynamic> route)? backHistoryTitleBuilder;
 
   /// Returns the nearest enclosing [GlassNavigationStackState], or throws if none found.
   static GlassNavigationStackState of(BuildContext context) {
@@ -156,6 +171,9 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
   GlassNavigationPath? _path;
   final List<_StackRouteEntry> _entries = <_StackRouteEntry>[];
   bool _isSyncingFromNavigator = false;
+  final GlassNavigationHistoryObserver _historyObserver =
+      GlassNavigationHistoryObserver();
+  late List<NavigatorObserver> _effectiveObservers;
 
   /// The navigator key used by this stack.
   GlobalKey<NavigatorState> get navigatorKey => _navigatorKey;
@@ -166,10 +184,16 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
   /// The active navigation path, if any.
   GlassNavigationPath? get path => _path ?? _internalPath;
 
+  List<NavigatorObserver> _buildObservers() => <NavigatorObserver>[
+        _historyObserver,
+        ...widget.observers,
+      ];
+
   @override
   void initState() {
     super.initState();
     _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
+    _effectiveObservers = _buildObservers();
     _path = widget.path;
     effectivePath.addListener(_handlePathChanged);
     if (effectivePath.isNotEmpty) {
@@ -182,6 +206,9 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
   @override
   void didUpdateWidget(covariant GlassNavigationStack oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.observers != widget.observers) {
+      _effectiveObservers = _buildObservers();
+    }
     var navigatorReplaced = false;
     if (oldWidget.navigatorKey != widget.navigatorKey) {
       for (final entry in _entries) {
@@ -265,8 +292,9 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
     final resolvedBuilder = builder;
     final route = GlassPageRoute<void>(
       transitionCornerRadius: widget.transitionCornerRadius,
-      builder: (context) => GlassNavigationTitleScope(
-        child: resolvedBuilder(context, value),
+      builder: (context) => _wrapRouteTitleScope(
+        context,
+        resolvedBuilder(context, value),
       ),
     );
     final entry = _StackRouteEntry(value, route);
@@ -296,8 +324,21 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
       GlassPageRoute<T>(
         transitionCornerRadius:
             transitionCornerRadius ?? widget.transitionCornerRadius,
-        builder: (context) => GlassNavigationTitleScope(child: destination),
+        builder: (context) => _wrapRouteTitleScope(context, destination),
       ),
+    );
+  }
+
+  Widget _wrapRouteTitleScope(BuildContext routeContext, Widget child) {
+    return GlassNavigationTitleScope(
+      onTitleChanged: (title) {
+        if (!routeContext.mounted) return;
+        final route = ModalRoute.of(routeContext);
+        if (route != null) {
+          _historyObserver.setRouteTitle(route, title);
+        }
+      },
+      child: child,
     );
   }
 
@@ -317,9 +358,12 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
       child: GlassNavigationShell(
         enabled: widget.enabled,
         effectTransition: widget.effectTransition,
+        historyObserver: _historyObserver,
+        enableBackButtonHistoryMenu: widget.enableBackButtonHistoryMenu,
+        backHistoryTitleBuilder: widget.backHistoryTitleBuilder,
         child: Navigator(
           key: _navigatorKey,
-          observers: widget.observers,
+          observers: _effectiveObservers,
           onGenerateRoute: (settings) {
             return GlassPageRoute<void>(
               settings: settings,
@@ -327,7 +371,7 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
               builder: (context) {
                 context.dependOnInheritedWidgetOfExactType<
                     _GlassNavigationStackScope>();
-                return GlassNavigationTitleScope(child: widget.root);
+                return _wrapRouteTitleScope(context, widget.root);
               },
             );
           },
@@ -498,10 +542,18 @@ extension GlassNavigationTitleExtension on Widget {
 /// or route with an enclosing [GlassScaffold] or [GlassAppBar].
 class GlassNavigationTitleScope extends StatefulWidget {
   /// Creates a [GlassNavigationTitleScope].
-  const GlassNavigationTitleScope({super.key, required this.child});
+  const GlassNavigationTitleScope({
+    super.key,
+    required this.child,
+    this.onTitleChanged,
+  });
 
   /// The widget subtree within this title scope.
   final Widget child;
+
+  /// Optional callback invoked when a descendant `.navigationTitle(...)`
+  /// publishes or updates the route's title.
+  final ValueChanged<String?>? onTitleChanged;
 
   /// Returns the title [ValueNotifier] from the nearest enclosing scope, if any.
   static ValueNotifier<String?>? maybeNotifierOf(BuildContext context) {
@@ -544,7 +596,31 @@ class _GlassNavigationTitleScopeState extends State<GlassNavigationTitleScope> {
   final _NavigationTitleNotifier _notifier = _NavigationTitleNotifier();
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.onTitleChanged != null) {
+      _notifier.addListener(_handleTitleChanged);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant GlassNavigationTitleScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onTitleChanged == null && widget.onTitleChanged != null) {
+      _notifier.addListener(_handleTitleChanged);
+    } else if (oldWidget.onTitleChanged != null &&
+        widget.onTitleChanged == null) {
+      _notifier.removeListener(_handleTitleChanged);
+    }
+  }
+
+  void _handleTitleChanged() {
+    widget.onTitleChanged?.call(_notifier.value);
+  }
+
+  @override
   void dispose() {
+    _notifier.removeListener(_handleTitleChanged);
     _notifier.dispose();
     super.dispose();
   }

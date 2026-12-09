@@ -2,8 +2,10 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter, lerpDouble;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import '../../../src/renderer/glass_backdrop_group.dart';
 import '../../../src/renderer/glass_backdrop_group_boundary.dart'
@@ -255,6 +257,22 @@ class GlassNavMorphCurve extends Curve {
       _simulation.x(t * _settleSeconds) / _terminal;
 }
 
+/// One ancestor route entry shown in the back-button long-press history menu.
+@immutable
+class GlassNavBackHistoryEntry {
+  /// Creates a back-history entry for [route] with display [title].
+  const GlassNavBackHistoryEntry({
+    required this.route,
+    required this.title,
+  });
+
+  /// The ancestor route to pop back to when selected.
+  final ModalRoute<dynamic> route;
+
+  /// The resolved display title for [route].
+  final String title;
+}
+
 /// The chrome to render for the current frame.
 ///
 /// [progress] is the top route's own entrance animation: 1 at rest, running
@@ -277,6 +295,7 @@ class GlassNavPinnedState {
     this.crossFade = false,
     this.presenting,
     this.holdForSheet,
+    this.backHistory = const <GlassNavBackHistoryEntry>[],
   });
 
   /// Chrome of the route beneath the top one.
@@ -349,6 +368,14 @@ class GlassNavPinnedState {
   /// back with the rest of the chrome.
   final void Function(GlassBarSheetItem item, GlassMorphAnchor anchor)?
       holdForSheet;
+
+  /// Ancestor routes available in the back-button long-press history menu,
+  /// ordered nearest ancestor first.
+  ///
+  /// Empty when the back-button history menu is disabled, a custom `onBack`
+  /// callback overrides the back button, no ancestor routes exist, or no
+  /// ancestor route carries a resolvable title.
+  final List<GlassNavBackHistoryEntry> backHistory;
 }
 
 /// Renders the pinned leading and trailing clusters above the [Navigator].
@@ -428,7 +455,13 @@ class GlassNavPinnedHost extends StatelessWidget {
         GlassNavPinnedMetrics.toolbarHeight;
     final statusRow = StatusBarRow.of(context);
 
-    Widget chrome = Stack(
+    final checkOverlap = state.settled &&
+        !state.crossFade &&
+        state.coverage == 0.0 &&
+        state.presenting == null;
+
+    Widget chrome = _PinnedBarOverlapStack(
+      checkOverlap: checkOverlap,
       clipBehavior: Clip.none,
       children: [
         for (final side in _BarSide.values)
@@ -644,6 +677,131 @@ class GlassNavPinnedHost extends StatelessWidget {
 // =============================================================================
 // Clusters
 // =============================================================================
+
+/// [Stack] subclass that reports a debug [FlutterError] when the pinned
+/// horizontal bar's leading and trailing clusters overlap at rest.
+///
+/// Subclassing [Stack] / [RenderStack] preserves hit-testing, paint order,
+/// `Positioned.directional` layout, and `Stack` / `RenderStack` subtype checks,
+/// with zero release-build overhead.
+class _PinnedBarOverlapStack extends Stack {
+  const _PinnedBarOverlapStack({
+    required this.checkOverlap,
+    super.clipBehavior,
+    super.children,
+  });
+
+  final bool checkOverlap;
+
+  @override
+  _RenderPinnedBarOverlapStack createRenderObject(BuildContext context) {
+    return _RenderPinnedBarOverlapStack(
+      checkOverlap: checkOverlap,
+      alignment: alignment,
+      textDirection: textDirection ?? Directionality.maybeOf(context),
+      fit: fit,
+      clipBehavior: clipBehavior,
+    );
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    covariant _RenderPinnedBarOverlapStack renderObject,
+  ) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.checkOverlap = checkOverlap;
+  }
+}
+
+class _RenderPinnedBarOverlapStack extends RenderStack {
+  _RenderPinnedBarOverlapStack({
+    required bool checkOverlap,
+    super.alignment,
+    super.textDirection,
+    super.fit,
+    super.clipBehavior,
+  }) : _checkOverlap = checkOverlap;
+
+  static const double _overlapTolerance = 0.5;
+
+  bool _checkOverlap;
+  (double, double, double)? _lastReportedOverlap;
+
+  set checkOverlap(bool value) {
+    if (_checkOverlap == value) return;
+    _checkOverlap = value;
+    assert(() {
+      if (_checkOverlap) {
+        markNeedsLayout();
+      } else {
+        _lastReportedOverlap = null;
+      }
+      return true;
+    }());
+  }
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    assert(() {
+      _debugCheckClusterOverlap();
+      return true;
+    }());
+  }
+
+  void _debugCheckClusterOverlap() {
+    if (!_checkOverlap || !constraints.hasBoundedWidth || size.width <= 0) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final leading = firstChild;
+    final trailing = leading == null ? null : childAfter(leading);
+    if (leading == null || trailing == null) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final leadingWidth = leading.size.width;
+    final trailingWidth = trailing.size.width;
+    final availableWidth = size.width;
+    if (leadingWidth <= 0 || trailingWidth <= 0) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final overflow = leadingWidth + trailingWidth - availableWidth;
+    if (overflow <= _overlapTolerance) {
+      _lastReportedOverlap = null;
+      return;
+    }
+    final signature = (leadingWidth, trailingWidth, availableWidth);
+    if (_lastReportedOverlap == signature) return;
+    _lastReportedOverlap = signature;
+
+    FlutterError.reportError(
+      FlutterErrorDetails(
+        exception: FlutterError.fromParts([
+          ErrorSummary(
+            'GlassNavPinnedHost leading and trailing clusters overlap by '
+            '${overflow.toStringAsFixed(1)} pt.',
+          ),
+          ErrorDescription(
+            'Leading cluster width (${leadingWidth.toStringAsFixed(1)} pt) + '
+            'trailing cluster width (${trailingWidth.toStringAsFixed(1)} pt) '
+            'exceeds available bar width '
+            '(${availableWidth.toStringAsFixed(1)} pt).',
+          ),
+          ErrorHint(
+            'Reduce the number of GlassBarItem entries, shorten '
+            'GlassBarItem.text / GlassBarItem.custom widths, or collapse '
+            'secondary actions into a GlassBarItem.menu.',
+          ),
+        ]),
+        library: 'liquid_glass_widgets',
+        context: ErrorDescription('during layout of $runtimeType'),
+      ),
+    );
+  }
+}
 
 /// Which edge of the bar a cluster is anchored to.
 ///
@@ -956,6 +1114,20 @@ double _groupPhaseAt(
 /// button that survives a transition holds its place instead of being matched
 /// positionally against whatever the destination happens to put first.
 const Object _backItemId = #glassNavBackItem;
+
+/// Hold duration before long-pressing the pinned back button opens the
+/// navigation history menu (matches iOS `UINavigationBar`).
+const Duration _kBackHistoryHoldDuration = Duration(milliseconds: 600);
+
+/// Finger travel required after the back-history menu opens before continuous
+/// glide-to-select arms, preventing thumb jitter on finger lift from
+/// activating the topmost ancestor row accidentally.
+const double _kBackHistoryGlideSlop = 10.0;
+
+/// Width of the back-button navigation history menu in logical pixels.
+///
+/// Matches iOS 27 `_UIContextMenuListView` (`250.0 pt`).
+const double _kBackHistoryMenuWidth = 250.0;
 
 /// The automatic back button, as an ordinary item.
 ///
@@ -2320,6 +2492,18 @@ class _PinnedGroupState extends State<_PinnedGroup> {
   /// Drives the pull-down of whichever item is currently the menu trigger.
   final GlassMenuController _menu = GlassMenuController();
 
+  /// Frozen menu items captured when the back-button history menu opens so
+  /// the closing morph never collapses its rows as `popUntil` updates the
+  /// route stack.
+  List<Widget>? _openBackHistoryItems;
+
+  /// Global pointer position when the 600 ms hold on the back button fired.
+  Offset? _backHistoryGlideOrigin;
+
+  /// Whether the finger has moved past [_kBackHistoryGlideSlop] since the
+  /// history menu opened and is actively gliding across rows.
+  bool _backHistoryGlideArmed = false;
+
   /// The morph anchor of this group's shell.
   ///
   /// Written as the trigger builds and read at tap time, never captured: the
@@ -2337,6 +2521,70 @@ class _PinnedGroupState extends State<_PinnedGroup> {
     final anchor = _anchor;
     if (anchor != null) widget.state.holdForSheet?.call(item, anchor);
     item.onPresent(anchor);
+  }
+
+  List<Widget> _buildBackHistoryItems(GlassNavPinnedState state) {
+    return <Widget>[
+      for (final entry in state.backHistory)
+        GlassMenuItem(
+          title: entry.title,
+          onTap: () {
+            final nav = state.topRoute.navigator;
+            if (nav != null && entry.route.isActive) {
+              nav.popUntil((route) => identical(route, entry.route));
+            }
+          },
+        ),
+    ];
+  }
+
+  void _openBackHistoryMenu(List<Widget> items) {
+    if (items.isEmpty) return;
+    _openBackHistoryItems = items;
+    HapticFeedback.selectionClick();
+    _menu.open();
+  }
+
+  void _handleBackHistoryLongPressStart(
+    GlassNavPinnedState state,
+    List<Widget> items,
+    LongPressStartDetails details,
+  ) {
+    if (!state.settled || items.isEmpty) return;
+    _backHistoryGlideOrigin = details.globalPosition;
+    _backHistoryGlideArmed = false;
+    _openBackHistoryMenu(items);
+  }
+
+  void _handleBackHistoryLongPressMove(LongPressMoveUpdateDetails details) {
+    if (!_menu.isOpen) return;
+    final origin = _backHistoryGlideOrigin;
+    if (!_backHistoryGlideArmed) {
+      if (origin == null ||
+          (details.globalPosition - origin).distance < _kBackHistoryGlideSlop) {
+        return;
+      }
+      _backHistoryGlideArmed = true;
+    }
+    _menu.glideTo(details.globalPosition);
+  }
+
+  void _handleBackHistoryLongPressEnd(LongPressEndDetails details) {
+    final armed = _backHistoryGlideArmed;
+    _backHistoryGlideOrigin = null;
+    _backHistoryGlideArmed = false;
+    if (armed) {
+      _menu.endGlide();
+    }
+  }
+
+  void _handleBackHistoryLongPressCancel() {
+    final armed = _backHistoryGlideArmed;
+    _backHistoryGlideOrigin = null;
+    _backHistoryGlideArmed = false;
+    if (armed) {
+      _menu.cancelGlide();
+    }
   }
 
   @override
@@ -2436,13 +2684,30 @@ class _PinnedGroupState extends State<_PinnedGroup> {
     // rest, where that is always the incoming side, but the trigger is rebuilt
     // every frame and must agree with the icons actually on screen. Only the
     // first menu item counts, matching GlassButtonGroup.
+    final activeItems = showsIncoming ? toItems : fromItems;
     GlassBarMenuItem? menuItem;
-    for (final item in showsIncoming ? toItems : fromItems) {
+    for (final item in activeItems) {
       if (item is GlassBarMenuItem) {
         menuItem = item;
         break;
       }
     }
+
+    if (!_menu.isOpen && _openBackHistoryItems != null) {
+      _openBackHistoryItems = null;
+    }
+    final isBackGroup = menuItem == null &&
+        activeItems.length == 1 &&
+        activeItems.first.id == _backItemId;
+    final backHistoryItems = isBackGroup && state.backHistory.isNotEmpty
+        ? _buildBackHistoryItems(state)
+        : const <Widget>[];
+    final canOpenBackHistory =
+        isBackGroup && state.settled && backHistoryItems.isNotEmpty;
+    final effectiveMenuItems = menuItem?.menuItems ??
+        (_menu.isOpen && _openBackHistoryItems != null
+            ? _openBackHistoryItems!
+            : backHistoryItems);
 
     // Where each slot sits within each group, leading to trailing.
     final orders = <_SlotOrder>[];
@@ -2636,6 +2901,28 @@ class _PinnedGroupState extends State<_PinnedGroup> {
                 axis: toGroup.axis,
                 onMenuTap: identical(toItem, menuItem) ? _menu.open : null,
                 onSheetTap: _presentSheet,
+                onLongPressStart: canOpenBackHistory && toItem.id == _backItemId
+                    ? (details) => _handleBackHistoryLongPressStart(
+                          state,
+                          backHistoryItems,
+                          details,
+                        )
+                    : null,
+                onLongPressMoveUpdate:
+                    canOpenBackHistory && toItem.id == _backItemId
+                        ? _handleBackHistoryLongPressMove
+                        : null,
+                onLongPressEnd: canOpenBackHistory && toItem.id == _backItemId
+                    ? _handleBackHistoryLongPressEnd
+                    : null,
+                onLongPressCancel:
+                    canOpenBackHistory && toItem.id == _backItemId
+                        ? _handleBackHistoryLongPressCancel
+                        : null,
+                onAccessibilityLongPress:
+                    canOpenBackHistory && toItem.id == _backItemId
+                        ? () => _openBackHistoryMenu(backHistoryItems)
+                        : null,
               ),
             ));
           }
@@ -2665,6 +2952,27 @@ class _PinnedGroupState extends State<_PinnedGroup> {
               axis: toGroup.axis,
               onMenuTap: identical(toItem, menuItem) ? _menu.open : null,
               onSheetTap: _presentSheet,
+              onLongPressStart: canOpenBackHistory && toItem.id == _backItemId
+                  ? (details) => _handleBackHistoryLongPressStart(
+                        state,
+                        backHistoryItems,
+                        details,
+                      )
+                  : null,
+              onLongPressMoveUpdate:
+                  canOpenBackHistory && toItem.id == _backItemId
+                      ? _handleBackHistoryLongPressMove
+                      : null,
+              onLongPressEnd: canOpenBackHistory && toItem.id == _backItemId
+                  ? _handleBackHistoryLongPressEnd
+                  : null,
+              onLongPressCancel: canOpenBackHistory && toItem.id == _backItemId
+                  ? _handleBackHistoryLongPressCancel
+                  : null,
+              onAccessibilityLongPress:
+                  canOpenBackHistory && toItem.id == _backItemId
+                      ? () => _openBackHistoryMenu(backHistoryItems)
+                      : null,
             ),
           ));
         }
@@ -2728,16 +3036,18 @@ class _PinnedGroupState extends State<_PinnedGroup> {
             _anchor = anchor;
             return GlassMenu(
               controller: _menu,
-              items: menuItem?.menuItems ?? const <Widget>[],
+              items: effectiveMenuItems,
               menuAlignment: menuItem?.menuAlignment,
               // The fallback is never read: with no menu item there is no
               // trigger to open one. It matches GlassMenu's own default.
-              menuWidth: menuItem?.menuWidth ?? 200,
+              menuWidth: menuItem?.menuWidth ??
+                  (isBackGroup ? _kBackHistoryMenuWidth : 200),
               menuHeight: menuItem?.menuHeight,
               settings: menuItem?.menuSettings,
               autoAdjustToScreen: true,
               platformViewBackdrop: platformViewBackdrop,
               useRootOverlay: menuItem?.useRootOverlay ?? false,
+              menuSemanticLabel: isBackGroup ? 'Navigation history' : null,
               triggerBuilder: (context, _) => toGroup.glass
                   ? _buildShell(
                       cluster: cluster,
@@ -2864,6 +3174,11 @@ class _ClusterItem extends StatelessWidget {
     this.axis = Axis.horizontal,
     this.onMenuTap,
     this.onSheetTap,
+    this.onLongPressStart,
+    this.onLongPressMoveUpdate,
+    this.onLongPressEnd,
+    this.onLongPressCancel,
+    this.onAccessibilityLongPress,
   });
 
   final GlassBarActionItem item;
@@ -2890,6 +3205,22 @@ class _ClusterItem extends StatelessWidget {
   /// Presents a [GlassBarItem.sheet]'s sheet out of the shell this item sits
   /// in. Supplied on the same terms as [onMenuTap].
   final void Function(GlassBarSheetItem item)? onSheetTap;
+
+  /// Starts a `600 ms` hold gesture (used by the back-button history menu).
+  final GestureLongPressStartCallback? onLongPressStart;
+
+  /// Tracks finger motion after [onLongPressStart] for continuous
+  /// slide-to-select.
+  final GestureLongPressMoveUpdateCallback? onLongPressMoveUpdate;
+
+  /// Ends a continuous slide-to-select gesture.
+  final GestureLongPressEndCallback? onLongPressEnd;
+
+  /// Cancels an in-progress slide-to-select gesture.
+  final GestureLongPressCancelCallback? onLongPressCancel;
+
+  /// Opens the back-button history menu via assistive technology long-press.
+  final VoidCallback? onAccessibilityLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -2928,6 +3259,47 @@ class _ClusterItem extends StatelessWidget {
         ? () => present == null ? item.onPresent(null) : present(item)
         : (onMenuTap ?? item.onTap);
     final hasLabel = item.label != null && item.label!.isNotEmpty;
+
+    if (onLongPressStart != null) {
+      return Semantics(
+        button: true,
+        enabled: item.enabled ? null : false,
+        label: hasLabel ? item.label : null,
+        onTap: interactive ? onTap : null,
+        onLongPress: interactive ? onAccessibilityLongPress : null,
+        child: RawGestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          gestures: interactive
+              ? <Type, GestureRecognizerFactory>{
+                  TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+                      TapGestureRecognizer>(
+                    () => TapGestureRecognizer(debugOwner: this),
+                    (TapGestureRecognizer instance) {
+                      instance.onTap = onTap;
+                    },
+                  ),
+                  LongPressGestureRecognizer:
+                      GestureRecognizerFactoryWithHandlers<
+                          LongPressGestureRecognizer>(
+                    () => LongPressGestureRecognizer(
+                      duration: _kBackHistoryHoldDuration,
+                      debugOwner: this,
+                    ),
+                    (LongPressGestureRecognizer instance) {
+                      instance
+                        ..onLongPressStart = onLongPressStart
+                        ..onLongPressMoveUpdate = onLongPressMoveUpdate
+                        ..onLongPressEnd = onLongPressEnd
+                        ..onLongPressCancel = onLongPressCancel;
+                    },
+                  ),
+                }
+              : const <Type, GestureRecognizerFactory>{},
+          child: hasLabel ? ExcludeSemantics(child: content) : content,
+        ),
+      );
+    }
 
     return Semantics(
       button: true,
