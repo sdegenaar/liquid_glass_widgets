@@ -109,6 +109,20 @@ bar.
   calls, and what Pages-API routers handle correctly. Override with `onBack`
   for router-specific semantics such as go_router's `context.pop()`, or set
   `backButton: false` to suppress it.
+- **Long-pressing the back button opens navigation history.** Holding the
+  automatic pinned back button for `600 ms` triggers a selection haptic and
+  opens an anchored `GlassMenu` listing ancestor routes nearest-first (single
+  taps still pop immediately with zero delay). Users can lift and tap an
+  ancestor or keep holding and glide directly onto a row to jump via
+  `Navigator.popUntil`. Titles are resolved automatically from
+  `GlassAppBar.pinned` (`Text`/`RichText` `title` or explicit `routeTitle`),
+  `.navigationTitle(...)`, and `CupertinoPageRoute.title`, or customised via
+  `GlassNavigationShell.backHistoryTitleBuilder`. `GlassNavigationStack`
+  attaches a `GlassNavigationHistoryObserver` automatically; standalone
+  `GlassNavigationShell` setups that mix pinned and unpinned routes can pass
+  one to both `Navigator.observers` and `GlassNavigationShell.historyObserver`.
+  The menu is automatically suppressed when `onBack` is supplied, when
+  `enableBackButtonHistoryMenu` is `false`, or when no ancestor has a title.
 - **`leading` replaces the back button.** A non-empty `leading` stands in for
   it, which is UIKit's rule for `leftBarButtonItems` — *"A custom left item
   replaces the regular back button unless you set

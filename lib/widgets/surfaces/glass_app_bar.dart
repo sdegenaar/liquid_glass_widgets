@@ -185,7 +185,8 @@ class GlassAppBar extends StatelessWidget
         pinnedBackButton = true,
         pinnedLeadingItemsSupplementBackButton = false,
         onBack = null,
-        buttonSize = null;
+        buttonSize = null,
+        routeTitle = null;
 
   /// Creates a glass app bar whose chrome pins above the [Navigator].
   ///
@@ -218,6 +219,7 @@ class GlassAppBar extends StatelessWidget
     bool backButton = true,
     bool leadingItemsSupplementBackButton = false,
     this.onBack,
+    this.routeTitle,
     this.buttonSize,
     this.centerTitle = true,
     // Whitelisted: Structural transparent default, not a Material colour.
@@ -257,6 +259,15 @@ class GlassAppBar extends StatelessWidget
 
   /// The primary content of the app bar, typically a [Text] widget.
   final Widget? title;
+
+  /// Plain-text title of this route for the back-button navigation history
+  /// menu of subsequent routes pushed above it.
+  ///
+  /// Only used by [GlassAppBar.pinned]. When null, [GlassAppBar.pinned]
+  /// automatically extracts text from a [Text] or [RichText] [title] widget,
+  /// and otherwise falls back to [GlassNavigationTitleScope]
+  /// (`.navigationTitle(...)`) or `CupertinoPageRoute.title`.
+  final String? routeTitle;
 
   /// A widget to display before the title, typically a back button.
   final Widget? leading;
@@ -515,6 +526,7 @@ class GlassAppBar extends StatelessWidget
         leadingItemsSupplementBackButton:
             pinnedLeadingItemsSupplementBackButton,
         onBack: onBack,
+        routeTitle: routeTitle ?? _extractPlainTitle(title),
         buttonSize: buttonSize,
         toolbarHeight: _effectiveToolbarHeight,
         buttonSettings: buttonSettings,
@@ -524,6 +536,19 @@ class GlassAppBar extends StatelessWidget
       );
     }
     return _buildBar(context);
+  }
+
+  static String? _extractPlainTitle(Widget? titleWidget) {
+    if (titleWidget is Text) {
+      final text = titleWidget.data ?? titleWidget.textSpan?.toPlainText();
+      final trimmed = text?.trim();
+      return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    }
+    if (titleWidget is RichText) {
+      final trimmed = titleWidget.text.toPlainText().trim();
+      return trimmed.isNotEmpty ? trimmed : null;
+    }
+    return null;
   }
 
   /// Builds the bar itself.

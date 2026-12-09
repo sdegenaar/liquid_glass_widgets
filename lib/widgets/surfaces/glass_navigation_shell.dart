@@ -1,7 +1,7 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderIndexedStack;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
-import 'package:flutter/widgets.dart';
 
 import '../../constants/glass_defaults.dart';
 import '../../src/engine/liquid_glass_settings.dart';
@@ -38,6 +38,7 @@ class GlassNavBarRegistration {
     this.platformViewBackdrop = false,
     this.largeTitleController,
     this.stripRowTop,
+    this.routeTitle,
   })  : assert(
           buttonSize == null || buttonSize > 0,
           'buttonSize must be positive',
@@ -136,6 +137,16 @@ class GlassNavBarRegistration {
   /// search is open ([GlassLargeTitleController.isSearchPresented]).
   final GlassLargeTitleController? largeTitleController;
 
+  /// Plain-text title of this route for the back-button navigation history
+  /// menu of subsequent routes pushed above it.
+  ///
+  /// Automatically populated by [GlassAppBar.pinned] from plain [Text] /
+  /// [RichText] titles and from `GlassNavigationTitleScope`
+  /// (`.navigationTitle(...)`). When null, [GlassNavigationShell] falls back
+  /// to `CupertinoPageRoute.title` (including `GlassPageRoute.title`) or
+  /// [GlassNavigationShell.backHistoryTitleBuilder].
+  final String? routeTitle;
+
   /// The tappable items in [actions], with spacers removed.
   List<GlassBarActionItem> get actionItems =>
       actions.whereType<GlassBarActionItem>().toList(growable: false);
@@ -143,6 +154,171 @@ class GlassNavBarRegistration {
   /// The tappable items in [leading], with spacers removed.
   List<GlassBarActionItem> get leadingItems =>
       leading.whereType<GlassBarActionItem>().toList(growable: false);
+}
+
+/// A [NavigatorObserver] that tracks the ordered route stack for
+/// [GlassNavigationShell]'s back-button long-press navigation history menu.
+///
+/// `GlassNavigationStack` attaches one automatically. For standalone
+/// [GlassNavigationShell] setups that mix pinned (`GlassAppBar.pinned`) and
+/// unpinned routes, attach the same instance to both `Navigator.observers` and
+/// [GlassNavigationShell.historyObserver]:
+///
+/// ```dart
+/// final _historyObserver = GlassNavigationHistoryObserver();
+///
+/// CupertinoApp(
+///   navigatorObservers: [_historyObserver],
+///   builder: (context, child) => GlassNavigationShell(
+///     historyObserver: _historyObserver,
+///     child: child!,
+///   ),
+///   home: const HomeScreen(),
+/// );
+/// ```
+///
+/// When all routes in the stack use `GlassAppBar.pinned` or
+/// `GlassPinnedBarChrome`, no observer is required — [GlassNavigationShell]
+/// resolves ancestor routes directly from its route registry.
+class GlassNavigationHistoryObserver extends NavigatorObserver {
+  /// Creates a [GlassNavigationHistoryObserver].
+  GlassNavigationHistoryObserver();
+
+  final Map<NavigatorState, List<ModalRoute<dynamic>>> _stacks =
+      <NavigatorState, List<ModalRoute<dynamic>>>{};
+  final Map<Route<dynamic>, String> _routeTitles = <Route<dynamic>, String>{};
+  final Set<VoidCallback> _listeners = <VoidCallback>{};
+
+  static bool _tracks(Route<dynamic> route) =>
+      route is ModalRoute<dynamic> && route is! PopupRoute<dynamic>;
+
+  void _notify() {
+    if (_listeners.isEmpty) return;
+    for (final listener in List<VoidCallback>.of(_listeners)) {
+      listener();
+    }
+  }
+
+  /// Registers a listener invoked whenever the observed route stack or any
+  /// recorded route title changes.
+  void addHistoryListener(VoidCallback listener) => _listeners.add(listener);
+
+  /// Removes a listener previously added via [addHistoryListener].
+  void removeHistoryListener(VoidCallback listener) =>
+      _listeners.remove(listener);
+
+  /// Records or clears a plain-text title associated with [route] (for example
+  /// from `GlassNavigationTitleScope` / `.navigationTitle(...)`).
+  void setRouteTitle(Route<dynamic> route, String? title) {
+    final trimmed = title?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      if (_routeTitles.remove(route) != null) _notify();
+      return;
+    }
+    if (_routeTitles[route] == trimmed) return;
+    _routeTitles[route] = trimmed;
+    _notify();
+  }
+
+  /// Returns the recorded title for [route], if any.
+  String? titleFor(Route<dynamic> route) => _routeTitles[route];
+
+  /// Returns the active ancestor routes beneath [route] in its [Navigator],
+  /// ordered nearest ancestor first.
+  List<ModalRoute<dynamic>> ancestorsOf(ModalRoute<dynamic> route) {
+    final nav = route.navigator;
+    if (nav == null) return const <ModalRoute<dynamic>>[];
+    final stack = _stacks[nav];
+    if (stack == null || stack.isEmpty) return const <ModalRoute<dynamic>>[];
+    final index = stack.indexOf(route);
+    if (index <= 0) return const <ModalRoute<dynamic>>[];
+    return <ModalRoute<dynamic>>[
+      for (var i = index - 1; i >= 0; i--)
+        if (stack[i].isActive) stack[i],
+    ];
+  }
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final nav = route.navigator ?? navigator;
+    if (nav == null || !_tracks(route)) return;
+    final modal = route as ModalRoute<dynamic>;
+    final stack = _stacks.putIfAbsent(nav, () => <ModalRoute<dynamic>>[]);
+    stack.remove(modal);
+    if (previousRoute == null) {
+      stack.insert(0, modal);
+    } else {
+      final prevIndex = previousRoute is ModalRoute<dynamic>
+          ? stack.indexOf(previousRoute)
+          : -1;
+      if (prevIndex >= 0) {
+        stack.insert(prevIndex + 1, modal);
+      } else {
+        stack.add(modal);
+      }
+    }
+    _notify();
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    final removedTitle = _routeTitles.remove(route) != null;
+    final nav = route.navigator ?? navigator;
+    var removedRoute = false;
+    if (nav != null) {
+      final stack = _stacks[nav];
+      if (stack != null) {
+        removedRoute = stack.remove(route);
+        if (stack.isEmpty) _stacks.remove(nav);
+      }
+    } else {
+      for (final entry
+          in List<MapEntry<NavigatorState, List<ModalRoute<dynamic>>>>.of(
+        _stacks.entries,
+      )) {
+        if (entry.value.remove(route)) {
+          removedRoute = true;
+          if (entry.value.isEmpty) _stacks.remove(entry.key);
+        }
+      }
+    }
+    if (removedRoute || removedTitle) _notify();
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    didPop(route, previousRoute);
+  }
+
+  @override
+  void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    final removedTitle =
+        oldRoute != null && _routeTitles.remove(oldRoute) != null;
+    final nav = newRoute?.navigator ?? oldRoute?.navigator ?? navigator;
+    if (nav == null) {
+      if (removedTitle) _notify();
+      return;
+    }
+    final stack = _stacks.putIfAbsent(nav, () => <ModalRoute<dynamic>>[]);
+    final oldIndex =
+        oldRoute is ModalRoute<dynamic> ? stack.indexOf(oldRoute) : -1;
+    var changed = removedTitle;
+    if (newRoute != null && _tracks(newRoute)) {
+      final modal = newRoute as ModalRoute<dynamic>;
+      if (oldIndex >= 0) {
+        stack[oldIndex] = modal;
+      } else {
+        stack.remove(modal);
+        stack.add(modal);
+      }
+      changed = true;
+    } else if (oldIndex >= 0) {
+      stack.removeAt(oldIndex);
+      changed = true;
+    }
+    if (stack.isEmpty) _stacks.remove(nav);
+    if (changed) _notify();
+  }
 }
 
 /// Hosts navigation-bar glass chrome **above** the [Navigator], so it stays
@@ -187,6 +363,9 @@ class GlassNavigationShell extends StatefulWidget {
     this.swipeCommitTransition = GlassSwipeCommitTransition.effect,
     this.verticalBarBehavior = GlassVerticalBarBehavior.automatic,
     this.verticalBarCompression = GlassVerticalBarCompression.automatic,
+    this.historyObserver,
+    this.backHistoryTitleBuilder,
+    this.enableBackButtonHistoryMenu = true,
   });
 
   /// The subtree containing the [Navigator], typically the `child` handed to
@@ -238,6 +417,34 @@ class GlassNavigationShell extends StatefulWidget {
   /// because the choice is between the tab bar and the pinned chrome, which
   /// only the shell sees together.
   final GlassVerticalBarCompression verticalBarCompression;
+
+  /// Optional observer tracking the full route stack for the back-button
+  /// long-press navigation history menu.
+  ///
+  /// `GlassNavigationStack` supplies one automatically. In standalone
+  /// [GlassNavigationShell] setups, omitting this still populates the history
+  /// menu from registered pinned routes; pass a [GlassNavigationHistoryObserver]
+  /// (also added to `Navigator.observers`) when the stack mixes pinned and
+  /// unpinned routes.
+  final GlassNavigationHistoryObserver? historyObserver;
+
+  /// Optional resolver for route titles shown in the back-button long-press
+  /// navigation history menu.
+  ///
+  /// When null or returning null/empty for a route, the shell falls back to
+  /// [GlassNavBarRegistration.routeTitle], `GlassNavigationTitleScope`
+  /// (`.navigationTitle(...)`), and `CupertinoPageRoute.title` (including
+  /// `GlassPageRoute.title`).
+  final String? Function(Route<dynamic> route)? backHistoryTitleBuilder;
+
+  /// Whether long-pressing (`600 ms`) the automatic back button opens a
+  /// navigation history menu listing ancestor routes, mirroring iOS
+  /// `UINavigationBar`.
+  ///
+  /// Defaults to `true`. Automatically suppressed when a route supplies a
+  /// custom `onBack` callback or when no ancestor route carries a resolvable
+  /// title.
+  final bool enableBackButtonHistoryMenu;
 
   /// The nearest enclosing shell, or null if there is none.
   static GlassNavigationShellState? maybeOf(BuildContext context) {
@@ -421,6 +628,21 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
       });
     VerticalBarRegions.instance.addListener(_onVerticalBarRegions);
     VerticalBarRegions.instance.edge.addListener(_onVerticalBarRegions);
+    widget.historyObserver?.addHistoryListener(_scheduleNotify);
+  }
+
+  @override
+  void didUpdateWidget(covariant GlassNavigationShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.historyObserver != widget.historyObserver) {
+      oldWidget.historyObserver?.removeHistoryListener(_scheduleNotify);
+      widget.historyObserver?.addHistoryListener(_scheduleNotify);
+      _scheduleNotify();
+    } else if (oldWidget.enableBackButtonHistoryMenu !=
+            widget.enableBackButtonHistoryMenu ||
+        oldWidget.backHistoryTitleBuilder != widget.backHistoryTitleBuilder) {
+      _scheduleNotify();
+    }
   }
 
   @override
@@ -1003,6 +1225,81 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     _gestureHeldProgress = null;
   }
 
+  /// Resolves the ordered ancestor route entries (nearest ancestor first) for
+  /// [topRoute]'s back-button long-press history menu.
+  List<GlassNavBackHistoryEntry> _resolveBackHistory(
+    ModalRoute<dynamic> topRoute,
+    GlassNavBarRegistration topRegistration,
+    List<MapEntry<ModalRoute<dynamic>, GlassNavBarRegistration>> ordered,
+  ) {
+    if (!widget.enableBackButtonHistoryMenu ||
+        !topRegistration.showsBackButton ||
+        topRegistration.onBack != null) {
+      return const <GlassNavBackHistoryEntry>[];
+    }
+    final nav = topRoute.navigator;
+    if (nav == null) return const <GlassNavBackHistoryEntry>[];
+
+    final List<ModalRoute<dynamic>> ancestors;
+    final observer = widget.historyObserver;
+    if (observer != null) {
+      ancestors = observer.ancestorsOf(topRoute);
+    } else {
+      ancestors = <ModalRoute<dynamic>>[
+        for (var i = 1; i < ordered.length; i++)
+          if (identical(ordered[i].key.navigator, nav) &&
+              ordered[i].key.isActive)
+            ordered[i].key,
+      ];
+    }
+    if (ancestors.isEmpty) return const <GlassNavBackHistoryEntry>[];
+
+    String? rawTitleOf(ModalRoute<dynamic> route) {
+      final custom = widget.backHistoryTitleBuilder?.call(route)?.trim();
+      if (custom != null && custom.isNotEmpty) return custom;
+
+      final regTitle = _activeEntryFor(route)?.registration.routeTitle?.trim();
+      if (regTitle != null && regTitle.isNotEmpty) return regTitle;
+
+      final observed = observer?.titleFor(route)?.trim();
+      if (observed != null && observed.isNotEmpty) return observed;
+
+      if (route is CupertinoRouteTransitionMixin) {
+        final cupertinoTitle = route.title?.trim();
+        if (cupertinoTitle != null && cupertinoTitle.isNotEmpty) {
+          return cupertinoTitle;
+        }
+      }
+      return null;
+    }
+
+    final resolvedTitles = <String?>[
+      for (final route in ancestors) rawTitleOf(route),
+    ];
+    // Fall back cleanly when no ancestor carries a resolvable title rather
+    // than presenting a stack of identical "Back" rows.
+    if (!resolvedTitles.any((title) => title != null)) {
+      return const <GlassNavBackHistoryEntry>[];
+    }
+
+    final fallbackLabel = mounted
+        ? (Localizations.of<CupertinoLocalizations>(
+              context,
+              CupertinoLocalizations,
+            )?.backButtonLabel ??
+            'Back')
+        : 'Back';
+
+    return List<GlassNavBackHistoryEntry>.generate(
+      ancestors.length,
+      (i) => GlassNavBackHistoryEntry(
+        route: ancestors[i],
+        title: resolvedTitles[i] ?? fallbackLabel,
+      ),
+      growable: false,
+    );
+  }
+
   /// The chrome to render right now, or null when nothing should be shown.
   GlassNavPinnedState? resolveState() {
     if (!isActive) return null;
@@ -1167,6 +1464,9 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
       topRoute: top.key,
       transition: widget.effectTransition,
       holdForSheet: (item, anchor) => holdForSheet(top.key, item, anchor),
+      backHistory: settled
+          ? _resolveBackHistory(top.key, top.value, ordered)
+          : const <GlassNavBackHistoryEntry>[],
     );
 
     if (committing) {
@@ -1190,6 +1490,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
 
   @override
   void dispose() {
+    widget.historyObserver?.removeHistoryListener(_scheduleNotify);
     VerticalBarRegions.instance.removeListener(_onVerticalBarRegions);
     VerticalBarRegions.instance.edge.removeListener(_onVerticalBarRegions);
     for (final animation in _listened) {

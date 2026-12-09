@@ -11,6 +11,7 @@ import 'glass_app_bar.dart' show DefaultButtonSettings, GlassAppBar;
 import 'glass_bar_item.dart';
 import 'glass_large_title.dart';
 import 'glass_navigation_shell.dart';
+import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_vertical_bar.dart';
 import 'shared/glass_nav_pinned_host.dart'
     show
@@ -182,6 +183,7 @@ class GlassPinnedBarChrome extends StatefulWidget {
     this.platformViewBackdrop = false,
     this.largeTitleController,
     this.stripRowTop,
+    this.routeTitle,
     this.enabled = true,
   })  : assert(buttonSize == null || buttonSize > 0),
         assert(toolbarHeight == null || toolbarHeight >= 0);
@@ -283,6 +285,14 @@ class GlassPinnedBarChrome extends StatefulWidget {
   /// read.
   final double? stripRowTop;
 
+  /// Plain-text title of this route, displayed in the back-button navigation
+  /// history menu of screens pushed above it.
+  ///
+  /// When null, falls back to any enclosing or sibling
+  /// [GlassNavigationTitleScope] (`.navigationTitle(...)`), then to
+  /// `CupertinoPageRoute.title` (including `GlassPageRoute.title`).
+  final String? routeTitle;
+
   /// Whether this bar participates in pinning at all.
   ///
   /// When false the widget behaves as if no shell were installed: any existing
@@ -322,6 +332,34 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
   /// The shell notification this bar is currently following, if any.
   Listenable? _chromeChanges;
 
+  /// The enclosing route's [GlassNavigationTitleScope] notifier, if any.
+  ValueNotifier<String?>? _titleScopeNotifier;
+
+  /// Title resolved from an ancestor `.navigationTitle(...)` wrapper, if any.
+  String? _ancestorScopeTitle;
+
+  void _followTitleScope(ValueNotifier<String?>? notifier) {
+    if (identical(_titleScopeNotifier, notifier)) return;
+    _titleScopeNotifier?.removeListener(_onScopedTitleChanged);
+    _titleScopeNotifier = notifier;
+    _titleScopeNotifier?.addListener(_onScopedTitleChanged);
+  }
+
+  void _onScopedTitleChanged() {
+    if (!mounted) return;
+    _sync();
+  }
+
+  String? get _effectiveRouteTitle {
+    final explicit = widget.routeTitle?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final ancestor = _ancestorScopeTitle?.trim();
+    if (ancestor != null && ancestor.isNotEmpty) return ancestor;
+    final scoped = _titleScopeNotifier?.value?.trim();
+    if (scoped != null && scoped.isNotEmpty) return scoped;
+    return null;
+  }
+
   /// Whether this route shows the automatic back button at all.
   ///
   /// A custom leading replaces it, mirroring UIKit — *"A custom left item
@@ -358,6 +396,8 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
         _onstage ? _strip.show() : _strip.hide();
       });
     }
+    _ancestorScopeTitle = GlassNavigationTitleScope.maybeTitleOf(context);
+    _followTitleScope(GlassNavigationTitleScope.maybeNotifierOf(context));
     _sync();
   }
 
@@ -428,6 +468,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
         platformViewBackdrop: widget.platformViewBackdrop,
         largeTitleController: widget.largeTitleController,
         stripRowTop: widget.stripRowTop,
+        routeTitle: _effectiveRouteTitle,
       ),
       registrant: context,
     );
@@ -484,6 +525,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
 
   @override
   void dispose() {
+    _followTitleScope(null);
     _release();
     _unfollow();
     super.dispose();
