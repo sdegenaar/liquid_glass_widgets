@@ -1125,7 +1125,9 @@ const Duration _kBackHistoryHoldDuration = Duration(milliseconds: 600);
 const double _kBackHistoryGlideSlop = 10.0;
 
 /// Width of the back-button navigation history menu in logical pixels.
-const double _kBackHistoryMenuWidth = 220.0;
+///
+/// Matches iOS 27 `_UIContextMenuListView` (`250.0 pt`).
+const double _kBackHistoryMenuWidth = 250.0;
 
 /// The automatic back button, as an ordinary item.
 ///
