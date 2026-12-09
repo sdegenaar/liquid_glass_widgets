@@ -99,8 +99,8 @@ void main() {
         expect(glassSettings.frost, 0.0);
         expect(glassSettings.refractiveIndex, lessThanOrEqualTo(1.10));
         expect(glassSettings.lensWarp, isNotNull);
-        expect(glassSettings.lensWarp!.displacement, closeTo(-4.5, 0.01));
-        expect(glassSettings.lensWarp!.bevel, closeTo(10.0, 0.01));
+        expect(glassSettings.lensWarp!.displacement, closeTo(-15.5, 0.01));
+        expect(glassSettings.lensWarp!.bevel, closeTo(11.5, 0.01));
       },
     );
 

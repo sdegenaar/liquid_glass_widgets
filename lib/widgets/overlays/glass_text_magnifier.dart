@@ -357,11 +357,11 @@ class _GlassTextMagnifierState extends State<GlassTextMagnifier>
           .copyWithLensWarp(
             isPremium
                 ? (
-                    displacement: -4.5,
-                    bevel: 10.0,
-                    ovalization: 0.35,
-                    aberration: 1.4,
-                    aberrationBand: 8.0,
+                    displacement: -15.5,
+                    bevel: 11.5,
+                    ovalization: 0.5,
+                    aberration: 1.5,
+                    aberrationBand: 9.0,
                   )
                 : null,
           ),
@@ -379,11 +379,11 @@ class _GlassTextMagnifierState extends State<GlassTextMagnifier>
           .copyWithLensWarp(
             isPremium
                 ? (
-                    displacement: -4.5,
-                    bevel: 10.0,
-                    ovalization: 0.35,
-                    aberration: 1.2,
-                    aberrationBand: 7.5,
+                    displacement: -14.5,
+                    bevel: 11.5,
+                    ovalization: 0.5,
+                    aberration: 1.3,
+                    aberrationBand: 8.5,
                   )
                 : null,
           ),
