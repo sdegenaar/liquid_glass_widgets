@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`GlassButtonStyle.clear` & `GlassButtonSize` presets:** Added `GlassButtonStyle.clear` matching iOS 26/27 `UIButton.Configuration.clearGlass()` (backed by brightness-aware `LiquidGlassSettings.clear`, including the new `LiquidGlassSettings.ios27ClearDark` preset for dark mode, with automatic layer isolation inside grouped frosted layers and a subtle translucent solid-mode fallback). Added `GlassButtonSize` (`mini`, `small`, `medium`, `large`) with live iOS 27.0 metrics (`28`, `28`, `34`, and `50 pt` heights, horizontal/vertical padding, label typography, icon sizing, capsule default shape for custom buttons, and locale-aware vertical padding for tall scripts), exposed via `size` on `GlassButton` / `GlassButton.custom` and `buttonSize` on `GlassIconButton`.
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.

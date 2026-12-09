@@ -827,7 +827,7 @@ void main() {
     // the line the lens and the body tint are switched off below, and the
     // darkening is applied last.
     vec2 lensDisplacement = displacement;
-    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0);
+    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0 && uBodyMode < 0.5);
     float hairline = 0.0;
     if (uRimConfig.x > 0.001 || (isClearIndicator && uRimConfig.y > 0.001)) {
         hairline = 1.0 - smoothstep(0.75 * dprScale, 2.0 * dprScale, rimDist);
@@ -1484,9 +1484,24 @@ void main() {
         float ease = pow(1.0 - bodyLuma, 0.3);
         float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
         float tailWeight = isClearIndicator ? 0.055 : 0.035;
-        // The hairline itself stays dark; the highlight peaks just inside it.
+        // On regular glass and indicator lenses the hairline stays dark and the
+        // highlight peaks just inside it. On clear glass (uBodyMode == 1), the
+        // hairline dissolves across the lit top/bottom lobes (rimShadeEnds == 0),
+        // so the specular rim reaches physical pixel 0 there, matching iOS 27
+        // UIButton.Configuration.clearGlass().
+        bool isClearGlass = (uBodyMode > 0.5 && uFrost.x <= 0.0);
+        float clearAcross = max(1.0 - litness * litness, 0.0);
+        float rimHairlineGate = isClearGlass
+            ? (1.0 - hairline * mix(uRimConfig.z, 1.0, clearAcross))
+            : (1.0 - hairline);
+        float rimInset = isClearGlass
+            ? max(0.0, rimDist - 1.5 * dprScale) / dprScale
+            : max(0.0, rimDist - 2.25 * dprScale) / dprScale;
+        float rimProfile = isClearGlass
+            ? (0.34 * exp(-rimInset / 1.8) + 0.055 * tail)
+            : (0.175 * core + tailWeight * tail);
         float rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
-                       * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+                       * rimProfile * rimHairlineGate;
         finalColor.rgb = clamp(finalColor.rgb + vec3(rimLight), 0.0, 1.0);
     }
 

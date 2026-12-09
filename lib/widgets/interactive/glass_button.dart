@@ -7,6 +7,7 @@ import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_data.dart';
 import '../../types/glass_quality.dart';
+import '../../types/glass_button_size.dart';
 import '../../types/glass_button_style.dart';
 import '../../types/glass_surface_style.dart';
 import '../shared/adaptive_glass.dart';
@@ -130,17 +131,22 @@ import '../surfaces/glass_app_bar.dart';
 /// Setting [stretch] to `0.0` disables drag-following entirely while keeping
 /// the press-scale effect ([interactionScale]).
 class GlassButton extends StatefulWidget {
+  static const LiquidShape _defaultOvalShape = LiquidOval();
+  static const LiquidShape _defaultCapsuleShape =
+      LiquidRoundedSuperellipse(borderRadius: 1000);
+
   /// Creates a glass button with an icon.
   const GlassButton({
     required this.icon,
     required this.onTap,
     super.key,
     this.label = '',
-    this.width = 56,
-    this.height = 56,
-    this.iconSize = 24.0,
+    this.size,
+    double? width,
+    double? height,
+    double? iconSize,
     this.iconColor,
-    this.shape = const LiquidOval(),
+    this.shape = _defaultOvalShape,
     this.settings,
     this.useOwnLayer = false,
     this.quality,
@@ -179,7 +185,31 @@ class GlassButton extends StatefulWidget {
     this.isToggled,
     this.isChecked,
     this.isStationary = false,
-  }) : child = null;
+  })  : width = width ??
+            (size == null
+                ? 56
+                : size == GlassButtonSize.large
+                    ? GlassButtonSize.largeMinHeight
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSize.mediumMinHeight
+                        : GlassButtonSize.compactMinHeight),
+        height = height ??
+            (size == null
+                ? 56
+                : size == GlassButtonSize.large
+                    ? GlassButtonSize.largeMinHeight
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSize.mediumMinHeight
+                        : GlassButtonSize.compactMinHeight),
+        iconSize = iconSize ??
+            (size == null
+                ? 24.0
+                : size == GlassButtonSize.large
+                    ? GlassButtonSize.largeIconSize
+                    : size == GlassButtonSize.medium
+                        ? GlassButtonSize.mediumIconSize
+                        : GlassButtonSize.compactIconSize),
+        child = null;
 
   /// Creates a glass button with custom content.
   ///
@@ -190,16 +220,9 @@ class GlassButton extends StatefulWidget {
   /// ```dart
   /// GlassButton.custom(
   ///   onTap: () {},
-  ///   width: 120,
-  ///   height: 48,
-  ///   child: Row(
-  ///     mainAxisAlignment: MainAxisAlignment.center,
-  ///     children: [
-  ///       Icon(CupertinoIcons.play, size: 16),
-  ///       SizedBox(width: 8),
-  ///       Text('Play'),
-  ///     ],
-  ///   ),
+  ///   size: GlassButtonSize.large,
+  ///   style: GlassButtonStyle.clear,
+  ///   child: const Text('Play'),
   /// )
   /// ```
   const GlassButton.custom({
@@ -207,9 +230,10 @@ class GlassButton extends StatefulWidget {
     required this.onTap,
     super.key,
     this.label = '',
+    this.size,
     this.width,
     this.height,
-    this.shape = const LiquidOval(),
+    LiquidShape? shape,
     this.settings,
     this.useOwnLayer = false,
     this.quality,
@@ -248,7 +272,9 @@ class GlassButton extends StatefulWidget {
     this.isToggled,
     this.isChecked,
     this.isStationary = false,
-  })  : icon = null,
+  })  : shape =
+            shape ?? (size != null ? _defaultCapsuleShape : _defaultOvalShape),
+        icon = null,
         iconSize = 24.0,
         iconColor = null;
 
@@ -269,9 +295,25 @@ class GlassButton extends StatefulWidget {
   /// to provide custom content.
   final Widget? child;
 
+  /// Optional native iOS size preset (`UIButton.Configuration.Size`).
+  ///
+  /// - On [GlassButton] (icon constructor), sets default [width] and [height]
+  ///   to [GlassButtonSize.minHeight] (`28`, `28`, `34`, or `50 pt`) and default
+  ///   [iconSize] to [GlassButtonSize.iconSize] (`18`, `18`, `21`, or `22 pt`).
+  ///   Explicit [width], [height], and [iconSize] values still take precedence.
+  /// - On [GlassButton.custom], applies [GlassButtonSize.minHeight] as minimum
+  ///   width/height, applies locale-aware [GlassButtonSize.resolvePadding],
+  ///   merges [GlassButtonSize.resolveLabelStyle] and [GlassButtonSize.iconSize]
+  ///   into [child], and defaults [shape] to a stadium capsule when omitted.
+  /// - When `null` (default), preserves legacy sizing (`56 × 56 pt`, `24 pt`
+  ///   icon on [GlassButton]; unconstrained content sizing on
+  ///   [GlassButton.custom]).
+  final GlassButtonSize? size;
+
   /// Size of the icon (only used when [icon] is provided).
   ///
-  /// Defaults to 24.0.
+  /// Defaults to [GlassButtonSize.iconSize] when [size] is set, or `24.0`
+  /// otherwise.
   final double iconSize;
 
   /// Color of the icon (only used when [icon] is provided).
@@ -434,6 +476,12 @@ class GlassButton extends StatefulWidget {
   ///   (`.buttonStyle(.glassProminent)`) in [GlassSurfaceStyle.glass] mode, or
   ///   an opaque accent fill (`.buttonStyle(.borderedProminent)`, defaulting to
   ///   `CupertinoTheme.of(context).primaryColor`) in [GlassSurfaceStyle.solid]
+  ///   mode.
+  /// - [GlassButtonStyle.clear]: Low-frost crystal glass
+  ///   (`UIButton.Configuration.clearGlass()`) in [GlassSurfaceStyle.glass] mode
+  ///   resolved from [LiquidGlassSettings.clear] (promoted to its own layer when
+  ///   not nested inside a non-refracting ancestor), or a subtle whisper-tinted
+  ///   fill (`#0D000000` light / `#14FFFFFF` dark) in [GlassSurfaceStyle.solid]
   ///   mode.
   /// - [GlassButtonStyle.transparent]: No resting background
   ///   (`.buttonStyle(.borderless)`); useful inside [GlassButtonGroup] or for
@@ -924,6 +972,10 @@ class _GlassButtonState extends State<GlassButton>
                   CupertinoTheme.of(context).primaryColor,
                   context,
                 ),
+            GlassButtonStyle.clear => resolvedColor ??
+                (GlassTheme.brightnessOf(context) == Brightness.dark
+                    ? const Color(0x14FFFFFF)
+                    : const Color(0x0D000000)),
             GlassButtonStyle.transparent => resolvedColor,
           }
         : null;
@@ -983,17 +1035,37 @@ class _GlassButtonState extends State<GlassButton>
             : (CupertinoTheme.of(context).textTheme.textStyle.color ??
                 CupertinoColors.label));
 
+    final buttonSize = widget.size;
     final Widget resolvedChild;
     if (widget.child != null) {
-      resolvedChild = contrastForeground != null
-          ? DefaultTextStyle.merge(
-              style: TextStyle(color: contrastForeground),
-              child: IconTheme.merge(
-                data: IconThemeData(color: contrastForeground),
-                child: widget.child!,
-              ),
-            )
-          : widget.child!;
+      final TextStyle? mergedTextStyle = buttonSize != null
+          ? buttonSize.resolveLabelStyle(context).copyWith(
+                color: contrastForeground,
+              )
+          : (contrastForeground != null
+              ? TextStyle(color: contrastForeground)
+              : null);
+      final IconThemeData? mergedIconTheme =
+          (buttonSize != null || contrastForeground != null)
+              ? IconThemeData(
+                  color: contrastForeground,
+                  size: buttonSize?.iconSize,
+                )
+              : null;
+      Widget customChild = widget.child!;
+      if (mergedIconTheme != null) {
+        customChild = IconTheme.merge(
+          data: mergedIconTheme,
+          child: customChild,
+        );
+      }
+      if (mergedTextStyle != null) {
+        customChild = DefaultTextStyle.merge(
+          style: mergedTextStyle,
+          child: customChild,
+        );
+      }
+      resolvedChild = customChild;
     } else {
       resolvedChild = IconTheme(
         data: IconThemeData(
@@ -1004,15 +1076,28 @@ class _GlassButtonState extends State<GlassButton>
       );
     }
 
+    final alignedContent = Align(
+      alignment: widget.alignment,
+      widthFactor: widget.width == null ? 1.0 : null,
+      heightFactor: widget.height == null ? 1.0 : null,
+      child: resolvedChild,
+    );
+
     final rawContentWidget = SizedBox(
       height: widget.height,
       width: widget.width,
-      child: Align(
-        alignment: widget.alignment,
-        widthFactor: widget.width == null ? 1.0 : null,
-        heightFactor: widget.height == null ? 1.0 : null,
-        child: resolvedChild,
-      ),
+      child: (widget.child != null && buttonSize != null)
+          ? ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: widget.width ?? buttonSize.minHeight,
+                minHeight: widget.height ?? buttonSize.minHeight,
+              ),
+              child: Padding(
+                padding: buttonSize.resolvePadding(context),
+                child: alignedContent,
+              ),
+            )
+          : alignedContent,
     );
 
     // In glass mode, dim interior content rather than wrapping AdaptiveGlass in
@@ -1198,9 +1283,12 @@ class _GlassButtonState extends State<GlassButton>
             );
           }
 
-          // Resolve settings: widget explicit → app bar default → inherited.
-          final effectiveExplicit =
-              widget.settings ?? DefaultButtonSettings.of(context);
+          // Resolve settings: widget explicit → clear preset (when styled clear)
+          // → app bar default → inherited theme/layer.
+          final effectiveExplicit = widget.settings ??
+              (widget.style == GlassButtonStyle.clear
+                  ? LiquidGlassSettings.clear(context)
+                  : DefaultButtonSettings.of(context));
           var baseSettings = GlassThemeHelpers.resolveSettings(
             context,
             explicit: effectiveExplicit,
@@ -1255,7 +1343,8 @@ class _GlassButtonState extends State<GlassButton>
           final effectiveUseOwnLayer = widget.useOwnLayer ||
               (!avoidsRefraction &&
                   (resolvedTint != null ||
-                      widget.style == GlassButtonStyle.prominent));
+                      widget.style == GlassButtonStyle.prominent ||
+                      widget.style == GlassButtonStyle.clear));
 
           // Pass glow intensity directly to AdaptiveGlass for Skia shader feedback.
           // On Impeller, GlassGlow widget is used instead (separate from glass effect).

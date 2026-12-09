@@ -51,6 +51,30 @@ void main() {
       expect(resolved27.blur, closeTo(0.75, 0.01));
       expect(resolved27.saturation, closeTo(1.06, 0.01));
       expect(resolved27.frost, equals(0.0));
+      expect(resolved27.bodyMode, equals(GlassBodyMode.clear));
+
+      late LiquidGlassSettings resolved27Dark;
+      await tester.pumpWidget(
+        GlassTheme(
+          data: GlassThemeData(
+            brightness: Brightness.dark,
+            style: GlassStyle.ios27,
+          ),
+          child: CupertinoApp(
+            home: Builder(
+              builder: (context) {
+                resolved27Dark = LiquidGlassSettings.clear(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(resolved27Dark, equals(LiquidGlassSettings.ios27ClearDark));
+      expect(resolved27Dark.blur, closeTo(0.75, 0.01));
+      expect(resolved27Dark.frost, equals(0.0));
+      expect(resolved27Dark.bodyMode, equals(GlassBodyMode.clear));
+      expect(resolved27Dark.glassColor.a, closeTo(0x21 / 255.0, 0.01));
     });
 
     testWidgets(

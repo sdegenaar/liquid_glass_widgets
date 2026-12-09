@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 
+import '../../types/glass_button_size.dart';
 import '../../types/glass_button_style.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
@@ -93,11 +94,12 @@ class GlassIconButton extends StatelessWidget {
     required this.icon,
     required this.onPressed,
     super.key,
-    this.size = 44,
+    double? size,
+    this.buttonSize,
     this.iconSize,
     this.iconColor,
     this.shape = GlassIconButtonShape.circle,
-    this.borderRadius = 12,
+    double? borderRadius,
     this.glowColor,
     this.glowRadius,
     this.interactionScale = 0.95,
@@ -115,7 +117,22 @@ class GlassIconButton extends StatelessWidget {
     this.focusNode,
     this.autofocus = false,
     this.semanticLabel,
-  });
+  })  : size = size ??
+            (buttonSize == null
+                ? 44
+                : buttonSize == GlassButtonSize.large
+                    ? GlassButtonSize.largeMinHeight
+                    : buttonSize == GlassButtonSize.medium
+                        ? GlassButtonSize.mediumMinHeight
+                        : GlassButtonSize.compactMinHeight),
+        borderRadius = borderRadius ??
+            (buttonSize == null
+                ? 12
+                : buttonSize == GlassButtonSize.large
+                    ? GlassButtonSize.largeBorderRadius
+                    : buttonSize == GlassButtonSize.medium
+                        ? GlassButtonSize.mediumBorderRadius
+                        : GlassButtonSize.compactBorderRadius);
 
   // Default icon colors are resolved at build time from CupertinoColors.label
   // (or luminance-contrasted white/black for prominent/opaque fills) so they
@@ -165,8 +182,18 @@ class GlassIconButton extends StatelessWidget {
 
   /// Size of the button (width and height).
   ///
-  /// Defaults to 44 (iOS standard touch target).
+  /// Defaults to [GlassButtonSize.minHeight] when [buttonSize] is supplied, or
+  /// `44` (iOS standard touch target) otherwise. Explicit values take
+  /// precedence over [buttonSize].
   final double size;
+
+  /// Optional native iOS size preset (`UIButton.Configuration.Size`).
+  ///
+  /// Sets default [size] (`28`, `28`, `34`, or `50 pt`), [iconSize] (`18`,
+  /// `18`, `21`, or `22 pt`), and rounded-square [borderRadius] (`8`, `8`,
+  /// `10`, or `14 pt`). Explicit [size], [iconSize], and [borderRadius]
+  /// parameters always take precedence.
+  final GlassButtonSize? buttonSize;
 
   /// Shape of the button.
   ///
@@ -286,7 +313,7 @@ class GlassIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveIconSize = iconSize ?? (size * 0.5);
+    final effectiveIconSize = iconSize ?? buttonSize?.iconSize ?? (size * 0.5);
     final isEnabled = onPressed != null;
 
     final effectiveSurfaceStyle = surfaceStyle ??
