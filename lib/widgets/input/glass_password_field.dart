@@ -5,6 +5,7 @@ import '../../src/types/glass_interaction_behavior.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
 import '../overlays/glass_edit_menu.dart';
+import '../overlays/glass_text_magnifier.dart';
 import '../shared/glass_solid_surface.dart';
 import 'glass_text_field.dart';
 
@@ -31,6 +32,7 @@ class GlassPasswordField extends StatefulWidget {
     this.enableSuggestions = false,
     this.selectionControls,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -99,6 +101,10 @@ class GlassPasswordField extends StatefulWidget {
   /// Optional custom text selection / edit menu builder.
   /// Mirrors [GlassTextField.contextMenuBuilder].
   final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Optional custom text selection magnifier configuration.
+  /// Mirrors [GlassTextField.magnifierConfiguration].
+  final TextMagnifierConfiguration? magnifierConfiguration;
 
   /// Style for the text.
   final TextStyle? textStyle;
@@ -192,6 +198,7 @@ class _GlassPasswordFieldState extends State<GlassPasswordField> {
       enableSuggestions: widget.enableSuggestions,
       selectionControls: widget.selectionControls,
       contextMenuBuilder: widget.contextMenuBuilder,
+      magnifierConfiguration: widget.magnifierConfiguration,
       textStyle: widget.textStyle,
       placeholderStyle: widget.placeholderStyle,
       padding: widget.padding,

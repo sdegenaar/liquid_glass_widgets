@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 
 import '../../overlays/glass_edit_menu.dart';
+import '../../overlays/glass_text_magnifier.dart';
 
 /// Configuration for the morphing search bar in [GlassTabBar.searchable].
 ///
@@ -46,6 +47,7 @@ class GlassSearchBarConfig {
     this.autocorrect = true,
     this.enableSuggestions = true,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.onTapOutside,
     this.autoFocusOnExpand = false,
     this.expandWhenActive = true,
@@ -383,4 +385,11 @@ class GlassSearchBarConfig {
   /// Pass [GlassEditMenu.builder] to force the Liquid Glass bar on all
   /// platforms, or `null` to disable the context menu.
   final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Configuration for the text selection magnifier loupe shown while dragging
+  /// the caret on mobile platforms.
+  ///
+  /// Defaults to [GlassTextMagnifier.adaptiveConfiguration]. Pass
+  /// [TextMagnifierConfiguration.disabled] to disable magnification.
+  final TextMagnifierConfiguration? magnifierConfiguration;
 }
