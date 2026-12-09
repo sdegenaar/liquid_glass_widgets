@@ -464,6 +464,41 @@ void main() {
       expect(dismissed, isTrue);
     });
 
+    testWidgets(
+        'expanding and collapsing a wide (>250pt) pill never triggers RenderFlex overflow across intermediate frames',
+        (tester) async {
+      await tester.pumpWidget(
+        wrapApp(
+          size: const Size(402, 874),
+          GlassEditMenu(
+            anchors: const TextSelectionToolbarAnchors(
+              primaryAnchor: Offset(201, 560),
+            ),
+            items: sampleManyItems(onTap: (_) {}),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Confirm pill is wider than the 250 pt vertical menu so morph shrinks width.
+      final pillWidth = tester.getRect(find.byType(AdaptiveGlass)).width;
+      expect(pillWidth, greaterThan(GlassEditMenu.kDefaultMenuWidth));
+
+      // Tap trailing `>` and step frame-by-frame through expand (0 -> 1).
+      await tester.tap(find.byIcon(CupertinoIcons.chevron_right));
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+
+      // Press Escape and step frame-by-frame through collapse (1 -> 0).
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('paginate mode cycles forward and backward across pages',
         (tester) async {
       final tapped = <String>[];

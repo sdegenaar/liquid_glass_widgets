@@ -819,6 +819,8 @@ class _GlassEditMenuState extends State<GlassEditMenu>
           } else {
             final pillOpacity = (1.0 - expandT * 2.0).clamp(0.0, 1.0);
             final menuOpacity = ((expandT - 0.35) / 0.65).clamp(0.0, 1.0);
+            final morphAlignment =
+                isRtl ? Alignment.topLeft : Alignment.topRight;
             body = Stack(
               fit: StackFit.expand,
               clipBehavior: Clip.hardEdge,
@@ -826,10 +828,13 @@ class _GlassEditMenuState extends State<GlassEditMenu>
                 if (pillOpacity > 0.0)
                   Opacity(
                     opacity: pillOpacity,
-                    child: Align(
-                      alignment: Alignment.topCenter,
-                      child: SizedBox(
-                        height: GlassEditMenu.kPillHeight,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: morphAlignment,
+                        minWidth: pillWidth,
+                        maxWidth: pillWidth,
+                        minHeight: GlassEditMenu.kPillHeight,
+                        maxHeight: GlassEditMenu.kPillHeight,
                         child: pillContent,
                       ),
                     ),
@@ -837,7 +842,16 @@ class _GlassEditMenuState extends State<GlassEditMenu>
                 if (menuOpacity > 0.0)
                   Opacity(
                     opacity: menuOpacity,
-                    child: verticalContent,
+                    child: ClipRect(
+                      child: OverflowBox(
+                        alignment: morphAlignment,
+                        minWidth: effectiveMenuWidth,
+                        maxWidth: effectiveMenuWidth,
+                        minHeight: 0.0,
+                        maxHeight: verticalHeight,
+                        child: verticalContent,
+                      ),
+                    ),
                   ),
               ],
             );
