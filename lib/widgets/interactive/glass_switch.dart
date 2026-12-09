@@ -1118,28 +1118,13 @@ class _GlassSwitchState extends State<GlassSwitch>
                 Positioned.fill(
                     child: Container(color: const Color(0x00000000))),
 
-                // Full-capsule morphing white fill (fades out as lens lifts)
+                // Full-capsule morphing white fill (fades out as lens lifts).
+                // No thumb GlassGlow is mounted here: iOS 27's thumb lens has
+                // no additive press glow, and lazily inserting a GlassGlow once
+                // transition > 0.05 never received the initial PointerDownEvent.
                 Positioned.fill(
                   child: materialContent,
                 ),
-
-                // Skip mounting GlassGlow on iOS 27 where glow is fully
-                // transparent (avoids 4 spring controllers). On classic/iOS 26
-                // lenses, pass glowOpacity + clipper directly instead of
-                // wrapping in a fractional Opacity saveLayer.
-                if (transition > 0.05 && !useIos27Lens)
-                  Positioned(
-                    left: anchorOffset,
-                    child: GlassGlow(
-                      clipper: ShapeBorderClipper(shape: thumbShape),
-                      glowColor: const Color(0x3DFFFFFF),
-                      glowOpacity: transition,
-                      child: SizedBox(
-                        width: thumbWidth,
-                        height: thumbHeight,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

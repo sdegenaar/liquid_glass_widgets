@@ -871,29 +871,34 @@ class _GlassSliderState extends State<GlassSlider>
                   // Physical material content (centered, original size)
                   materialContent,
 
-                  // Glowing element — only when interactionBehavior includes glow
-                  // and the resolved glow color is non-transparent (skipping
-                  // iOS 27's default 0x00000000 glow avoids 4 Tickers). Pass
-                  // glowOpacity + clipper directly instead of wrapping in a
-                  // fractional Opacity saveLayer.
+                  // Additive thumb drag glow — driven directly by [transition]
+                  // rather than a lazily-mounted GlassGlow (whose Listener
+                  // would miss the gesture's initial PointerDownEvent) and
+                  // painted inline with 0 extra Tickers, 0 Opacity saveLayers,
+                  // and 0 MaskFilter.blur passes.
                   if (transition > 0.05 &&
                       widget.interactionBehavior.hasGlow &&
-                      (widget.glowColor ??
-                                  (useIos27Lens
-                                      ? const Color(0x00000000)
-                                      : const Color(0x1FFFFFFF)))
-                              .a >
-                          0.0)
-                    GlassGlow(
-                      clipper: ShapeBorderClipper(shape: thumbShape),
-                      glowColor: widget.glowColor ??
-                          const Color(0x1FFFFFFF), // white ~12%
-                      glowRadius: widget.glowRadius,
-                      glowOpacity: transition,
-                      child: SizedBox(
-                        width: thumbWidth,
-                        height: thumbHeight,
-                      ),
+                      widget.glowRadius > 0.0)
+                    Builder(
+                      builder: (context) {
+                        final baseColor = widget.glowColor ??
+                            (useIos27Lens
+                                ? const Color(0x00000000)
+                                : const Color(0x1FFFFFFF));
+                        if (baseColor.a <= 0.0) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          child: CustomPaint(
+                            size: Size(thumbWidth, thumbHeight),
+                            painter: _SliderThumbGlowPainter(
+                              color: baseColor.withValues(
+                                alpha:
+                                    (baseColor.a * transition).clamp(0.0, 1.0),
+                              ),
+                              radiusMultiplier: widget.glowRadius,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                 ],
               ),
@@ -917,4 +922,49 @@ class _GlassSliderState extends State<GlassSlider>
       ),
     );
   }
+}
+
+class _SliderThumbGlowPainter extends CustomPainter {
+  const _SliderThumbGlowPainter({
+    required this.color,
+    required this.radiusMultiplier,
+  });
+
+  final Color color;
+  final double radiusMultiplier;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (color.a <= 0.0 || radiusMultiplier <= 0.0 || size.isEmpty) return;
+    final shortSide = size.shortestSide;
+    final radius = radiusMultiplier * shortSide;
+    if (!radius.isFinite || radius <= 0.0) return;
+
+    final bounds = Offset.zero & size;
+    final center = bounds.center;
+    final rrect = RRect.fromRectAndRadius(
+      bounds,
+      Radius.circular(size.height / 2),
+    );
+    final circleBounds = Rect.fromCircle(center: center, radius: radius);
+    final drawBounds = circleBounds.intersect(bounds);
+    if (drawBounds.width <= 0.0 || drawBounds.height <= 0.0) return;
+
+    final paint = Paint()
+      ..shader = RadialGradient(
+        colors: <Color>[color, color.withValues(alpha: 0.0)],
+        stops: const <double>[0.0, 1.0],
+      ).createShader(circleBounds)
+      ..blendMode = BlendMode.plus;
+
+    canvas.save();
+    canvas.clipRRect(rrect);
+    canvas.drawRect(drawBounds, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SliderThumbGlowPainter oldDelegate) =>
+      oldDelegate.color != color ||
+      oldDelegate.radiusMultiplier != radiusMultiplier;
 }

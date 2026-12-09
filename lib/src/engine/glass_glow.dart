@@ -821,14 +821,21 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
       // before calling updateTouch(), so no further adjustment is needed here.
       final shortSide = math.min(size.width, size.height);
       final radius = _glowRadius * shortSide + _glowSpreadRadius * shortSide;
-      if (radius <= 0) return;
+      if (!radius.isFinite || radius <= 0) return;
 
-      final blurSigma = _glowBlurRadius > 0 ? _glowBlurRadius : 0.0;
+      final blurSigma = (_glowBlurRadius > 0 && _glowBlurRadius.isFinite)
+          ? _glowBlurRadius
+          : 0.0;
       final blurRatio = blurSigma / radius;
+      if (blurRatio > _kMaxGlowBlurRatio) return;
       final ({List<double> stops, List<double> weights})? profile =
           blurRatio >= _kMinGlowBlurRatio
               ? computeBlurredRadialGlowProfile(blurRatio)
               : null;
+      if (profile != null &&
+          _glowColor.a * profile.weights.first < _kMinVisibleGlowAlpha) {
+        return;
+      }
       final effectiveRadius =
           profile != null ? radius + blurSigma * 3.0 : radius;
 
@@ -886,6 +893,13 @@ class _RenderGlassGlowLayer extends RenderProxyBox {
 /// Below this `sigma / radius` ratio the Gaussian softening is sub-pixel at
 /// typical 8-bit glow alphas, so we keep the fast 2-stop radial ramp.
 const double _kMinGlowBlurRatio = 1e-3;
+
+/// Above this `sigma / radius` ratio the convolved peak (`≈ 1 / (6k²)`) is
+/// far below 10-bit framebuffer quantization, so skip quadrature and drawing.
+const double _kMaxGlowBlurRatio = 1e4;
+
+/// Sub-10-bit peak alpha threshold below which a diffused glow is invisible.
+const double _kMinVisibleGlowAlpha = 1.0 / 1024.0;
 const int _kMaxBlurredGlowProfileCacheEntries = 64;
 const int _kGlowQuadratureSteps = 32;
 

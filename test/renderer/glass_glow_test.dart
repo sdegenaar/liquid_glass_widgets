@@ -657,5 +657,66 @@ void main() {
         }
       },
     );
+
+    testWidgets(
+      'GlassGlowLayer handles non-finite and sub-10-bit blurRadius values without throwing',
+      (tester) async {
+        final layerKey = GlobalKey<GlassGlowLayerState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: GlassGlowLayer(
+                  key: layerKey,
+                  clipper: const ShapeBorderClipper(shape: CircleBorder()),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        for (final blur in [double.infinity, double.nan]) {
+          layerKey.currentState!.updateTouch(
+            const Offset(22, 22),
+            radius: 1.6,
+            color: const Color(0x33FFFFFF),
+            blurRadius: blur,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull);
+        }
+
+        // Massive finite blurRadius diffuses peak alpha well below 1/1024;
+        // paint() must skip drawing entirely instead of running quadrature.
+        layerKey.currentState!.updateTouch(
+          const Offset(22, 22),
+          radius: 1.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 1e6,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassGlowLayer), isNot(paints..rect()));
+        expect(find.byType(GlassGlowLayer), isNot(paints..circle()));
+
+        // Moderate-large blurRatio (k = 50 -> peak ≈ 6.7e-5 < 1/1024) also culls.
+        layerKey.currentState!.updateTouch(
+          const Offset(22, 22),
+          radius: 1.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 2200.0,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassGlowLayer), isNot(paints..rect()));
+        expect(find.byType(GlassGlowLayer), isNot(paints..circle()));
+
+        layerKey.currentState!.removeTouch();
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

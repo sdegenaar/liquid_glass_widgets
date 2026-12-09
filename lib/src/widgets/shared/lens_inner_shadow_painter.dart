@@ -40,13 +40,55 @@ class LensInnerShadowPainter extends CustomPainter {
   final double opacity;
   final double shadowOpacity;
 
+  static const int _kMaxGeometryCacheEntries = 8;
+
+  static final Map<
+      (double, double, double),
+      ({
+        RRect shiftedRRect,
+        RRect innerClip,
+        Path outerClip,
+        Path hole,
+      })> _geometryCache = {};
+
+  static ({
+    RRect shiftedRRect,
+    RRect innerClip,
+    Path outerClip,
+    Path hole,
+  }) _geometryFor(Size size, double borderRadius) {
+    final safeRadius = GlassDefaults.safeCircularRadius(borderRadius);
+    final key = (size.width, size.height, safeRadius.x);
+    final cached = _geometryCache[key];
+    if (cached != null) return cached;
+
+    final bounds = Offset.zero & size;
+    final expanded = bounds.inflate(radius * 6 + offsetY);
+    final rrect = RRect.fromRectAndRadius(bounds, safeRadius);
+    final shiftedRRect = rrect.shift(const Offset(0, offsetY));
+    final entry = (
+      shiftedRRect: shiftedRRect,
+      innerClip: rrect.deflate(1.25),
+      outerClip: Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(expanded)
+        ..addRRect(rrect),
+      hole: Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect(expanded)
+        ..addRRect(shiftedRRect),
+    );
+    if (_geometryCache.length >= _kMaxGeometryCacheEntries) {
+      _geometryCache.remove(_geometryCache.keys.first);
+    }
+    _geometryCache[key] = entry;
+    return entry;
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     if (opacity <= 0.0 || shadowOpacity <= 0.0 || size.isEmpty) return;
-    final rrect = RRect.fromRectAndRadius(
-      Offset.zero & size,
-      GlassDefaults.safeCircularRadius(borderRadius),
-    );
+    final geom = _geometryFor(size, borderRadius);
     final shadowPaint = Paint()
       ..color = Color.from(
         alpha: shadowOpacity * opacity,
@@ -59,25 +101,17 @@ class LensInnerShadowPainter extends CustomPainter {
     // Outer drop shadow of the lifted lens (`shadowOffsetY = 7`, `radius = 3`,
     // `opacity = 0.06`), clipped to the exterior of the lens silhouette so the
     // clear interior is never darkened.
-    final outerClip = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect((Offset.zero & size).inflate(radius * 6 + offsetY))
-      ..addRRect(rrect);
     canvas.save();
-    canvas.clipPath(outerClip);
-    canvas.drawRRect(rrect.shift(const Offset(0, offsetY)), shadowPaint);
+    canvas.clipPath(geom.outerClip);
+    canvas.drawRRect(geom.shiftedRRect, shadowPaint);
     canvas.restore();
 
     // Inner top shadow (`innerShadowOffsetY = 7`, `innerShadowRadius = 3`),
     // inset by 1.25 pt so the 0..1.25 pt top inner specular rim highlight
     // stays crisp.
-    final hole = Path()
-      ..fillType = PathFillType.evenOdd
-      ..addRect((Offset.zero & size).inflate(radius * 6 + offsetY))
-      ..addRRect(rrect.shift(const Offset(0, offsetY)));
     canvas.save();
-    canvas.clipRRect(rrect.deflate(1.25));
-    canvas.drawPath(hole, shadowPaint);
+    canvas.clipRRect(geom.innerClip);
+    canvas.drawPath(geom.hole, shadowPaint);
     canvas.restore();
   }
 

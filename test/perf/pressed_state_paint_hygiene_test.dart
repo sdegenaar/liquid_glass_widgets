@@ -41,6 +41,7 @@ class _PaintAuditReport {
   final List<Rect?> canvasSaveLayers = <Rect?>[];
   int fractionalOpacityLayers = 0;
   int saveLayerClips = 0;
+  int imageFilterLayers = 0;
 
   Iterable<_RecordedDraw> get blurredDraws =>
       draws.where((d) => d.hasMaskFilter);
@@ -49,7 +50,10 @@ class _PaintAuditReport {
   Iterable<_RecordedDraw> get additiveGlowDraws =>
       draws.where((d) => d.isAdditiveGlow);
   int get totalOffscreenSaveLayers =>
-      canvasSaveLayers.length + fractionalOpacityLayers + saveLayerClips;
+      canvasSaveLayers.length +
+      fractionalOpacityLayers +
+      saveLayerClips +
+      imageFilterLayers;
 }
 
 class _AuditCanvas implements Canvas {
@@ -349,6 +353,8 @@ class _AuditPaintingContext extends PaintingContext {
     } else if (childLayer is ClipRectLayer &&
         childLayer.clipBehavior == Clip.antiAliasWithSaveLayer) {
       _report.saveLayerClips++;
+    } else if (childLayer is ImageFilterLayer) {
+      _report.imageFilterLayers++;
     }
     _canvas.save();
     _canvas.translate(offset.dx, offset.dy);
@@ -567,6 +573,11 @@ void main() {
           await tester.pumpAndSettle();
 
           final buttonRo = tester.renderObject<RenderBox>(buttonFinder);
+          expect(
+            tester.binding.hasScheduledFrame,
+            isFalse,
+            reason: '${c.name}: stationary held press must settle to 0 frames.',
+          );
           final report = _auditPaint(buttonRo);
 
           expect(
@@ -661,6 +672,7 @@ void main() {
           await tester.pumpAndSettle();
 
           final ro = tester.renderObject<RenderBox>(finder);
+          expect(tester.binding.hasScheduledFrame, isFalse, reason: entry.name);
           final report = _auditPaint(ro);
           expect(report.additiveGlowDraws, isNotEmpty, reason: entry.name);
           expect(report.blurredDraws, isEmpty, reason: entry.name);
@@ -698,6 +710,8 @@ void main() {
           await tester.pumpAndSettle();
 
           final ro = tester.renderObject<RenderBox>(finder);
+          expect(tester.binding.hasScheduledFrame, isFalse,
+              reason: 'value=$value');
           final report = _auditPaint(ro);
           expect(report.additiveGlowDraws, isNotEmpty, reason: 'value=$value');
           expect(report.blurredDraws, isEmpty, reason: 'value=$value');
@@ -716,7 +730,7 @@ void main() {
 
     testWidgets(
       'GlassSwitch (iOS 27 and classic) skips zero-alpha resting thumbShadow blurs, '
-      'pushes 0 saveLayers, and clips its classic lens GlassGlow while held pressed',
+      'omits dead lazy GlassGlow mid-ramp and settled, pushes 0 saveLayers, and settles while held',
       (tester) async {
         for (final style in [GlassStyle.ios27, GlassStyle.classic]) {
           await tester.pumpWidget(
@@ -729,8 +743,22 @@ void main() {
 
           final finder = find.byType(GlassSwitch);
           final gesture = await tester.startGesture(tester.getCenter(finder));
-          await tester.pump(const Duration(milliseconds: 250));
-          await tester.pump(const Duration(milliseconds: 250));
+
+          // Mid-ramp: no dead GlassGlow mounted and at most 1 fractional
+          // opacity layer (materialContent's intentional Impeller fade).
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(
+            find.descendant(of: finder, matching: find.byType(GlassGlow)),
+            findsNothing,
+            reason: '$style: GlassSwitch must not mount dead lazy GlassGlow.',
+          );
+          final midReport = _auditPaint(tester.renderObject<RenderBox>(finder));
+          expect(midReport.fractionalOpacityLayers, lessThanOrEqualTo(1));
+          expect(midReport.imageFilterLayers, 0);
+
+          await tester.pumpAndSettle();
+          expect(tester.binding.hasScheduledFrame, isFalse, reason: '$style');
 
           final ro = tester.renderObject<RenderBox>(finder);
           final report = _auditPaint(ro);
@@ -751,6 +779,11 @@ void main() {
             0,
             reason: '$style: expected 0 offscreen saveLayers while held.',
           );
+          expect(
+            find.descendant(of: finder, matching: find.byType(GlassGlow)),
+            findsNothing,
+            reason: '$style: GlassSwitch must not mount dead lazy GlassGlow.',
+          );
 
           final allowed = (Offset.zero & ro.size).inflate(48.0);
           for (final draw in report.blurredDraws) {
@@ -758,16 +791,6 @@ void main() {
               draw.rootBounds,
               allowed,
               reason: '$style: oversized blur draw $draw > $allowed.',
-            );
-          }
-
-          for (final glow in tester.widgetList<GlassGlow>(
-            find.descendant(of: finder, matching: find.byType(GlassGlow)),
-          )) {
-            expect(
-              glow.clipper,
-              isNotNull,
-              reason: '$style: GlassSwitch thumb GlassGlow must be clipped.',
             );
           }
 
@@ -779,14 +802,20 @@ void main() {
 
     testWidgets(
       'GlassSlider (iOS 27 and classic with custom glow) skips zero-alpha resting '
-      'thumbShadow blurs, pushes 0 saveLayers, and clips GlassGlow while held pressed',
+      'thumbShadow blurs, paints an active zero-blur clipped inline glow when enabled, '
+      'adds no OpacityLayer for the glow mid-ramp, and settles while held',
       (tester) async {
         for (final entry in <({
           GlassStyle style,
           Color? glowColor,
+          bool expectGlow,
         })>[
-          (style: GlassStyle.ios27, glowColor: null),
-          (style: GlassStyle.classic, glowColor: const Color(0x33FFFFFF)),
+          (style: GlassStyle.ios27, glowColor: null, expectGlow: false),
+          (
+            style: GlassStyle.classic,
+            glowColor: const Color(0x33FFFFFF),
+            expectGlow: true,
+          ),
         ]) {
           await tester.pumpWidget(
             _harness(
@@ -805,8 +834,25 @@ void main() {
 
           final finder = find.byType(GlassSlider);
           final gesture = await tester.startGesture(tester.getCenter(finder));
-          await tester.pump(const Duration(milliseconds: 250));
-          await tester.pump(const Duration(milliseconds: 250));
+
+          // Mid-ramp: thumb glow uses inline CustomPaint (0 extra OpacityLayer
+          // beyond materialContent's single intentional Impeller fade).
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(
+            find.descendant(of: finder, matching: find.byType(GlassGlow)),
+            findsNothing,
+          );
+          final midReport = _auditPaint(tester.renderObject<RenderBox>(finder));
+          expect(midReport.fractionalOpacityLayers, lessThanOrEqualTo(1));
+          expect(midReport.imageFilterLayers, 0);
+
+          await tester.pumpAndSettle();
+          expect(
+            tester.binding.hasScheduledFrame,
+            isFalse,
+            reason: '${entry.style}',
+          );
 
           final ro = tester.renderObject<RenderBox>(finder);
           final report = _auditPaint(ro);
@@ -828,24 +874,30 @@ void main() {
             reason:
                 '${entry.style}: expected 0 offscreen saveLayers while held.',
           );
+          if (entry.expectGlow) {
+            expect(
+              report.additiveGlowDraws,
+              isNotEmpty,
+              reason:
+                  '${entry.style}: expected active inline additive thumb glow draw.',
+            );
+            expect(
+              report.additiveGlowDraws.where((d) => d.hasMaskFilter),
+              isEmpty,
+            );
+          } else {
+            expect(report.additiveGlowDraws, isEmpty);
+          }
 
           final allowed = (Offset.zero & ro.size).inflate(48.0);
-          for (final draw in report.blurredDraws) {
+          for (final draw in [
+            ...report.blurredDraws,
+            ...report.additiveGlowDraws,
+          ]) {
             _expectRectWithin(
               draw.rootBounds,
               allowed,
-              reason: '${entry.style}: oversized blur draw $draw > $allowed.',
-            );
-          }
-
-          for (final glow in tester.widgetList<GlassGlow>(
-            find.descendant(of: finder, matching: find.byType(GlassGlow)),
-          )) {
-            expect(
-              glow.clipper,
-              isNotNull,
-              reason:
-                  '${entry.style}: GlassSlider thumb GlassGlow must be clipped.',
+              reason: '${entry.style}: oversized draw $draw > $allowed.',
             );
           }
 
@@ -892,11 +944,15 @@ void main() {
           final gesture = await tester.startGesture(
             Offset(rect.left + 40, rect.center.dy),
           );
-          await tester.pump(const Duration(milliseconds: 250));
-          await tester.pump(const Duration(milliseconds: 250));
-
+          await tester.pumpAndSettle();
           final ro = tester.renderObject<RenderBox>(finder);
+          expect(
+            tester.binding.hasScheduledFrame,
+            isFalse,
+            reason: 'scrollable=$scrollable',
+          );
           final report = _auditPaint(ro);
+          expect(report.imageFilterLayers, 0);
 
           expect(
             report.blurredDraws,
@@ -973,10 +1029,10 @@ void main() {
         final gesture = await tester.startGesture(
           Offset(rect.left + 48, rect.center.dy),
         );
-        await tester.pump(const Duration(milliseconds: 250));
-        await tester.pump(const Duration(milliseconds: 250));
+        await tester.pumpAndSettle();
 
         final barRo = tester.renderObject<RenderBox>(barFinder);
+        expect(tester.binding.hasScheduledFrame, isFalse);
         final report = _auditPaint(barRo);
 
         expect(report.additiveGlowDraws, isNotEmpty);
@@ -989,6 +1045,7 @@ void main() {
         expect(report.canvasSaveLayers, isEmpty);
         expect(report.fractionalOpacityLayers, 0);
         expect(report.saveLayerClips, lessThanOrEqualTo(1));
+        expect(report.imageFilterLayers, 0);
 
         final allowedGlow = (Offset.zero & barRo.size).inflate(20.0);
         for (final draw in report.additiveGlowDraws) {
@@ -1015,7 +1072,9 @@ void main() {
         final controller = TextEditingController();
         addTearDown(controller.dispose);
 
-        // 1. Default collapsed search pill uses PressAmbientLift with 0 OpacityLayer.
+        // 1. Default collapsed search pill uses PressAmbientLift with 0 OpacityLayer
+        // and settles with 0 scheduled frames; pressing the main searchable tab
+        // track keeps its glow bounded and free of MaskFilter.blur.
         await tester.pumpWidget(
           MaterialApp(
             home: Scaffold(
@@ -1039,20 +1098,47 @@ void main() {
         final searchPill = find.byKey(const ValueKey('pill-collapsed')).last;
         final gesture = await tester.startGesture(tester.getCenter(searchPill));
         await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
         final pillReport = _auditPaint(tester.renderObject(searchPill));
         expect(
           pillReport.draws.where((d) => d.kind == 'rect' && d.colorAlpha > 0),
           isNotEmpty,
           reason: 'Expected active PressAmbientLift fill rect while held.',
         );
-        expect(pillReport.fractionalOpacityLayers, 0);
-        expect(pillReport.canvasSaveLayers, isEmpty);
+        expect(pillReport.totalOffscreenSaveLayers, 0);
         expect(pillReport.blurredDraws, isEmpty);
         await gesture.cancel();
         await tester.pumpAndSettle();
 
+        final barRect = tester.getRect(find.byType(GlassTabBar));
+        final trackGesture = await tester.startGesture(
+          Offset(barRect.left + 48, barRect.center.dy),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        final barRo = tester.renderObject<RenderBox>(find.byType(GlassTabBar));
+        final trackReport = _auditPaint(barRo);
+        expect(trackReport.additiveGlowDraws, isNotEmpty);
+        expect(
+          trackReport.additiveGlowDraws.where((d) => d.hasMaskFilter),
+          isEmpty,
+        );
+        expect(trackReport.zeroAlphaBlurredDraws, isEmpty);
+        expect(trackReport.fractionalOpacityLayers, 0);
+        expect(trackReport.imageFilterLayers, 0);
+        expect(trackReport.saveLayerClips, lessThanOrEqualTo(1));
+        for (final draw in trackReport.additiveGlowDraws) {
+          _expectRectWithin(
+            draw.rootBounds,
+            (Offset.zero & barRo.size).inflate(20.0),
+            reason: 'Searchable tab track glow escaped bounds: $draw.',
+          );
+        }
+        await trackGesture.up();
+        await tester.pumpAndSettle();
+
         // 2. Expanded search pill and custom-glow collapsed/minimized pills all
-        // supply non-null clippers on their GlassGlow widgets.
+        // supply non-null clippers AND emit active, clipped, zero-blur glows on press.
         for (final isSearchActive in [false, true]) {
           await tester.pumpWidget(
             MaterialApp(
@@ -1086,6 +1172,33 @@ void main() {
                   'GlassTabBar.searchable (active=$isSearchActive) mounted an unclipped GlassGlow.',
             );
           }
+
+          final targetGlow = find.byType(GlassGlowLayer).last;
+          final glowRo = tester.renderObject<RenderBox>(targetGlow);
+          final press = await tester.startGesture(tester.getCenter(targetGlow));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 250));
+          final glowReport = _auditPaint(glowRo);
+          expect(
+            glowReport.additiveGlowDraws,
+            isNotEmpty,
+            reason:
+                'GlassTabBar.searchable (active=$isSearchActive): expected active pill glow.',
+          );
+          expect(
+            glowReport.additiveGlowDraws.where((d) => d.hasMaskFilter),
+            isEmpty,
+          );
+          for (final draw in glowReport.additiveGlowDraws) {
+            _expectRectWithin(
+              draw.rootBounds,
+              (Offset.zero & glowRo.size).inflate(1.0),
+              reason:
+                  'GlassTabBar.searchable (active=$isSearchActive) pill glow escaped layer bounds: $draw.',
+            );
+          }
+          await press.cancel();
+          await tester.pumpAndSettle();
         }
       },
     );
@@ -1114,6 +1227,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final triggerRo = tester.renderObject<RenderBox>(triggerFinder);
+        expect(tester.binding.hasScheduledFrame, isFalse);
         final triggerReport = _auditPaint(triggerRo);
         expect(triggerReport.additiveGlowDraws, isNotEmpty);
         expect(triggerReport.blurredDraws, isEmpty);
@@ -1152,37 +1266,74 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        final glowLayers = find.byType(GlassGlowLayer).evaluate().toList();
-        expect(glowLayers, isNotEmpty);
-        var recordedGlowDraws = 0;
-        for (final element in glowLayers) {
-          final layerRo = element.renderObject! as RenderBox;
-          final report = _auditPaint(layerRo);
-          recordedGlowDraws += report.additiveGlowDraws.length;
-          expect(
-            report.additiveGlowDraws.where((d) => d.hasMaskFilter),
-            isEmpty,
-            reason:
-                'GlassPullDownButton/GlassMenu glow must not use MaskFilter.blur.',
-          );
-          final allowed = (Offset.zero & layerRo.size).inflate(1.0);
-          for (final draw in report.additiveGlowDraws) {
-            _expectRectWithin(
-              draw.rootBounds,
-              allowed,
-              reason:
-                  'Menu platter glow primitive escaped layer bounds: $draw.',
-            );
-          }
-        }
-        expect(
-          recordedGlowDraws,
-          greaterThan(0),
-          reason:
-              'Expected active additive glow draw during continuous swipe over GlassPullDownButton menu.',
+        // Assert directly on the opened GlassMenu platter's GlassGlowLayer
+        // (distinct from the trigger button's own smaller layer).
+        final platterLayer = find.ancestor(
+          of: shareItem,
+          matching: find.byType(GlassGlowLayer),
         );
+        expect(platterLayer, findsOneWidget);
+        final platterRo = tester.renderObject<RenderBox>(platterLayer);
+        final platterReport = _auditPaint(platterRo);
+        expect(
+          platterReport.additiveGlowDraws,
+          isNotEmpty,
+          reason:
+              'Expected active additive glow draw specifically on the opened GlassMenu platter.',
+        );
+        expect(
+          platterReport.additiveGlowDraws.where((d) => d.hasMaskFilter),
+          isEmpty,
+          reason:
+              'GlassPullDownButton/GlassMenu platter glow must not use MaskFilter.blur.',
+        );
+        expect(platterReport.imageFilterLayers, 0);
+        final platterAllowed = (Offset.zero & platterRo.size).inflate(1.0);
+        for (final draw in platterReport.additiveGlowDraws) {
+          _expectRectWithin(
+            draw.rootBounds,
+            platterAllowed,
+            reason: 'Menu platter glow primitive escaped layer bounds: $draw.',
+          );
+        }
 
         await swipeGesture.cancel();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'GlassTextField clips its GlassGlow to widget.shape and emits 0 MaskFilter.blur while pressed',
+      (tester) async {
+        await tester.pumpWidget(
+          _harness(
+            const SizedBox(
+              width: 240,
+              child: GlassTextField(placeholder: 'Search'),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final glow = tester.widget<GlassGlow>(find.byType(GlassGlow));
+        expect(glow.clipper, isNotNull);
+
+        final layerFinder = find.byType(GlassGlowLayer);
+        final press = await tester.startGesture(tester.getCenter(layerFinder));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final layerRo = tester.renderObject<RenderBox>(layerFinder);
+        final report = _auditPaint(layerRo);
+        expect(report.additiveGlowDraws, isNotEmpty);
+        expect(report.blurredDraws, isEmpty);
+        for (final draw in report.additiveGlowDraws) {
+          _expectRectWithin(
+            draw.rootBounds,
+            (Offset.zero & layerRo.size).inflate(1.0),
+            reason: 'GlassTextField glow escaped bounds: $draw.',
+          );
+        }
+        await press.cancel();
         await tester.pumpAndSettle();
       },
     );
