@@ -85,13 +85,22 @@ void main() {
         expect(rect.center.dy, closeTo(400.0 - 75.0, 0.5));
 
         // AdaptiveGlass sits as a sibling overlay above RawMagnifier (never
-        // wrapped in an ancestor Opacity).
+        // wrapped in an ancestor Opacity) and uses non-pinching edge-only
+        // refraction (no paraxial fold/pinch across interior characters).
         final glassFinder = find.byType(AdaptiveGlass);
         expect(glassFinder, findsOneWidget);
         expect(
           find.ancestor(of: glassFinder, matching: find.byType(Opacity)),
           findsNothing,
         );
+        final glassSettings =
+            tester.widget<AdaptiveGlass>(glassFinder).settings;
+        expect(glassSettings.blur, 0.0);
+        expect(glassSettings.frost, 0.0);
+        expect(glassSettings.refractiveIndex, lessThanOrEqualTo(1.10));
+        expect(glassSettings.lensWarp, isNotNull);
+        expect(glassSettings.lensWarp!.displacement, closeTo(-4.5, 0.01));
+        expect(glassSettings.lensWarp!.bevel, closeTo(10.0, 0.01));
       },
     );
 

@@ -343,34 +343,58 @@ class _GlassTextMagnifierState extends State<GlassTextMagnifier>
     final isPremium = quality == GlassQuality.premium;
 
     final base = switch (style) {
-      GlassStyle.ios27 => LiquidGlassSettings.ios27Indicator.copyWith(
-          blur: 0.0,
-          frost: 0.0,
-          thickness: 28.0,
-          refractiveIndex: 1.24,
-          chromaticAberration: isPremium ? 0.22 : 0.0,
-          rimLight: 1.0,
-          rimShade: 1.0,
-          rimShadeEnds: 0.56,
-        ),
-      GlassStyle.ios26 => LiquidGlassSettings.ios26Indicator.copyWith(
-          blur: 0.0,
-          frost: 0.0,
-          thickness: 26.0,
-          refractiveIndex: 1.22,
-          chromaticAberration: isPremium ? 0.18 : 0.0,
-          rimLight: 1.0,
-          rimShade: 1.0,
-          rimShadeEnds: 0.56,
-        ),
+      GlassStyle.ios27 => LiquidGlassSettings.ios27Indicator
+          .copyWith(
+            blur: 0.0,
+            frost: 0.0,
+            thickness: 16.0,
+            refractiveIndex: 1.07,
+            chromaticAberration: 0.0,
+            rimLight: 1.0,
+            rimShade: 1.0,
+            rimShadeEnds: 0.56,
+          )
+          .copyWithLensWarp(
+            isPremium
+                ? (
+                    displacement: -4.5,
+                    bevel: 10.0,
+                    ovalization: 0.35,
+                    aberration: 1.4,
+                    aberrationBand: 8.0,
+                  )
+                : null,
+          ),
+      GlassStyle.ios26 => LiquidGlassSettings.ios26Indicator
+          .copyWith(
+            blur: 0.0,
+            frost: 0.0,
+            thickness: 16.0,
+            refractiveIndex: 1.07,
+            chromaticAberration: 0.0,
+            rimLight: 1.0,
+            rimShade: 1.0,
+            rimShadeEnds: 0.56,
+          )
+          .copyWithLensWarp(
+            isPremium
+                ? (
+                    displacement: -4.5,
+                    bevel: 10.0,
+                    ovalization: 0.35,
+                    aberration: 1.2,
+                    aberrationBand: 7.5,
+                  )
+                : null,
+          ),
       GlassStyle.classic => LiquidGlassSettings(
           glassColor: isDark
               ? const Color.from(alpha: 0.06, red: 1, green: 1, blue: 1)
               : const Color.from(alpha: 0.08, red: 1, green: 1, blue: 1),
           blur: 0.0,
-          thickness: 20.0,
-          refractiveIndex: 1.25,
-          chromaticAberration: isPremium ? 0.35 : 0.0,
+          thickness: 16.0,
+          refractiveIndex: 1.08,
+          chromaticAberration: isPremium ? 0.20 : 0.0,
           lightIntensity: isPremium ? 1.4 : 0.0,
           ambientStrength: 0.15,
         ),
