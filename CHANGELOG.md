@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassSegmentedControl.scrollable` pill fits the selected label (#633):** Under the native lens (`GlassQuality.premium`, from 1.24.0) each segment was measured in its unselected style once the pill was up, so after a list change a wider selected style (a bolder weight) no longer fit its pill: the label ellipsized ("Wed 1…"), and a short one ("3h") disappeared, leaving an empty pill. Each scrollable segment is now as wide as its label in whichever style is wider, so its width no longer changes with the selection: the pill always fits the selected label, including right after a tap, where it had been measured while that segment was unselected (on every path).
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.

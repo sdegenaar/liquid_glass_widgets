@@ -1025,8 +1025,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             )
         ? configuredLens
         : null;
-    final bool useNativeLensForBase = nativeLens != null &&
-        (!widget.isScrollable || _indWidthSpring.value > 0);
+    // The scrollable strip's base row is invisible under the native lens
+    // (measurement, hit-testing and semantics only), so it keeps the
+    // selected style: its cells are sized for either style anyway (see
+    // [_sizedForEitherStyle]).
+    final bool useNativeLensForBase =
+        nativeLens != null && !widget.isScrollable;
 
     final Widget tabLabels = _buildTabLabels(
       useNativeLensForBase ? unselectedLabelStyle : selectedLabelStyle,
@@ -1308,6 +1312,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                                 unselectedLabelStyle,
                                                 unselectedIconColor,
                                                 paintDividers: true,
+                                                selectedStyle:
+                                                    selectedLabelStyle,
+                                                unselectedStyle:
+                                                    unselectedLabelStyle,
                                               ),
                                             ),
                                           ),
@@ -1417,6 +1425,9 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                               activeSelectedStyle,
                                               activeSelectedIconColor,
                                               paintDividers: false,
+                                              selectedStyle: selectedLabelStyle,
+                                              unselectedStyle:
+                                                  unselectedLabelStyle,
                                             ),
                                           ),
                                         ),
@@ -1540,6 +1551,14 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             padding: widget.labelPadding,
           ),
         );
+        if (widget.isScrollable) {
+          cell = _sizedForEitherStyle(
+            tab,
+            cell,
+            selectedStyle: selectedStyle,
+            unselectedStyle: unselectedStyle,
+          );
+        }
         if (_morphing &&
             (_morphEntering!.contains(index) ||
                 _morphExiting!.contains(index))) {
@@ -1603,6 +1622,44 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     );
   }
 
+  /// Lays [cell] out as wide as [tab] is in whichever of [selectedStyle] and
+  /// [unselectedStyle] is wider, so a scrollable segment keeps its width
+  /// when the selection moves. The measured widths then hold after a tap,
+  /// and the pill — and the native lens's selected-style copy of the strip,
+  /// laid out in those widths — always fits the selected label.
+  Widget _sizedForEitherStyle(
+    GlassSegment tab,
+    Widget cell, {
+    required TextStyle selectedStyle,
+    required TextStyle unselectedStyle,
+  }) {
+    Widget sizer(TextStyle style) => TabBarItem(
+          tab: tab,
+          isSelected: false,
+          onTap: _noop,
+          onTapDown: _noop,
+          labelStyle: style,
+          iconColor: const Color(0x00000000),
+          iconSize: widget.iconSize,
+          padding: widget.labelPadding,
+        );
+    // An IndexedStack lays every child out and takes the largest size, but
+    // paints, hit-tests, focuses, reads and shows finders only [cell]: the
+    // two sizers just size it.
+    return IndexedStack(
+      index: 2,
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        sizer(selectedStyle),
+        sizer(unselectedStyle),
+        Positioned.fill(child: cell),
+      ],
+    );
+  }
+
+  static void _noop() {}
+
   /// Non-interactive visual copy of the scrollable segment strip used for both
   /// the inverse-clipped unselected layer (`paintDividers: true`) and the
   /// [LensContentWarp] selected overlay (`paintDividers: false`). Omits
@@ -1612,6 +1669,8 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     TextStyle labelStyle,
     Color iconColor, {
     required bool paintDividers,
+    required TextStyle selectedStyle,
+    required TextStyle unselectedStyle,
   }) {
     final tabs = _renderTabs;
     final hasMeasuredWidths = !_morphing && _tabWidths.length == tabs.length;
@@ -1658,6 +1717,16 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             child: content,
           ),
         );
+        // Until the widths are measured (a re-grid morph), size each cell
+        // as the base row does, or the copy drifts from it cell by cell.
+        if (!hasMeasuredWidths) {
+          cell = _sizedForEitherStyle(
+            tab,
+            cell,
+            selectedStyle: selectedStyle,
+            unselectedStyle: unselectedStyle,
+          );
+        }
         if (_morphing &&
             (_morphEntering!.contains(index) ||
                 _morphExiting!.contains(index))) {
