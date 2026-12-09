@@ -4,6 +4,7 @@ import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/types/glass_interaction_behavior.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
+import '../overlays/glass_edit_menu.dart';
 import '../shared/glass_solid_surface.dart';
 import 'glass_text_field.dart';
 
@@ -29,6 +30,7 @@ class GlassPasswordField extends StatefulWidget {
     this.autocorrect = false,
     this.enableSuggestions = false,
     this.selectionControls,
+    this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -93,6 +95,10 @@ class GlassPasswordField extends StatefulWidget {
   /// Optional custom text selection handle and toolbar controls.
   /// Mirrors [GlassTextField.selectionControls].
   final TextSelectionControls? selectionControls;
+
+  /// Optional custom text selection / edit menu builder.
+  /// Mirrors [GlassTextField.contextMenuBuilder].
+  final EditableTextContextMenuBuilder? contextMenuBuilder;
 
   /// Style for the text.
   final TextStyle? textStyle;
@@ -185,6 +191,7 @@ class _GlassPasswordFieldState extends State<GlassPasswordField> {
       autocorrect: widget.autocorrect,
       enableSuggestions: widget.enableSuggestions,
       selectionControls: widget.selectionControls,
+      contextMenuBuilder: widget.contextMenuBuilder,
       textStyle: widget.textStyle,
       placeholderStyle: widget.placeholderStyle,
       padding: widget.padding,

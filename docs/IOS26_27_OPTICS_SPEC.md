@@ -56,15 +56,15 @@ Every optical or component addition in this package must preserve these engine g
 
 The subsections below provide implementation briefs for the remaining items linked from [`ROADMAP.md`](ROADMAP.md).
 
-### GlassEditMenu
+### GlassEditMenu *(Shipped in `v1.27.0`)*
 - **Apple equivalent:** `UIEditMenuInteraction`
 - **Target files:** `lib/widgets/overlays/glass_edit_menu.dart` (exported via [`lib/liquid_glass_widgets.dart`](../lib/liquid_glass_widgets.dart)).
 - **API shape:**
   - Drop-in `CupertinoTextField(contextMenuBuilder: GlassEditMenu.builder)` and `SelectableRegion` integration.
   - `GlassEditMenu.buttonItems(...)` and declarative `GlassEditMenu(anchors:, items:)`.
 - **Geometry & Motion:**
-  - `46 pt` tall horizontal glass capsule positioned `15 pt` above (or auto-flipped below) the selection anchor rect, clamped inside safe areas.
-  - Pagination chevrons (`‹` / `›`) for wide item lists, plus an overflow chevron that liquid-morphs via `GlassMorphController` into a `250 pt` vertical `GlassMenu` with Cut / Copy / Paste header tiles.
+  - `44 pt` tall (`r = 22 pt`) horizontal glass capsule (`_UIEditMenuListView`, `15 pt` regular labels, `16 pt` cell padding, `18 pt` vertical hairline dividers between actions) positioned `15 pt` above (or auto-flipped below) the selection anchor rect, clamped inside safe areas and above keyboard `viewInsets`.
+  - Circular `36 × 36 pt` (`r = 18 pt`) tinted chevron buttons (`_UIEditMenuPageButton`) for horizontal pagination (`GlassEditMenuOverflowMode.paginate`) or spring-morphing into a trailing-aligned `250 pt` (`r = 32 pt`) vertical menu (`_UIContextMenuListView`, `42 pt` rows, `17 pt` labels) with `Escape` collapse.
   - Spring show/hide (`ω ≈ 22.8 rad/s` open, `19.1 rad/s` close, `ζ = 0.85`), respecting `MediaQuery.disableAnimations`.
 - **Requirements:** Full RTL layout, keyboard navigation, semantics, and `premium` / `standard` / `minimal` quality tiers.
 

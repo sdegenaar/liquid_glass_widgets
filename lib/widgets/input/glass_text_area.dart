@@ -4,6 +4,7 @@ import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/types/glass_interaction_behavior.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
+import '../overlays/glass_edit_menu.dart';
 import 'glass_text_field.dart';
 
 /// A multi-line glass text area.
@@ -32,6 +33,7 @@ class GlassTextArea extends StatelessWidget {
     this.autocorrect = true,
     this.enableSuggestions = true,
     this.selectionControls,
+    this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.all(16),
@@ -109,6 +111,10 @@ class GlassTextArea extends StatelessWidget {
   /// Optional custom text selection handle and toolbar controls.
   /// Mirrors [GlassTextField.selectionControls].
   final TextSelectionControls? selectionControls;
+
+  /// Optional custom text selection / edit menu builder.
+  /// Mirrors [GlassTextField.contextMenuBuilder].
+  final EditableTextContextMenuBuilder? contextMenuBuilder;
 
   /// Text style.
   final TextStyle? textStyle;
@@ -197,6 +203,7 @@ class GlassTextArea extends StatelessWidget {
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
       selectionControls: selectionControls,
+      contextMenuBuilder: contextMenuBuilder,
       textStyle: textStyle,
       placeholderStyle: placeholderStyle,
       padding: padding,
