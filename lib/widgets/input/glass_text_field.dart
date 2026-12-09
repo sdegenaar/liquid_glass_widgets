@@ -5,6 +5,7 @@ import '../../src/types/glass_interaction_behavior.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
 import '../overlays/glass_edit_menu.dart';
+import '../overlays/glass_text_magnifier.dart';
 import '../shared/adaptive_glass.dart';
 import '../shared/glass_focus_region.dart';
 import '../shared/glass_solid_surface.dart';
@@ -97,6 +98,7 @@ class GlassTextField extends StatefulWidget {
     this.enableSuggestions = true,
     this.selectionControls,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -148,6 +150,7 @@ class GlassTextField extends StatefulWidget {
     this.enableSuggestions = true,
     this.selectionControls,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -290,6 +293,16 @@ class GlassTextField extends StatefulWidget {
   /// Pass [GlassEditMenu.builder] to force the Flutter Liquid Glass edit menu
   /// on every platform, or `null` to disable the context menu entirely.
   final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Configuration for the text selection magnifier loupe shown while dragging
+  /// the caret or selection handles on mobile touch platforms.
+  ///
+  /// Defaults to [GlassTextMagnifier.adaptiveConfiguration], rendering an
+  /// iOS 27 Liquid Glass refraction loupe (`115 × 85 pt`, `1.25×` magnification,
+  /// zero flat blue border) instead of Flutter's legacy iOS 18
+  /// [CupertinoTextMagnifier]. Pass [TextMagnifierConfiguration.disabled] to
+  /// disable magnification.
+  final TextMagnifierConfiguration? magnifierConfiguration;
 
   /// Called when the user taps outside the text field.
   ///
@@ -773,6 +786,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
             enableSuggestions: widget.enableSuggestions,
             selectionControls: widget.selectionControls,
             contextMenuBuilder: widget.contextMenuBuilder,
+            magnifierConfiguration: widget.magnifierConfiguration,
             style: defaultTextStyle.merge(widget.textStyle),
             placeholder: widget.placeholder,
             placeholderStyle:

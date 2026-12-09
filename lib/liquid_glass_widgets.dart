@@ -122,6 +122,7 @@ export 'widgets/overlays/glass_confirmation_dialog.dart';
 export 'widgets/overlays/glass_context_menu.dart';
 export 'widgets/overlays/glass_dialog.dart';
 export 'widgets/overlays/glass_edit_menu.dart';
+export 'widgets/overlays/glass_text_magnifier.dart';
 export 'widgets/overlays/glass_full_screen_cover.dart';
 export 'widgets/overlays/glass_menu.dart';
 export 'widgets/overlays/glass_menu_item.dart';

@@ -1423,6 +1423,7 @@ class SearchPillState extends State<SearchPill> {
               autocorrect: config.autocorrect,
               enableSuggestions: config.enableSuggestions,
               contextMenuBuilder: config.contextMenuBuilder,
+              magnifierConfiguration: config.magnifierConfiguration,
               style: effectiveTextStyle,
               // When null, Flutter's standard cursor-color resolution
               // kicks in (textSelectionTheme → Cupertino primaryColor
