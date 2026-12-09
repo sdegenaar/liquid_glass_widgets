@@ -151,6 +151,7 @@ export 'widgets/surfaces/glass_app_bar.dart';
 export 'widgets/surfaces/glass_bar_item.dart';
 export 'widgets/surfaces/glass_navigation_shell.dart'
     show
+        GlassNavigationHistoryObserver,
         GlassNavigationShell,
         GlassNavigationShellState,
         GlassNavBarRegistration;
