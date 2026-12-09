@@ -4,6 +4,8 @@ import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/types/glass_interaction_behavior.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
+import '../overlays/glass_edit_menu.dart';
+import '../overlays/glass_text_magnifier.dart';
 import 'glass_text_field.dart';
 
 /// A multi-line glass text area.
@@ -32,6 +34,8 @@ class GlassTextArea extends StatelessWidget {
     this.autocorrect = true,
     this.enableSuggestions = true,
     this.selectionControls,
+    this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
     this.padding = const EdgeInsets.all(16),
@@ -109,6 +113,14 @@ class GlassTextArea extends StatelessWidget {
   /// Optional custom text selection handle and toolbar controls.
   /// Mirrors [GlassTextField.selectionControls].
   final TextSelectionControls? selectionControls;
+
+  /// Optional custom text selection / edit menu builder.
+  /// Mirrors [GlassTextField.contextMenuBuilder].
+  final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Optional custom text selection magnifier configuration.
+  /// Mirrors [GlassTextField.magnifierConfiguration].
+  final TextMagnifierConfiguration? magnifierConfiguration;
 
   /// Text style.
   final TextStyle? textStyle;
@@ -197,6 +209,8 @@ class GlassTextArea extends StatelessWidget {
       autocorrect: autocorrect,
       enableSuggestions: enableSuggestions,
       selectionControls: selectionControls,
+      contextMenuBuilder: contextMenuBuilder,
+      magnifierConfiguration: magnifierConfiguration,
       textStyle: textStyle,
       placeholderStyle: placeholderStyle,
       padding: padding,

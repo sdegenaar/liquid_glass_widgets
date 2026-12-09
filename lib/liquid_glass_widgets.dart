@@ -121,6 +121,8 @@ export 'widgets/overlays/glass_action_sheet.dart';
 export 'widgets/overlays/glass_confirmation_dialog.dart';
 export 'widgets/overlays/glass_context_menu.dart';
 export 'widgets/overlays/glass_dialog.dart';
+export 'widgets/overlays/glass_edit_menu.dart';
+export 'widgets/overlays/glass_text_magnifier.dart';
 export 'widgets/overlays/glass_full_screen_cover.dart';
 export 'widgets/overlays/glass_menu.dart';
 export 'widgets/overlays/glass_menu_item.dart';
@@ -150,6 +152,7 @@ export 'widgets/surfaces/glass_app_bar.dart';
 export 'widgets/surfaces/glass_bar_item.dart';
 export 'widgets/surfaces/glass_navigation_shell.dart'
     show
+        GlassNavigationHistoryObserver,
         GlassNavigationShell,
         GlassNavigationShellState,
         GlassNavBarRegistration;
