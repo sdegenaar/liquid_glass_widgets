@@ -184,7 +184,7 @@ void main() {
       expect(find.byType(AdaptiveGlass), findsNothing);
     });
 
-    testWidgets('renders 46pt pill 15pt above primaryAnchor when space allows',
+    testWidgets('renders 44pt pill 15pt above primaryAnchor when space allows',
         (tester) async {
       await tester.pumpWidget(
         wrapApp(
@@ -318,6 +318,7 @@ void main() {
             anchors: const TextSelectionToolbarAnchors(
               primaryAnchor: Offset(200, 300),
             ),
+            maxWidth: 380,
             items: [
               GlassEditMenuItem(
                 label: 'Copy',
@@ -403,7 +404,7 @@ void main() {
     });
 
     testWidgets(
-        'overflow menu mode morphs pill to 250pt vertical menu with header tiles and collapses on Escape',
+        'overflow menu mode morphs pill to trailing-aligned 250pt vertical menu and collapses on Escape',
         (tester) async {
       final tapped = <String>[];
       var dismissed = false;
@@ -421,22 +422,24 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Resting pill shows overflow chevron and has 46pt height.
+      // Resting pill shows overflow chevron and has 44pt height.
       expect(find.byIcon(CupertinoIcons.chevron_right), findsOneWidget);
+      final restingRect = tester.getRect(find.byType(AdaptiveGlass));
       expect(
-        tester.getSize(find.byType(AdaptiveGlass)).height,
+        restingRect.height,
         closeTo(GlassEditMenu.kPillHeight, 0.5),
       );
 
-      // Tap overflow chevron to morph into 250pt vertical menu.
+      // Tap overflow chevron to morph into 250pt vertical menu pinned to pill's trailing edge.
       await tester.tap(find.byIcon(CupertinoIcons.chevron_right));
       await tester.pumpAndSettle();
 
-      final expandedSize = tester.getSize(find.byType(AdaptiveGlass));
-      expect(expandedSize.width, closeTo(GlassEditMenu.kDefaultMenuWidth, 0.5));
-      expect(expandedSize.height, greaterThan(GlassEditMenu.kPillHeight * 2));
+      final expandedRect = tester.getRect(find.byType(AdaptiveGlass));
+      expect(expandedRect.width, closeTo(GlassEditMenu.kDefaultMenuWidth, 0.5));
+      expect(expandedRect.height, greaterThan(GlassEditMenu.kPillHeight * 2));
+      expect(expandedRect.right, closeTo(restingRect.right, 1.0));
 
-      // Header tiles (Cut, Copy, Paste) and overflow rows (Translate, Share, Delete) visible.
+      // All actions render as clean vertical rows.
       expect(find.text('Cut'), findsOneWidget);
       expect(find.text('Copy'), findsOneWidget);
       expect(find.text('Paste'), findsOneWidget);

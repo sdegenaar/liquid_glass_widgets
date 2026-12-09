@@ -17,14 +17,15 @@ import '../shared/glass_accessibility_scope.dart';
 /// Controls how [GlassEditMenu] handles actions that exceed the horizontal
 /// pill's maximum width.
 enum GlassEditMenuOverflowMode {
-  /// Displays a trailing overflow chevron (`›` in LTR, `‹` in RTL) that
-  /// smoothly morphs the `46 pt` horizontal pill into a vertical Liquid Glass
-  /// menu platter (with a compact Cut / Copy / Paste header tile row when
-  /// applicable), matching iOS 26/27 `UIEditMenuInteraction`.
+  /// Displays a trailing circular overflow chevron (`›` in LTR, `‹` in RTL)
+  /// that smoothly morphs the `44 pt` horizontal pill into a trailing-aligned
+  /// `250 pt` vertical Liquid Glass menu platter (`_UIContextMenuListView`,
+  /// `32 pt` corner radius, `42 pt` rows, `17 pt` labels), matching iOS 26/27
+  /// `UIEditMenuInteraction`.
   menu,
 
-  /// Splits overflowing items across horizontal pages navigated with `‹` and
-  /// `›` chevrons inside the `46 pt` pill.
+  /// Splits overflowing items across horizontal pages navigated with circular
+  /// `‹` and `›` chevrons inside the `44 pt` pill.
   paginate,
 }
 
@@ -77,13 +78,11 @@ class GlassEditMenuItem {
   /// When null, the item is rendered disabled.
   final VoidCallback? onPressed;
 
-  /// Optional icon shown in expanded vertical overflow rows and quick-action
-  /// header tiles.
+  /// Optional icon shown trailing on expanded vertical overflow rows.
   final Widget? icon;
 
   /// Optional Flutter [ContextMenuButtonType] identifying standard editing
-  /// commands (used to group Cut / Copy / Paste into compact header tiles when
-  /// the overflow menu expands).
+  /// commands.
   final ContextMenuButtonType? type;
 
   /// Whether this action is destructive (e.g. Delete), rendered in red.
@@ -143,10 +142,12 @@ class GlassEditMenuItem {
 /// An iOS 26/27 Liquid Glass text-selection and contextual edit menu matching
 /// UIKit's `UIEditMenuInteraction`.
 ///
-/// Renders as a `46 pt` floating stadium Liquid Glass capsule anchored `15 pt`
+/// Renders as a `44 pt` floating stadium Liquid Glass capsule anchored `15 pt`
 /// above the selection (automatically flipping below when near the top safe
-/// area), with horizontal pagination (`‹` / `›`) or a trailing overflow chevron
-/// that spring-morphs into a `250 pt` vertical Liquid Glass menu platter.
+/// area), calibrated against live iOS 27 `_UIEditMenuListView` /
+/// `_UIContextMenuListView`, with circular `36 × 36 pt` pagination (`‹` / `›`)
+/// or overflow chevron that spring-morphs into a trailing-aligned `250 pt`
+/// vertical Liquid Glass menu platter.
 ///
 /// ## Drop-in usage with text fields
 ///
@@ -263,17 +264,20 @@ class GlassEditMenu extends StatefulWidget {
         _buttonItems = selectableRegionState.contextMenuButtonItems,
         _extraItems = extraItems;
 
-  /// Height of the resting horizontal Liquid Glass edit pill (`46 pt`).
-  static const double kPillHeight = 46.0;
+  /// Height of the resting horizontal Liquid Glass edit pill (`44 pt`,
+  /// calibrated against iOS 27 `_UIEditMenuListView`).
+  static const double kPillHeight = 44.0;
 
-  /// Corner radius of the resting stadium pill (`23 pt`).
+  /// Corner radius of the resting stadium pill (`22 pt`).
   static const double kPillRadius = kPillHeight / 2.0;
 
-  /// Default width of the expanded vertical overflow menu (`250 pt`).
+  /// Default width of the expanded vertical overflow menu (`250 pt`, matching
+  /// iOS 27 `_UIContextMenuListView`).
   static const double kDefaultMenuWidth = 250.0;
 
-  /// Corner radius of the expanded vertical overflow menu (`26 pt`).
-  static const double kMenuBorderRadius = 26.0;
+  /// Corner radius of the expanded vertical overflow menu (`32 pt`, matching
+  /// iOS 27 `_UIContextMenuListView` and `GlassMenu`).
+  static const double kMenuBorderRadius = 32.0;
 
   /// Default vertical separation between the selection anchor and the menu
   /// (`15 pt`).
@@ -282,8 +286,10 @@ class GlassEditMenu extends StatefulWidget {
   /// Default horizontal safe-area edge margin (`8 pt`).
   static const double kDefaultEdgePadding = 8.0;
 
-  /// Default maximum horizontal pill width before paginating or overflowing.
-  static const double kDefaultMaxPillWidth = 340.0;
+  /// Default maximum horizontal pill width before paginating or overflowing
+  /// (`356 pt`, matching iOS 27 so `Cut | Copy | Paste | Select All >` fits
+  /// cleanly on standard iPhone widths).
+  static const double kDefaultMaxPillWidth = 356.0;
 
   /// Adaptive `contextMenuBuilder` recommended as the default for editable
   /// text fields.
@@ -350,11 +356,11 @@ class GlassEditMenu extends StatefulWidget {
   /// enclosing [GlassAdaptiveScope].
   final GlassQuality? quality;
 
-  /// Optional maximum horizontal width of the `46 pt` pill before paginating
-  /// or showing the overflow chevron.
+  /// Optional maximum horizontal width of the `44 pt` pill before paginating
+  /// or showing the circular overflow chevron.
   ///
   /// Always further clamped to the available viewport safe width. Defaults to
-  /// `min(340 pt, viewportSafeWidth)`.
+  /// `min(356 pt, viewportSafeWidth)`.
   final double? maxWidth;
 
   /// Width of the expanded vertical overflow menu platter. Defaults to `250 pt`.
@@ -390,13 +396,14 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     damping: 38.76,
   );
 
-  static const double _kItemHorizontalPadding = 14.0;
+  static const double _kItemHorizontalPadding = 16.0;
+  static const double _kPillOuterInset = 4.0;
   static const double _kMinItemWidth = 44.0;
-  static const double _kChevronWidth = 40.0;
+  static const double _kChevronButtonSize = 36.0;
+  static const double _kChevronSlotWidth = 44.0;
   static const double _kDividerWidth = 1.0;
-  static const double _kHeaderTileHeight = 58.0;
-  static const double _kVerticalRowHeight = 44.0;
-  static const double _kVerticalMenuPadding = 8.0;
+  static const double _kVerticalRowHeight = 42.0;
+  static const double _kVerticalMenuPadding = 10.0;
 
   late final SingleSpringController _openController;
   late final SingleSpringController _expandController;
@@ -505,15 +512,19 @@ class _GlassEditMenuState extends State<GlassEditMenu>
   ) {
     final textDirection = Directionality.of(context);
     final textScaler = MediaQuery.textScalerOf(context);
+    // Merge ambient DefaultTextStyle (e.g. CupertinoSystemText / SF Pro on iOS)
+    // so TextPainter measures the exact font glyphs rendered by Text.
+    final effectiveStyle = DefaultTextStyle.of(context).style.merge(labelStyle);
     final widths = <double>[];
     for (final item in items) {
       final painter = TextPainter(
-        text: TextSpan(text: item.label, style: labelStyle),
+        text: TextSpan(text: item.label, style: effectiveStyle),
         maxLines: 1,
         textDirection: textDirection,
         textScaler: textScaler,
       )..layout(maxWidth: maxItemWidth);
-      final natural = painter.width + _kItemHorizontalPadding * 2;
+      final natural =
+          painter.width.ceilToDouble() + _kItemHorizontalPadding * 2 + 1.0;
       painter.dispose();
       widths.add(natural.clamp(_kMinItemWidth, maxItemWidth));
     }
@@ -533,7 +544,8 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     required bool overflowToMenu,
   }) {
     // Check if everything fits on a single page with zero chevrons.
-    final totalAll = widths.fold<double>(0.0, (sum, w) => sum + w) +
+    final totalAll = _kPillOuterInset * 2 +
+        widths.fold<double>(0.0, (sum, w) => sum + w) +
         math.max(0, items.length - 1) * _kDividerWidth;
     if (totalAll <= maxPillWidth || items.length <= 1) {
       final singleWidth = math.min(totalAll, maxPillWidth);
@@ -545,10 +557,11 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     }
 
     if (overflowToMenu) {
-      // Fit as many items as possible alongside the trailing overflow chevron.
+      // Fit as many items as possible alongside the circular trailing overflow
+      // chevron (no divider before the circular button, matching iOS 27).
       final budget = math.max(
         _kMinItemWidth,
-        maxPillWidth - _kChevronWidth - _kDividerWidth,
+        maxPillWidth - _kPillOuterInset - _kChevronSlotWidth,
       );
       final firstPage = <int>[];
       var used = 0.0;
@@ -563,7 +576,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
       }
       final pillWidth = math.min(
         maxPillWidth,
-        used + _kDividerWidth + _kChevronWidth,
+        _kPillOuterInset + used + _kChevronSlotWidth,
       );
       return _EditMenuLayoutPlan(
         pages: <List<int>>[firstPage],
@@ -578,7 +591,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     var cursor = 0;
     while (cursor < items.length) {
       final isFirst = pages.isEmpty;
-      final leadingReserve = isFirst ? 0.0 : _kChevronWidth + _kDividerWidth;
+      final leadingReserve = isFirst ? _kPillOuterInset : _kChevronSlotWidth;
 
       // Test if all remaining items fit on this final page (no trailing chevron).
       var remainingSum = 0.0;
@@ -586,16 +599,16 @@ class _GlassEditMenuState extends State<GlassEditMenu>
         if (i > cursor) remainingSum += _kDividerWidth;
         remainingSum += widths[i];
       }
-      if (leadingReserve + remainingSum <= maxPillWidth) {
+      if (leadingReserve + remainingSum + _kPillOuterInset <= maxPillWidth) {
         pages.add(
           List<int>.generate(items.length - cursor, (i) => cursor + i),
         );
-        pageWidths.add(leadingReserve + remainingSum);
+        pageWidths.add(leadingReserve + remainingSum + _kPillOuterInset);
         break;
       }
 
       // Otherwise reserve space for the trailing chevron as well.
-      const trailingReserve = _kChevronWidth + _kDividerWidth;
+      const trailingReserve = _kChevronSlotWidth;
       final budget = math.max(
         _kMinItemWidth,
         maxPillWidth - leadingReserve - trailingReserve,
@@ -625,45 +638,12 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     );
   }
 
-  /// Splits items into optional Cut/Copy/Paste quick-action header tiles and
-  /// vertical menu rows when expanding into the `250 pt` vertical menu.
-  ({List<GlassEditMenuItem> headerTiles, List<GlassEditMenuItem> rows})
-      _partitionVerticalMenu(List<GlassEditMenuItem> items) {
-    const quickTypes = <ContextMenuButtonType>{
-      ContextMenuButtonType.cut,
-      ContextMenuButtonType.copy,
-      ContextMenuButtonType.paste,
-    };
-    final quick = <GlassEditMenuItem>[];
-    final rest = <GlassEditMenuItem>[];
-    for (final item in items) {
-      if (item.type != null && quickTypes.contains(item.type)) {
-        quick.add(item);
-      } else {
-        rest.add(item);
-      }
-    }
-    if (quick.length >= 2) {
-      return (headerTiles: quick, rows: rest);
-    }
-    return (headerTiles: const <GlassEditMenuItem>[], rows: items);
-  }
-
   double _computeVerticalMenuHeight(
-    ({
-      List<GlassEditMenuItem> headerTiles,
-      List<GlassEditMenuItem> rows
-    }) partition,
+    List<GlassEditMenuItem> items,
     double maxHeight,
   ) {
-    var height = _kVerticalMenuPadding * 2;
-    if (partition.headerTiles.isNotEmpty) {
-      height += _kHeaderTileHeight;
-      if (partition.rows.isNotEmpty) {
-        height += 9.0; // divider + breathing room
-      }
-    }
-    height += partition.rows.length * _kVerticalRowHeight;
+    final height =
+        _kVerticalMenuPadding * 2 + items.length * _kVerticalRowHeight;
     return height.clamp(GlassEditMenu.kPillHeight, maxHeight);
   }
 
@@ -705,21 +685,25 @@ class _GlassEditMenuState extends State<GlassEditMenu>
         ? CupertinoColors.systemRed.darkColor
         : CupertinoColors.systemRed.color;
     final dividerColor =
-        isDark ? const Color(0x26FFFFFF) : const Color(0x1F000000);
+        isDark ? const Color(0x22FFFFFF) : const Color(0x18000000);
     final highlightColor =
         isDark ? const Color(0x22FFFFFF) : const Color(0x14000000);
+    final chevronFillColor =
+        isDark ? const Color(0x1AFFFFFF) : const Color(0x0E000000);
 
-    final pillLabelStyle = TextStyle(
-      fontSize: 15.0,
-      fontWeight: FontWeight.w400,
-      letterSpacing: -0.24,
-      color: labelColor,
-      decoration: TextDecoration.none,
-    );
+    final pillLabelStyle = DefaultTextStyle.of(context).style.merge(
+          TextStyle(
+            fontSize: 15.0,
+            fontWeight: FontWeight.w400,
+            letterSpacing: -0.24,
+            color: labelColor,
+            decoration: TextDecoration.none,
+          ),
+        );
 
     final maxItemWidth = math.max(
       _kMinItemWidth,
-      maxPillWidth - _kChevronWidth - _kDividerWidth,
+      maxPillWidth - _kChevronSlotWidth - _kPillOuterInset,
     );
     final itemWidths =
         _measureItemWidths(context, items, pillLabelStyle, maxItemWidth);
@@ -739,8 +723,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     final showTrailingChevron =
         overflowToMenu ? plan.hasOverflow : safePage < plan.pages.length - 1;
 
-    final partition = _partitionVerticalMenu(items);
-    final verticalHeight = _computeVerticalMenuHeight(partition, maxMenuHeight);
+    final verticalHeight = _computeVerticalMenuHeight(items, maxMenuHeight);
 
     final effectiveQuality = GlassThemeHelpers.resolveQuality(
       context,
@@ -764,6 +747,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
       destructiveColor: destructiveColor,
       dividerColor: dividerColor,
       highlightColor: highlightColor,
+      chevronFillColor: chevronFillColor,
       labelColor: labelColor,
       showLeadingChevron: showLeadingChevron,
       showTrailingChevron: showTrailingChevron,
@@ -792,89 +776,92 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     );
 
     final Widget verticalContent = _buildVerticalMenuContent(
-      partition: partition,
+      items: items,
       labelColor: labelColor,
       destructiveColor: destructiveColor,
-      dividerColor: dividerColor,
       highlightColor: highlightColor,
-      isDark: isDark,
+      reduceMotion: reduceMotion,
     );
 
     return OverlayEscapeScope(
       active: _isExpanded || widget.onDismiss != null,
       onDismiss:
           (_isExpanded || widget.onDismiss != null) ? _handleEscape : null,
-      child: CustomSingleChildLayout(
-        delegate: _GlassEditMenuLayoutDelegate(
-          anchors: widget.anchors,
-          topLimit: topLimit,
-          bottomLimit: bottomLimit,
-          leftLimit: mediaPadding.left + widget.edgePadding,
-          rightLimit: mediaSize.width - mediaPadding.right - widget.edgePadding,
-          verticalGap: widget.verticalGap,
-        ),
-        child: TextFieldTapRegion(
-          child: Semantics(
-            container: true,
-            explicitChildNodes: true,
-            label: widget.semanticLabel ?? 'Edit menu',
-            child: ListenableBuilder(
-              listenable: Listenable.merge(<Listenable>[
-                _openController,
-                _expandController,
-              ]),
-              builder: (context, _) {
-                final openT = _openController.value;
-                final expandT = _expandController.value.clamp(0.0, 1.0);
-                final scale = lerpDouble(0.84, 1.0, openT)!.clamp(0.5, 1.12);
-                final visibility = openT.clamp(0.0, 1.0);
+      child: ListenableBuilder(
+        listenable: Listenable.merge(<Listenable>[
+          _openController,
+          _expandController,
+        ]),
+        builder: (context, _) {
+          final openT = _openController.value;
+          final expandT = _expandController.value.clamp(0.0, 1.0);
+          final scale = lerpDouble(0.84, 1.0, openT)!.clamp(0.5, 1.12);
+          final visibility = openT.clamp(0.0, 1.0);
 
-                final currentWidth =
-                    lerpDouble(pillWidth, effectiveMenuWidth, expandT)!;
-                final currentHeight = lerpDouble(
-                  GlassEditMenu.kPillHeight,
-                  verticalHeight,
-                  expandT,
-                )!;
-                final currentRadius = lerpDouble(
-                  GlassEditMenu.kPillRadius,
-                  GlassEditMenu.kMenuBorderRadius,
-                  expandT,
-                )!;
+          final currentWidth =
+              lerpDouble(pillWidth, effectiveMenuWidth, expandT)!;
+          final currentHeight = lerpDouble(
+            GlassEditMenu.kPillHeight,
+            verticalHeight,
+            expandT,
+          )!;
+          final currentRadius = lerpDouble(
+            GlassEditMenu.kPillRadius,
+            GlassEditMenu.kMenuBorderRadius,
+            expandT,
+          )!;
 
-                final Widget body;
-                if (expandT <= 0.001) {
-                  body = pillContent;
-                } else if (expandT >= 0.999) {
-                  body = verticalContent;
-                } else {
-                  final pillOpacity = (1.0 - expandT * 2.0).clamp(0.0, 1.0);
-                  final menuOpacity = ((expandT - 0.35) / 0.65).clamp(0.0, 1.0);
-                  body = Stack(
-                    fit: StackFit.expand,
-                    clipBehavior: Clip.hardEdge,
-                    children: [
-                      if (pillOpacity > 0.0)
-                        Opacity(
-                          opacity: pillOpacity,
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            child: SizedBox(
-                              height: GlassEditMenu.kPillHeight,
-                              child: pillContent,
-                            ),
-                          ),
-                        ),
-                      if (menuOpacity > 0.0)
-                        Opacity(
-                          opacity: menuOpacity,
-                          child: verticalContent,
-                        ),
-                    ],
-                  );
-                }
+          final Widget body;
+          if (expandT <= 0.001) {
+            body = pillContent;
+          } else if (expandT >= 0.999) {
+            body = verticalContent;
+          } else {
+            final pillOpacity = (1.0 - expandT * 2.0).clamp(0.0, 1.0);
+            final menuOpacity = ((expandT - 0.35) / 0.65).clamp(0.0, 1.0);
+            body = Stack(
+              fit: StackFit.expand,
+              clipBehavior: Clip.hardEdge,
+              children: [
+                if (pillOpacity > 0.0)
+                  Opacity(
+                    opacity: pillOpacity,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: SizedBox(
+                        height: GlassEditMenu.kPillHeight,
+                        child: pillContent,
+                      ),
+                    ),
+                  ),
+                if (menuOpacity > 0.0)
+                  Opacity(
+                    opacity: menuOpacity,
+                    child: verticalContent,
+                  ),
+              ],
+            );
+          }
 
-                return Transform.scale(
+          return CustomSingleChildLayout(
+            delegate: _GlassEditMenuLayoutDelegate(
+              anchors: widget.anchors,
+              topLimit: topLimit,
+              bottomLimit: bottomLimit,
+              leftLimit: mediaPadding.left + widget.edgePadding,
+              rightLimit:
+                  mediaSize.width - mediaPadding.right - widget.edgePadding,
+              verticalGap: widget.verticalGap,
+              pillWidth: pillWidth,
+              expandT: expandT,
+              isRtl: isRtl,
+            ),
+            child: TextFieldTapRegion(
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                label: widget.semanticLabel ?? 'Edit menu',
+                child: Transform.scale(
                   scale: scale,
                   child: GlassBackdropGroup(
                     enabled: false,
@@ -897,11 +884,11 @@ class _GlassEditMenuState extends State<GlassEditMenu>
                       ),
                     ),
                   ),
-                );
-              },
+                ),
+              ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -915,6 +902,7 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     required Color destructiveColor,
     required Color dividerColor,
     required Color highlightColor,
+    required Color chevronFillColor,
     required Color labelColor,
     required bool showLeadingChevron,
     required bool showTrailingChevron,
@@ -924,53 +912,116 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     required VoidCallback onPrevPage,
     required VoidCallback onNextOrOverflow,
   }) {
+    // Build logical slot list first so we know exact per-slot widths before
+    // constructing children (avoiding Flexible's equal-share width cap that
+    // would otherwise truncate longer labels like "Select All" even when
+    // shorter neighbors leave plenty of room).
+    final logicalSlots = <({
+      double width,
+      bool enabled,
+      bool isChevron,
+      VoidCallback onTap,
+    })>[];
+    if (showLeadingChevron) {
+      logicalSlots.add((
+        width: _kChevronSlotWidth,
+        enabled: true,
+        isChevron: true,
+        onTap: onPrevPage,
+      ));
+    }
+    for (final itemIndex in pageIndices) {
+      final item = items[itemIndex];
+      logicalSlots.add((
+        width: itemWidths[itemIndex],
+        enabled: item.isInteractive,
+        isChevron: false,
+        onTap: () => _invokeItem(item),
+      ));
+    }
+    if (showTrailingChevron) {
+      logicalSlots.add((
+        width: _kChevronSlotWidth,
+        enabled: true,
+        isChevron: true,
+        onTap: onNextOrOverflow,
+      ));
+    }
+
+    // Resolve exact visual left/width for each slot so the pill row, sliding
+    // capsule highlight, and horizontal finger-scrub hit testing agree 1:1 in
+    // both LTR & RTL.
+    final leadingInset = showLeadingChevron ? 0.0 : _kPillOuterInset;
+    final trailingInset = showTrailingChevron ? 0.0 : _kPillOuterInset;
+    final itemDividerCount = math.max(0, pageIndices.length - 1);
+    final dividerTotal = itemDividerCount * _kDividerWidth;
+    final rawSlotsWidth =
+        logicalSlots.fold<double>(0.0, (sum, s) => sum + s.width);
+    final availableForSlots = math.max(
+      1.0,
+      pillWidth - leadingInset - trailingInset - dividerTotal,
+    );
+    final scale = rawSlotsWidth > availableForSlots
+        ? availableForSlots / rawSlotsWidth
+        : 1.0;
+
+    final slotRects = <({double left, double width})>[];
+    var cursor = leadingInset;
+    for (var i = 0; i < logicalSlots.length; i++) {
+      final hasLeadingDivider =
+          i > 0 && !logicalSlots[i].isChevron && !logicalSlots[i - 1].isChevron;
+      if (hasLeadingDivider) cursor += _kDividerWidth;
+      final w = logicalSlots[i].width * scale;
+      final visualLeft = isRtl ? math.max(0.0, pillWidth - cursor - w) : cursor;
+      slotRects.add((left: visualLeft, width: w));
+      cursor += w;
+    }
+
     final children = <Widget>[];
-    final logicalSlots = <({double width, bool enabled, VoidCallback onTap})>[];
     final suppressButtonHighlight = _scrubSlot != null;
 
     void addDivider() {
       children.add(
         Container(
           width: _kDividerWidth,
-          height: 22.0,
+          height: 18.0,
           color: dividerColor,
         ),
       );
     }
 
+    var slotIdx = 0;
     if (showLeadingChevron) {
-      logicalSlots.add((
-        width: _kChevronWidth,
-        enabled: true,
-        onTap: onPrevPage,
-      ));
+      final w = logicalSlots[slotIdx++].width * scale;
       children.add(
-        _EditMenuChevronButton(
-          icon: isRtl
-              ? CupertinoIcons.chevron_right
-              : CupertinoIcons.chevron_left,
-          color: labelColor,
-          highlightColor: highlightColor,
-          semanticLabel: 'Previous',
-          suppressHighlight: suppressButtonHighlight,
-          reduceMotion: reduceMotion,
-          onTap: onPrevPage,
+        SizedBox(
+          width: w,
+          child: _EditMenuChevronButton(
+            icon: isRtl
+                ? CupertinoIcons.chevron_right
+                : CupertinoIcons.chevron_left,
+            color: labelColor,
+            fillColor: chevronFillColor,
+            highlightColor: highlightColor,
+            semanticLabel: 'Previous',
+            suppressHighlight: suppressButtonHighlight,
+            reduceMotion: reduceMotion,
+            onTap: onPrevPage,
+          ),
         ),
       );
-      addDivider();
+    } else {
+      children.add(const SizedBox(width: _kPillOuterInset));
     }
 
     for (var i = 0; i < pageIndices.length; i++) {
       if (i > 0) addDivider();
       final itemIndex = pageIndices[i];
       final item = items[itemIndex];
-      logicalSlots.add((
-        width: itemWidths[itemIndex],
-        enabled: item.isInteractive,
-        onTap: () => _invokeItem(item),
-      ));
+      final w = logicalSlots[slotIdx++].width * scale;
       children.add(
-        Flexible(
+        SizedBox(
+          width: w,
           child: _EditMenuPillButton(
             item: item,
             labelStyle: item.isDestructive
@@ -986,45 +1037,26 @@ class _GlassEditMenuState extends State<GlassEditMenu>
     }
 
     if (showTrailingChevron) {
-      addDivider();
-      logicalSlots.add((
-        width: _kChevronWidth,
-        enabled: true,
-        onTap: onNextOrOverflow,
-      ));
+      final w = logicalSlots[slotIdx++].width * scale;
       children.add(
-        _EditMenuChevronButton(
-          icon: isRtl
-              ? CupertinoIcons.chevron_left
-              : CupertinoIcons.chevron_right,
-          color: labelColor,
-          highlightColor: highlightColor,
-          semanticLabel: overflowToMenu ? 'More actions' : 'Next',
-          suppressHighlight: suppressButtonHighlight,
-          reduceMotion: reduceMotion,
-          onTap: onNextOrOverflow,
+        SizedBox(
+          width: w,
+          child: _EditMenuChevronButton(
+            icon: isRtl
+                ? CupertinoIcons.chevron_left
+                : CupertinoIcons.chevron_right,
+            color: labelColor,
+            fillColor: chevronFillColor,
+            highlightColor: highlightColor,
+            semanticLabel: overflowToMenu ? 'More actions' : 'Next',
+            suppressHighlight: suppressButtonHighlight,
+            reduceMotion: reduceMotion,
+            onTap: onNextOrOverflow,
+          ),
         ),
       );
-    }
-
-    // Resolve exact visual left/width for each slot so the sliding capsule
-    // highlight and horizontal finger-scrub hit testing match both LTR & RTL.
-    final dividerTotal = math.max(0, logicalSlots.length - 1) * _kDividerWidth;
-    final rawSlotsWidth =
-        logicalSlots.fold<double>(0.0, (sum, s) => sum + s.width);
-    final availableForSlots = math.max(1.0, pillWidth - dividerTotal);
-    final scale = rawSlotsWidth > availableForSlots
-        ? availableForSlots / rawSlotsWidth
-        : 1.0;
-
-    final slotRects = <({double left, double width})>[];
-    var cursor = 0.0;
-    for (var i = 0; i < logicalSlots.length; i++) {
-      if (i > 0) cursor += _kDividerWidth;
-      final w = logicalSlots[i].width * scale;
-      final visualLeft = isRtl ? math.max(0.0, pillWidth - cursor - w) : cursor;
-      slotRects.add((left: visualLeft, width: w));
-      cursor += w;
+    } else {
+      children.add(const SizedBox(width: _kPillOuterInset));
     }
 
     int? hitSlot(Offset localPosition) {
@@ -1104,56 +1136,25 @@ class _GlassEditMenuState extends State<GlassEditMenu>
   }
 
   Widget _buildVerticalMenuContent({
-    required ({
-      List<GlassEditMenuItem> headerTiles,
-      List<GlassEditMenuItem> rows,
-    }) partition,
+    required List<GlassEditMenuItem> items,
     required Color labelColor,
     required Color destructiveColor,
-    required Color dividerColor,
     required Color highlightColor,
-    required bool isDark,
+    required bool reduceMotion,
   }) {
-    final tileFill = isDark ? const Color(0x18FFFFFF) : const Color(0x0D000000);
     return SingleChildScrollView(
       padding: const EdgeInsets.all(_kVerticalMenuPadding),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (partition.headerTiles.isNotEmpty) ...[
-            SizedBox(
-              height: _kHeaderTileHeight,
-              child: Row(
-                children: [
-                  for (var i = 0; i < partition.headerTiles.length; i++) ...[
-                    if (i > 0) const SizedBox(width: 6.0),
-                    Expanded(
-                      child: _EditMenuHeaderTile(
-                        item: partition.headerTiles[i],
-                        labelColor: labelColor,
-                        destructiveColor: destructiveColor,
-                        tileFill: tileFill,
-                        highlightColor: highlightColor,
-                        onTap: () => _invokeItem(partition.headerTiles[i]),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (partition.rows.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4.0),
-                child: Container(height: 1.0, color: dividerColor),
-              ),
-          ],
-          for (final item in partition.rows)
+          for (final item in items)
             _EditMenuVerticalRow(
               item: item,
               labelColor: labelColor,
               destructiveColor: destructiveColor,
               highlightColor: highlightColor,
+              reduceMotion: reduceMotion,
               onTap: () => _invokeItem(item),
             ),
         ],
@@ -1183,6 +1184,9 @@ class _GlassEditMenuLayoutDelegate extends SingleChildLayoutDelegate {
     required this.leftLimit,
     required this.rightLimit,
     required this.verticalGap,
+    required this.pillWidth,
+    required this.expandT,
+    required this.isRtl,
   });
 
   final TextSelectionToolbarAnchors anchors;
@@ -1191,6 +1195,9 @@ class _GlassEditMenuLayoutDelegate extends SingleChildLayoutDelegate {
   final double leftLimit;
   final double rightLimit;
   final double verticalGap;
+  final double pillWidth;
+  final double expandT;
+  final bool isRtl;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
@@ -1219,8 +1226,18 @@ class _GlassEditMenuLayoutDelegate extends SingleChildLayoutDelegate {
     final y = rawY.clamp(topLimit, maxY);
 
     final anchorX = fitsAbove ? primary.dx : secondary.dx;
+    final maxPillX = math.max(leftLimit, rightLimit - pillWidth);
+    final pillLeft = (anchorX - pillWidth / 2.0).clamp(leftLimit, maxPillX);
+    final pillRight = pillLeft + pillWidth;
+
     final maxX = math.max(leftLimit, rightLimit - childSize.width);
-    final x = (anchorX - childSize.width / 2.0).clamp(leftLimit, maxX);
+    final centeredX = (anchorX - childSize.width / 2.0).clamp(leftLimit, maxX);
+    // Match iOS 27: when expanding out of the trailing `>` chevron into the
+    // 250 pt vertical menu, pin the trailing edge to the pill's trailing edge
+    // (LTR: right edge, RTL: left edge), clamped to safe screen margins.
+    final trailingAlignedX =
+        (isRtl ? pillLeft : pillRight - childSize.width).clamp(leftLimit, maxX);
+    final x = lerpDouble(centeredX, trailingAlignedX, expandT)!;
 
     return Offset(x, y);
   }
@@ -1232,7 +1249,10 @@ class _GlassEditMenuLayoutDelegate extends SingleChildLayoutDelegate {
       bottomLimit != oldDelegate.bottomLimit ||
       leftLimit != oldDelegate.leftLimit ||
       rightLimit != oldDelegate.rightLimit ||
-      verticalGap != oldDelegate.verticalGap;
+      verticalGap != oldDelegate.verticalGap ||
+      pillWidth != oldDelegate.pillWidth ||
+      expandT != oldDelegate.expandT ||
+      isRtl != oldDelegate.isRtl;
 }
 
 class _EditMenuInteractiveRegion extends StatefulWidget {
@@ -1352,10 +1372,10 @@ class _EditMenuPillButton extends StatelessWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: highlighted ? highlightColor : null,
-            borderRadius: BorderRadius.circular(20.0),
+            borderRadius: BorderRadius.circular(19.0),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11.0),
+            padding: const EdgeInsets.symmetric(horizontal: 13.0),
             child: Center(
               widthFactor: 1.0,
               child: Opacity(
@@ -1379,6 +1399,7 @@ class _EditMenuChevronButton extends StatelessWidget {
   const _EditMenuChevronButton({
     required this.icon,
     required this.color,
+    required this.fillColor,
     required this.highlightColor,
     required this.semanticLabel,
     required this.onTap,
@@ -1388,6 +1409,7 @@ class _EditMenuChevronButton extends StatelessWidget {
 
   final IconData icon;
   final Color color;
+  final Color fillColor;
   final Color highlightColor;
   final String semanticLabel;
   final bool suppressHighlight;
@@ -1402,80 +1424,24 @@ class _EditMenuChevronButton extends StatelessWidget {
       suppressHighlight: suppressHighlight,
       reduceMotion: reduceMotion,
       onTap: onTap,
-      builder: (context, highlighted) => Container(
-        width: 40.0,
+      builder: (context, highlighted) => SizedBox(
+        width: _GlassEditMenuState._kChevronSlotWidth,
         height: GlassEditMenu.kPillHeight,
-        padding: const EdgeInsets.all(3.0),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: highlighted ? highlightColor : null,
-            borderRadius: BorderRadius.circular(20.0),
-          ),
-          child: Center(
-            child: Icon(icon, size: 16.0, color: color),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EditMenuHeaderTile extends StatelessWidget {
-  const _EditMenuHeaderTile({
-    required this.item,
-    required this.labelColor,
-    required this.destructiveColor,
-    required this.tileFill,
-    required this.highlightColor,
-    required this.onTap,
-  });
-
-  final GlassEditMenuItem item;
-  final Color labelColor;
-  final Color destructiveColor;
-  final Color tileFill;
-  final Color highlightColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final interactive = item.isInteractive;
-    final fg = item.isDestructive ? destructiveColor : labelColor;
-    return _EditMenuInteractiveRegion(
-      enabled: interactive,
-      semanticLabel: item.semanticLabel ?? item.label,
-      onTap: onTap,
-      builder: (context, highlighted) => DecoratedBox(
-        decoration: BoxDecoration(
-          color: highlighted ? highlightColor : tileFill,
-          borderRadius: BorderRadius.circular(14.0),
-        ),
-        child: Opacity(
-          opacity: interactive ? 1.0 : 0.4,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6.0, vertical: 6.0),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (item.icon != null)
-                  IconTheme(
-                    data: IconThemeData(size: 18.0, color: fg),
-                    child: item.icon!,
-                  ),
-                const SizedBox(height: 4.0),
-                Text(
-                  item.label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.0,
-                    fontWeight: FontWeight.w500,
-                    letterSpacing: -0.1,
-                    color: fg,
-                    decoration: TextDecoration.none,
-                  ),
-                ),
-              ],
+        child: Center(
+          child: Container(
+            width: _GlassEditMenuState._kChevronButtonSize,
+            height: _GlassEditMenuState._kChevronButtonSize,
+            decoration: BoxDecoration(
+              color: highlighted ? highlightColor : fillColor,
+              shape: BoxShape.circle,
+            ),
+            child: Center(
+              child: Icon(
+                icon,
+                size: 16.0,
+                fontWeight: FontWeight.w600,
+                color: color,
+              ),
             ),
           ),
         ),
@@ -1491,12 +1457,14 @@ class _EditMenuVerticalRow extends StatelessWidget {
     required this.destructiveColor,
     required this.highlightColor,
     required this.onTap,
+    this.reduceMotion = false,
   });
 
   final GlassEditMenuItem item;
   final Color labelColor;
   final Color destructiveColor;
   final Color highlightColor;
+  final bool reduceMotion;
   final VoidCallback onTap;
 
   @override
@@ -1506,13 +1474,14 @@ class _EditMenuVerticalRow extends StatelessWidget {
     return _EditMenuInteractiveRegion(
       enabled: interactive,
       semanticLabel: item.semanticLabel ?? item.label,
+      reduceMotion: reduceMotion,
       onTap: onTap,
       builder: (context, highlighted) => Container(
-        height: 44.0,
-        padding: const EdgeInsetsDirectional.symmetric(horizontal: 12.0),
+        height: _GlassEditMenuState._kVerticalRowHeight,
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 18.0),
         decoration: BoxDecoration(
           color: highlighted ? highlightColor : null,
-          borderRadius: BorderRadius.circular(14.0),
+          borderRadius: BorderRadius.circular(20.0),
         ),
         child: Opacity(
           opacity: interactive ? 1.0 : 0.4,
@@ -1524,9 +1493,9 @@ class _EditMenuVerticalRow extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 16.0,
+                    fontSize: 17.0,
                     fontWeight: FontWeight.w400,
-                    letterSpacing: -0.32,
+                    letterSpacing: -0.41,
                     color: fg,
                     decoration: TextDecoration.none,
                   ),
