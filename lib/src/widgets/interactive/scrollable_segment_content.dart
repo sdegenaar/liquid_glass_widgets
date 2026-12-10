@@ -1643,16 +1643,21 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
           iconSize: widget.iconSize,
           padding: widget.labelPadding,
         );
-    // An IndexedStack lays every child out and takes the largest size, but
-    // paints, hit-tests, focuses, reads and shows finders only [cell]: the
-    // two sizers just size it.
-    return IndexedStack(
-      index: 2,
+    // The sizers sit in an IndexedStack that shows neither: it lays both out
+    // and takes the larger size, but paints, hit-tests, focuses and reads
+    // neither, and finders skip them. [cell] fills that size from the Stack
+    // around it: a Positioned inside the IndexedStack itself fails on Flutter
+    // versions whose IndexedStack wraps each child in a Visibility.
+    return Stack(
       alignment: Alignment.center,
       clipBehavior: Clip.none,
       children: [
-        sizer(selectedStyle),
-        sizer(unselectedStyle),
+        IndexedStack(
+          index: null,
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [sizer(selectedStyle), sizer(unselectedStyle)],
+        ),
         Positioned.fill(child: cell),
       ],
     );
