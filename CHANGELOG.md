@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Same-frame `GlassContentAwareContent` swap:** Fixed a spurious debug assertion when replacing `GlassContentAwareContent` inside the same `GlassContentAwareScope` during a single frame (such as route, tab, or layout-mode switches) by detaching in `deactivate()`, re-attaching safely across same-scope `GlobalKey` reparenting, and validating single-region uniqueness post-frame.
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.
