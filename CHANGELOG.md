@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **iOS 27 dark glass luminance curve:** Updated `GlassStyle.ios27` dark surfaces (both `GlassQuality.premium` and backdrop-sampled `GlassQuality.standard`) to use iOS 27's per-pixel quadratic luminance roll-off across small controls, the `64–104 pt` size transition, and large platters (`GlassMenu`, `GlassModalSheet`, dialogs, and cards) instead of a flat post-lift cap — fixing dark glass rendering noticeably too dark over bright backdrops and preserving vibrancy on bright saturated colors directly per pixel on mixed and split backgrounds.
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.

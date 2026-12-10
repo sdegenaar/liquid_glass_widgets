@@ -41,7 +41,10 @@ uniform float uBodyMode;
 // 35..38: uRimConfig — (rimShade, rimLight, rimShadeEnds, visibility)
 uniform vec4 uRimConfig;
 // 39..42: uFace — CoreAnimation glassFace tone transform:
-//   x: faceBlack, y: faceWhite (y <= x disables), z: faceMaxLuma, w: faceFillAlpha
+//   x: faceBlack, y: faceWhite (y <= x disables; y > 1.0001 selects iOS 27
+//      dark's extended-range per-pixel quadratic roll-off),
+//   z: faceMaxLuma (flat SDR cap for y <= 1.0001; white-end pre-lift scale
+//      factor when y > 1.0001), w: faceFillAlpha
 uniform vec4 uFace;
 
 uniform sampler2D uBackground; // The captured background texture
@@ -569,10 +572,29 @@ void main() {
       } else if (uFace.y > uFace.x) {
         float faceL = clamp(bgLuminance, 0.0, 1.0);
         float mappedL = uFace.x + (uFace.y - uFace.x) * faceL;
-        vec3 faceRgb = clamp(vec3(mappedL) + (bgRgb - vec3(faceL)) * 1.2, 0.0, 1.0);
-        float outL = dot(faceRgb, LUMA_WEIGHTS);
-        if (uFace.z > 0.001 && outL > uFace.z) {
-          faceRgb *= uFace.z / max(outL, 0.001);
+        vec3 faceRgb;
+        if (uFace.y > 1.0001) {
+          // Match liquid_glass_render.frag iOS 27 dark extended-range
+          // per-pixel quadratic luminance roll-off (see comment there).
+          // Reconstruct faceChroma (1.0 -> 1.3 across presence 0 -> 1) since
+          // this shader omits uFaceExtra.
+          float darkPresence = clamp((uFace.y - 1.0) / 0.125, 0.0, 1.0);
+          float darkChroma = mix(1.0, 1.3, darkPresence);
+          vec3 posLifted = max(
+              vec3(mappedL) + (bgRgb - vec3(faceL)) * darkChroma,
+              vec3(0.0));
+          float targetL = uFace.x
+              + (uFace.y - uFace.x) * faceL * mix(1.0, uFace.z, faceL);
+          faceRgb = clamp(
+              posLifted * (targetL / max(mappedL, 0.001)),
+              0.0,
+              1.0);
+        } else {
+          faceRgb = clamp(vec3(mappedL) + (bgRgb - vec3(faceL)) * 1.2, 0.0, 1.0);
+          float outL = dot(faceRgb, LUMA_WEIGHTS);
+          if (uFace.z > 0.001 && outL > uFace.z) {
+            faceRgb *= uFace.z / max(outL, 0.001);
+          }
         }
         if (uFace.w > 0.001) {
           faceRgb = mix(faceRgb, vec3(1.0), uFace.w);

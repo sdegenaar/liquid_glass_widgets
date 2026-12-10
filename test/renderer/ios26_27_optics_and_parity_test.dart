@@ -233,6 +233,38 @@ void main() {
       expect(large160.bleedSign, equals(-1.0));
     });
 
+    test(
+        'extended-range quadratic selector (faceWhite > 1.0001) is exclusive '
+        'to ios27Dark and dissolves continuously to identity at presence 0',
+        () {
+      const heights = <double>[28, 34, 44, 64, 72, 80, 104, 120, 160, 200];
+      for (final h in heights) {
+        final dark27 = resolveGlassFaceOptics(LiquidGlassSettings.ios27Dark, h);
+        final light27 =
+            resolveGlassFaceOptics(LiquidGlassSettings.ios27Light, h);
+        final dark26 = resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, h);
+        final light26 =
+            resolveGlassFaceOptics(LiquidGlassSettings.ios26Light, h);
+        expect(dark27.faceWhite, greaterThan(1.0001));
+        expect(light27.faceWhite, lessThanOrEqualTo(1.0));
+        expect(dark26.faceWhite, lessThanOrEqualTo(1.0));
+        expect(light26.faceWhite, lessThanOrEqualTo(1.0));
+      }
+      final nearZero = resolveGlassFaceOptics(
+        LiquidGlassSettings.ios27Dark.copyWith(visibility: 0.002),
+        120,
+      );
+      expect(nearZero.faceWhite, greaterThan(1.0001));
+      expect(nearZero.faceWhite, closeTo(1.0, 1e-3));
+      expect(nearZero.faceMaxLuma, closeTo(1.0, 2e-3));
+      expect(nearZero.faceBlack, closeTo(0.0, 1e-3));
+      final inactive = resolveGlassFaceOptics(
+        LiquidGlassSettings.ios27Dark.copyWith(visibility: 0.001),
+        120,
+      );
+      expect(inactive.isActive, isFalse);
+    });
+
     test('iOS 27 light matches live CoreAnimation glassBackground constants',
         () {
       final small44 =
@@ -605,6 +637,15 @@ void main() {
           lessThan(fillIdx),
           reason: '$path must cap maxLumaSDR before adding white faceFillAlpha',
         );
+        final quadIdx = src.indexOf('if (uFace.y > 1.0001)');
+        final mixIdx = src.indexOf('mix(1.0, uFace.z, faceL)');
+        expect(quadIdx, isNonNegative, reason: '$path missing dark roll-off');
+        expect(mixIdx, isNonNegative, reason: '$path missing quadratic term');
+        expect(
+          quadIdx,
+          lessThan(fillIdx),
+          reason: '$path must apply quadratic roll-off before faceFillAlpha',
+        );
       }
 
       // CoreAnimation blurFill directional Lighten (Light mode 0.90) / Darken
@@ -892,6 +933,157 @@ void main() {
           reason: 'Expected faint ghost contrast over grey stroke '
               '(bg=$bgLuma, stroke=$minStrokeLuma)',
         );
+      },
+    );
+
+    testWidgets(
+      'iOS 27 dark glass applies extended-range per-pixel quadratic roll-off '
+      'on split grey and saturated coral backdrops',
+      skip: !ui.ImageFilter.isShaderFilterSupported,
+      (tester) async {
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(1200, 1260);
+        addTearDown(tester.view.reset);
+        await tester.runAsync(
+          () => LiquidGlassWidgets.initialize(
+            enablePerformanceMonitor: false,
+            warmUpMode: GlassWarmUpMode.always,
+          ),
+        );
+
+        Future<(int, int, int) Function(int, int)> pumpAndCapture(
+          Widget child,
+        ) async {
+          final boundaryKey = GlobalKey();
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: const CupertinoThemeData(brightness: Brightness.dark),
+              home: RepaintBoundary(key: boundaryKey, child: child),
+            ),
+          );
+          await tester.pumpAndSettle();
+          final boundary = boundaryKey.currentContext!.findRenderObject()!
+              as RenderRepaintBoundary;
+          final image =
+              await tester.runAsync(() => boundary.toImage(pixelRatio: 3));
+          final bytes = await tester.runAsync(
+            () => image!.toByteData(format: ui.ImageByteFormat.rawRgba),
+          );
+          addTearDown(() => image?.dispose());
+          final data = bytes!.buffer.asUint8List();
+          final width = image!.width;
+          return (int lx, int ly) {
+            final i = ((ly * 3) * width + (lx * 3)) * 4;
+            return (data[i], data[i + 1], data[i + 2]);
+          };
+        }
+
+        // 4 equal 100 pt vertical bands: black (0), mid (128), peak (191), white (255).
+        final rgbSplit = await pumpAndCapture(
+          const Stack(
+            children: [
+              Row(
+                children: [
+                  Expanded(child: ColoredBox(color: Color(0xFF000000))),
+                  Expanded(child: ColoredBox(color: Color(0xFF808080))),
+                  Expanded(child: ColoredBox(color: Color(0xFFBFBFBF))),
+                  Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
+                ],
+              ),
+              Positioned(
+                left: 10,
+                top: 24,
+                width: 380,
+                height: 44,
+                child: GlassContainer(
+                  useOwnLayer: true,
+                  quality: GlassQuality.premium,
+                  settings: LiquidGlassSettings.ios27Dark,
+                  shape: LiquidRoundedSuperellipse(borderRadius: 22),
+                  child: SizedBox.expand(),
+                ),
+              ),
+              Positioned(
+                left: 10,
+                top: 96,
+                width: 380,
+                height: 120,
+                child: GlassContainer(
+                  useOwnLayer: true,
+                  quality: GlassQuality.premium,
+                  settings: LiquidGlassSettings.ios27Dark,
+                  shape: LiquidRoundedSuperellipse(borderRadius: 32),
+                  child: SizedBox.expand(),
+                ),
+              ),
+              Positioned(
+                left: 10,
+                top: 244,
+                width: 380,
+                height: 120,
+                child: GlassContainer(
+                  useOwnLayer: true,
+                  quality: GlassQuality.standard,
+                  settings: LiquidGlassSettings.ios27Dark,
+                  shape: LiquidRoundedSuperellipse(borderRadius: 32),
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ],
+          ),
+        );
+
+        // h = 44 pt (maxLuma = 0.60): expected 32, 134, 166, 185.
+        expect(rgbSplit(56, 46).$1, inInclusiveRange(29, 36));
+        expect(rgbSplit(150, 46).$1, inInclusiveRange(130, 138));
+        expect(rgbSplit(250, 46).$1, inInclusiveRange(162, 170));
+        expect(rgbSplit(344, 46).$1, inInclusiveRange(181, 189));
+
+        // h = 120 pt premium (maxLuma = 0.35): expected 32, 118, 130, 121.
+        final p120Black = rgbSplit(56, 156).$1;
+        final p120Mid = rgbSplit(150, 156).$1;
+        final p120Peak = rgbSplit(250, 156).$1;
+        final p120White = rgbSplit(344, 156).$1;
+        expect(p120Black, inInclusiveRange(29, 36));
+        expect(p120Mid, inInclusiveRange(114, 122));
+        expect(p120Peak, inInclusiveRange(126, 134));
+        expect(p120White, inInclusiveRange(117, 125));
+        expect(p120Peak, greaterThan(p120White));
+
+        // h = 120 pt standalone standard (no backgroundKey → PATH B linear
+        // premultiplied dark smoke) retains its 0.60..0.35 uFace.z calibration
+        // (~31 over black, ~145 over white).
+        expect(rgbSplit(56, 304).$1, inInclusiveRange(25, 38));
+        expect(rgbSplit(344, 304).$1, inInclusiveRange(135, 158));
+
+        // Saturated coral (235, 117, 97) stays extended-range before roll-off
+        // scaling (~209, 100, 82 rather than pre-clamped ~179 red).
+        final rgbCoral = await pumpAndCapture(
+          const ColoredBox(
+            color: Color.fromARGB(255, 235, 117, 97),
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 10,
+                  top: 96,
+                  width: 380,
+                  height: 120,
+                  child: GlassContainer(
+                    useOwnLayer: true,
+                    quality: GlassQuality.premium,
+                    settings: LiquidGlassSettings.ios27Dark,
+                    shape: LiquidRoundedSuperellipse(borderRadius: 32),
+                    child: SizedBox.expand(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        final (cr, cg, cb) = rgbCoral(200, 156);
+        expect(cr, inInclusiveRange(203, 214));
+        expect(cg, inInclusiveRange(95, 105));
+        expect(cb, inInclusiveRange(77, 87));
       },
     );
   });
