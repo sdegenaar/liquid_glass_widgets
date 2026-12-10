@@ -981,14 +981,18 @@ void main() {
         // 4 equal 100 pt vertical bands: black (0), mid (128), peak (191), white (255).
         final rgbSplit = await pumpAndCapture(
           const Stack(
+            fit: StackFit.expand,
             children: [
-              Row(
-                children: [
-                  Expanded(child: ColoredBox(color: Color(0xFF000000))),
-                  Expanded(child: ColoredBox(color: Color(0xFF808080))),
-                  Expanded(child: ColoredBox(color: Color(0xFFBFBFBF))),
-                  Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
-                ],
+              Positioned.fill(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: ColoredBox(color: Color(0xFF000000))),
+                    Expanded(child: ColoredBox(color: Color(0xFF808080))),
+                    Expanded(child: ColoredBox(color: Color(0xFFBFBFBF))),
+                    Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
+                  ],
+                ),
               ),
               Positioned(
                 left: 10,
@@ -1084,6 +1088,90 @@ void main() {
         expect(cr, inInclusiveRange(203, 214));
         expect(cg, inInclusiveRange(95, 105));
         expect(cb, inInclusiveRange(77, 87));
+
+        // Backdrop-sampled LightweightLiquidGlass (PATH A, backgroundKey set)
+        // executes the matching per-pixel quadratic roll-off in
+        // shaders/lightweight_glass.frag on h = 120 pt.
+        final pathABgKey = GlobalKey();
+        final pathABoundaryKey = GlobalKey();
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: const CupertinoThemeData(brightness: Brightness.dark),
+            home: RepaintBoundary(
+              key: pathABoundaryKey,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fill(
+                    child: RepaintBoundary(
+                      key: pathABgKey,
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(child: ColoredBox(color: Color(0xFF000000))),
+                          Expanded(child: ColoredBox(color: Color(0xFF808080))),
+                          Expanded(child: ColoredBox(color: Color(0xFFBFBFBF))),
+                          Expanded(child: ColoredBox(color: Color(0xFFFFFFFF))),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 10,
+                    top: 96,
+                    width: 380,
+                    height: 120,
+                    child: LightweightLiquidGlass(
+                      backgroundKey: pathABgKey,
+                      settings: LiquidGlassSettings.ios27Dark,
+                      shape: const LiquidRoundedSuperellipse(borderRadius: 32),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        // Wait (bounded, up to 500 ms) for LightweightLiquidGlass's async
+        // RepaintBoundary capture to complete on loaded CI runners before
+        // asserting PATH A pixels.
+        final pathABoundary = pathABoundaryKey.currentContext!
+            .findRenderObject()! as RenderRepaintBoundary;
+        var lwBlack = 0;
+        var lwMid = 0;
+        var lwPeak = 0;
+        var lwWhite = 0;
+        for (var attempt = 0; attempt < 10; attempt++) {
+          await tester.pump();
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+          await tester.pump();
+          final pathAImg =
+              await tester.runAsync(() => pathABoundary.toImage(pixelRatio: 3));
+          try {
+            final pathABytes = await tester.runAsync(
+              () => pathAImg!.toByteData(format: ui.ImageByteFormat.rawRgba),
+            );
+            final pData = pathABytes!.buffer.asUint8List();
+            final pWidth = pathAImg!.width;
+            int pathAR(int lx, int ly) =>
+                pData[((ly * 3) * pWidth + (lx * 3)) * 4];
+            lwBlack = pathAR(56, 156);
+            lwMid = pathAR(150, 156);
+            lwPeak = pathAR(250, 156);
+            lwWhite = pathAR(344, 156);
+            if (lwPeak > lwWhite) break;
+          } finally {
+            pathAImg?.dispose();
+          }
+        }
+        expect(lwBlack, inInclusiveRange(29, 36));
+        expect(lwMid, inInclusiveRange(114, 122));
+        expect(lwPeak, inInclusiveRange(126, 134));
+        expect(lwWhite, inInclusiveRange(117, 125));
+        expect(lwPeak, greaterThan(lwWhite));
       },
     );
   });
