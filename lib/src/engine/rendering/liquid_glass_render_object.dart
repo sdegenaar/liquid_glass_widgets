@@ -705,6 +705,45 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   LiquidGlassSettings? _cachedFaceOpticsSettings;
   double _cachedFaceOpticsShortestSide = -1.0;
+  double? _cachedFaceOpticsBackdropLuma;
+  ValueListenable<double?>? _backdropLumaListenable;
+
+  /// Optional smoothed mean sRGB backdrop luminance listenable provided by
+  /// `GlassBackdropLumaScope` (published by `GlassContentAwareBrightness`).
+  ///
+  /// Repaints are gated strictly to small regular size-adaptive surfaces
+  /// (`shortestSide <= kSmallGlassAdaptiveMaxExtent`) whose value actually
+  /// moved, keeping large platters and clear glass completely untouched.
+  ValueListenable<double?>? get backdropLumaListenable =>
+      _backdropLumaListenable;
+  set backdropLumaListenable(ValueListenable<double?>? value) {
+    if (_backdropLumaListenable == value) return;
+    if (attached) {
+      _backdropLumaListenable?.removeListener(_onBackdropLumaChanged);
+    }
+    _backdropLumaListenable = value;
+    if (attached) {
+      _backdropLumaListenable?.addListener(_onBackdropLumaChanged);
+    }
+    _onBackdropLumaChanged();
+  }
+
+  void _onBackdropLumaChanged() {
+    final s = _settings;
+    if (s == null || !s.sizeAdaptive || s.bodyMode == GlassBodyMode.clear) {
+      return;
+    }
+    final shortestSide = _cachedFaceOpticsShortestSide > 0
+        ? _cachedFaceOpticsShortestSide
+        : (hasSize ? size.shortestSide : -1.0);
+    if (shortestSide > kSmallGlassAdaptiveMaxExtent) {
+      return;
+    }
+    if (_cachedFaceOpticsBackdropLuma == _backdropLumaListenable?.value) {
+      return;
+    }
+    markNeedsPaint();
+  }
 
   /// Optional screen transform precomputed by a subclass's [paint] override
   /// (e.g. `RenderLiquidGlassLayer.paint`), reused across [writeScreenUniformsWith]
@@ -967,11 +1006,14 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @mustCallSuper
   void attach(PipelineOwner owner) {
     super.attach(owner);
+    _backdropLumaListenable?.addListener(_onBackdropLumaChanged);
+    _onBackdropLumaChanged();
   }
 
   @override
   @mustCallSuper
   void detach() {
+    _backdropLumaListenable?.removeListener(_onBackdropLumaChanged);
     _detachOpacityListeners();
     backdropPassClipRectLocal = null;
     lastPaintInOpacityPass = false;
@@ -1189,11 +1231,18 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         final scale = dpr / 3.0;
 
         final shortestSide = _resolveShortestSideLogical();
+        final sampledBackdropLuma = _backdropLumaListenable?.value;
         if (!identical(_cachedFaceOpticsSettings, settings) ||
-            _cachedFaceOpticsShortestSide != shortestSide) {
-          resolvedFaceOptics = resolveGlassFaceOptics(settings, shortestSide);
+            _cachedFaceOpticsShortestSide != shortestSide ||
+            _cachedFaceOpticsBackdropLuma != sampledBackdropLuma) {
+          resolvedFaceOptics = resolveGlassFaceOptics(
+            settings,
+            shortestSide,
+            backdropLuma: sampledBackdropLuma,
+          );
           _cachedFaceOpticsSettings = settings;
           _cachedFaceOpticsShortestSide = shortestSide;
+          _cachedFaceOpticsBackdropLuma = sampledBackdropLuma;
         }
 
         final screenTransform =
@@ -1917,6 +1966,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @override
   @mustCallSuper
   void dispose() {
+    _backdropLumaListenable?.removeListener(_onBackdropLumaChanged);
+    _backdropLumaListenable = null;
     _detachOpacityListeners();
     _clearGeometryImage();
     _releaseOpacityDummyImage();
@@ -1927,6 +1978,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // context lifetime (Crash 2 in Mali GPU crash analysis).
     _settings = null;
     _cachedFaceOpticsSettings = null;
+    _cachedFaceOpticsBackdropLuma = null;
     paintScreenTransformHint = null;
     lastPaintScreenTransform = null;
     lastPaintPassRect = null;

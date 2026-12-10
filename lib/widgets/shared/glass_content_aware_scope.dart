@@ -4,9 +4,11 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../src/engine/glass_backdrop_luma_scope.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_data.dart';
@@ -192,6 +194,77 @@ class GlassContentAwareScope extends StatefulWidget {
   /// Defaults to `false` (scroll-notification-driven sampling only).
   final bool sampleOnFrame;
 
+  /// Quantization resolution for sampled mean backdrop luminance (`1/32`
+  /// steps), suppressing frame-to-frame micro-jitter from triggering spring
+  /// ticks on static or smoothly compressed media.
+  static const int backdropLumaQuantizationSteps = 32;
+
+  /// UIKit small-glass hysteresis threshold (`L_bar <= 0.210`) for flipping
+  /// from [Brightness.light] to [Brightness.dark] when system appearance is
+  /// [Brightness.light].
+  static const double lightModeDarkThreshold = 0.210;
+
+  /// UIKit small-glass hysteresis threshold (`L_bar >= 0.492`) for flipping
+  /// from [Brightness.dark] back to [Brightness.light] when system appearance
+  /// is [Brightness.light].
+  static const double lightModeLightThreshold = 0.492;
+
+  /// UIKit small-glass hysteresis threshold (`L_bar <= 0.584`) for flipping
+  /// from [Brightness.light] to [Brightness.dark] when system appearance is
+  /// [Brightness.dark].
+  static const double darkModeDarkThreshold = 0.584;
+
+  /// UIKit small-glass hysteresis threshold (`L_bar >= 0.867`) for flipping
+  /// from [Brightness.dark] back to [Brightness.light] when system appearance
+  /// is [Brightness.dark].
+  static const double darkModeLightThreshold = 0.867;
+
+  /// Quantizes a mean sRGB backdrop luminance value in `[0, 1]` to uniform
+  /// `1 / 32` ([backdropLumaQuantizationSteps]) steps.
+  ///
+  /// Non-finite inputs return `0.0`.
+  static double quantizeBackdropLuma(double luma) {
+    if (!luma.isFinite) return 0.0;
+    return (luma.clamp(0.0, 1.0) * backdropLumaQuantizationSteps).round() /
+        backdropLumaQuantizationSteps;
+  }
+
+  /// Applies UIKit's small-glass backdrop-luminance hysteresis thresholds
+  /// (`0.210 / 0.492` in Light Mode; `0.584 / 0.867` in Dark Mode) to
+  /// [backdropLuma] given the control's [current] verdict and ambient
+  /// [systemBrightness].
+  ///
+  /// Values strictly inside the hysteresis deadband (or non-finite inputs)
+  /// preserve [current] to avoid oscillation over boundary content.
+  static Brightness resolveSmallGlassBrightness({
+    required double backdropLuma,
+    required Brightness current,
+    required Brightness systemBrightness,
+  }) {
+    if (!backdropLuma.isFinite) return current;
+    final clamped = backdropLuma.clamp(0.0, 1.0);
+    final isSystemDark = systemBrightness == Brightness.dark;
+    final toDark =
+        isSystemDark ? darkModeDarkThreshold : lightModeDarkThreshold;
+    final toLight =
+        isSystemDark ? darkModeLightThreshold : lightModeLightThreshold;
+    if (current == Brightness.light) {
+      return clamped <= toDark ? Brightness.dark : Brightness.light;
+    }
+    return clamped >= toLight ? Brightness.light : Brightness.dark;
+  }
+
+  /// Returns a [ValueListenable] publishing the enclosing
+  /// [GlassContentAwareBrightness]'s spring-smoothed mean sRGB backdrop
+  /// luminance (`L_bar ∈ [0, 1]`, or `null` before the first sample / when
+  /// bypassed via `brightnessOverride`), or `null` outside one.
+  ///
+  /// Subscribes only to the listenable's identity so callers reading this in
+  /// `build` do not rebuild on every spring tick; attach a listener or wrap
+  /// only the leaf needing updates in a `ValueListenableBuilder`.
+  static ValueListenable<double?>? maybeBackdropLumaOf(BuildContext context) =>
+      GlassBackdropLumaScope.maybeOf(context);
+
   /// The [GlassContentAwareScopeState] from the closest enclosing scope, or
   /// null if there is none.
   ///
@@ -201,6 +274,125 @@ class GlassContentAwareScope extends StatefulWidget {
     final marker =
         context.dependOnInheritedWidgetOfExactType<_ContentAwareScopeMarker>();
     return marker?.state;
+  }
+
+  /// Single-pass cell sampler shared by [computeVerdict],
+  /// [computeMeanLuminance], and [GlassContentAwareScopeState._sample].
+  ///
+  /// Composites premultiplied RGBA pixels over [background] (`srcOver`, weighting
+  /// foreground RGB by alpha `a` and [background] by `1 - a`) so semi-transparent
+  /// layers read identically to their composited appearance without dividing by
+  /// tiny alpha values.
+  static _CellSample _sampleCells({
+    required Uint8List rgba,
+    required int width,
+    required int height,
+    required List<Rect> cellRects,
+    required Color background,
+  }) {
+    final bgLuma = _srgbLuma(background.r, background.g, background.b);
+    if (width <= 0 || height <= 0 || rgba.length < width * height * 4) {
+      return _CellSample(votesLight: 0, votesDark: 0, meanLuma: bgLuma);
+    }
+    var votesLight = 0;
+    var votesDark = 0;
+    var sumLuma = 0.0;
+    var totalPixels = 0;
+    for (final r in cellRects) {
+      final x0 = r.left.floor().clamp(0, width - 1);
+      final x1 = r.right.ceil().clamp(x0 + 1, width);
+      final y0 = r.top.floor().clamp(0, height - 1);
+      final y1 = r.bottom.ceil().clamp(y0 + 1, height);
+      var sumR = 0.0, sumG = 0.0, sumB = 0.0;
+      var n = 0;
+      for (var y = y0; y < y1; y++) {
+        for (var x = x0; x < x1; x++) {
+          final i = (y * width + x) * 4;
+          final a = rgba[i + 3] / 255.0;
+          final double cr;
+          final double cg;
+          final double cb;
+          if (a < 0.02) {
+            // Unpainted pixel — evaluate as the page background regardless of
+            // any garbage/unpremultiplied RGB bytes.
+            cr = background.r;
+            cg = background.g;
+            cb = background.b;
+          } else {
+            // Premultiplied srcOver compositing over `background` so
+            // semi-transparent overlays blend accurately rather than reading
+            // darker than their composited appearance.
+            final invA = 1.0 - a;
+            cr = (rgba[i] / 255.0).clamp(0.0, a) + background.r * invA;
+            cg = (rgba[i + 1] / 255.0).clamp(0.0, a) + background.g * invA;
+            cb = (rgba[i + 2] / 255.0).clamp(0.0, a) + background.b * invA;
+          }
+          sumR += cr;
+          sumG += cg;
+          sumB += cb;
+          sumLuma += _srgbLuma(cr, cg, cb);
+          n++;
+        }
+      }
+      if (n == 0) continue;
+      totalPixels += n;
+      final cellLuma = _wcagLuma(sumR / n, sumG / n, sumB / n);
+      final lightVariantContrast = _contrast(_lightVariantGlyphLuma, cellLuma);
+      final darkVariantContrast = _contrast(_darkVariantGlyphLuma, cellLuma);
+      if (lightVariantContrast >= darkVariantContrast) {
+        votesLight++;
+      } else {
+        votesDark++;
+      }
+    }
+    return _CellSample(
+      votesLight: votesLight,
+      votesDark: votesDark,
+      meanLuma:
+          totalPixels == 0 ? bgLuma : (sumLuma / totalPixels).clamp(0.0, 1.0),
+    );
+  }
+
+  static Brightness _verdictFromVotes({
+    required int votesLight,
+    required int votesDark,
+    required Brightness current,
+    required double lightToDarkThreshold,
+    required double darkToLightThreshold,
+  }) {
+    final total = votesLight + votesDark;
+    if (total == 0) return current;
+    if (current == Brightness.light) {
+      return votesDark / total >= lightToDarkThreshold
+          ? Brightness.dark
+          : Brightness.light;
+    }
+    return votesLight / total >= darkToLightThreshold
+        ? Brightness.light
+        : Brightness.dark;
+  }
+
+  /// Computes alpha-weighted (premultiplied `srcOver` over [background]) mean
+  /// perceived sRGB Rec. 709 luminance `L_bar ∈ [0, 1]` across [cellRects] from
+  /// a raw RGBA capture.
+  ///
+  /// Exposed for tests; production code computes this alongside the contrast
+  /// vote in a single pass over the shared coarse capture.
+  @visibleForTesting
+  static double computeMeanLuminance({
+    required Uint8List rgba,
+    required int width,
+    required int height,
+    required List<Rect> cellRects,
+    required Color background,
+  }) {
+    return _sampleCells(
+      rgba: rgba,
+      width: width,
+      height: height,
+      cellRects: cellRects,
+      background: background,
+    ).meanLuma;
   }
 
   /// Decides a control's [Brightness] from a raw RGBA capture.
@@ -223,66 +415,26 @@ class GlassContentAwareScope extends StatefulWidget {
     required double darkToLightThreshold,
     required Color background,
   }) {
-    if (width <= 0 || height <= 0) return current;
-    var votesLight = 0;
-    var votesDark = 0;
-    for (final r in cellRects) {
-      final x0 = r.left.floor().clamp(0, width - 1);
-      final x1 = r.right.ceil().clamp(x0 + 1, width);
-      final y0 = r.top.floor().clamp(0, height - 1);
-      final y1 = r.bottom.ceil().clamp(y0 + 1, height);
-      var sumR = 0.0, sumG = 0.0, sumB = 0.0;
-      var n = 0;
-      for (var y = y0; y < y1; y++) {
-        for (var x = x0; x < x1; x++) {
-          final i = (y * width + x) * 4;
-          final a = rgba[i + 3] / 255.0;
-          if (a < 0.02) {
-            // Unpainted pixel — evaluate as the page background regardless of
-            // any garbage/unpremultiplied RGB bytes.
-            sumR += background.r;
-            sumG += background.g;
-            sumB += background.b;
-          } else {
-            // Premultiplied srcOver compositing over `background` so
-            // semi-transparent overlays blend accurately rather than reading
-            // darker than their composited appearance.
-            final invA = 1.0 - a;
-            sumR += (rgba[i] / 255.0).clamp(0.0, a) + background.r * invA;
-            sumG += (rgba[i + 1] / 255.0).clamp(0.0, a) + background.g * invA;
-            sumB += (rgba[i + 2] / 255.0).clamp(0.0, a) + background.b * invA;
-          }
-          n++;
-        }
-      }
-      if (n == 0) continue;
-      final cellLuma = _wcagLuma(sumR / n, sumG / n, sumB / n);
-      // Which glyph reads better over this cell? The light variant uses dark
-      // glyphs, the dark variant uses light glyphs. Dark glyphs hold
-      // contrast over light AND medium content; light glyphs only win once
-      // the content is genuinely dark — so the vote keeps controls light
-      // through the medium range and flips late, like the native bars.
-      final lightVariantContrast = _contrast(_lightVariantGlyphLuma, cellLuma);
-      final darkVariantContrast = _contrast(_darkVariantGlyphLuma, cellLuma);
-      if (lightVariantContrast >= darkVariantContrast) {
-        votesLight++;
-      } else {
-        votesDark++;
-      }
-    }
-    final total = votesLight + votesDark;
-    if (total == 0) return current;
-    // Dual-threshold hysteresis on top of sticky ties: each direction needs
-    // a supermajority, so boundary content keeps the current appearance.
-    if (current == Brightness.light) {
-      return votesDark / total >= lightToDarkThreshold
-          ? Brightness.dark
-          : Brightness.light;
-    }
-    return votesLight / total >= darkToLightThreshold
-        ? Brightness.light
-        : Brightness.dark;
+    final sample = _sampleCells(
+      rgba: rgba,
+      width: width,
+      height: height,
+      cellRects: cellRects,
+      background: background,
+    );
+    return _verdictFromVotes(
+      votesLight: sample.votesLight,
+      votesDark: sample.votesDark,
+      current: current,
+      lightToDarkThreshold: lightToDarkThreshold,
+      darkToLightThreshold: darkToLightThreshold,
+    );
   }
+
+  /// Perceived Rec. 709 luma from non-linear sRGB channels in `[0, 1]`,
+  /// matching `LUMA_WEIGHTS` in the glass fragment shaders.
+  static double _srgbLuma(double r, double g, double b) =>
+      0.2126 * r + 0.7152 * g + 0.0722 * b;
 
   /// WCAG relative luminance of the light variant's glyphs (near-black).
   static const double _lightVariantGlyphLuma = 0.0;
@@ -393,13 +545,19 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
   /// control's rectangle is divided into [gridColumns] × [gridRows] voting
   /// cells — 6×1 suits wide bars; a compact button would use a square grid.
   /// [onBrightnessChanged] fires only when the verdict actually flips;
-  /// [initialBrightness] seeds the hysteresis state.
+  /// [onBackdropLumaChanged], when provided, fires only when the control's
+  /// alpha-weighted mean sRGB backdrop luminance moves to a different `1 / 32`
+  /// quantized bucket ([GlassContentAwareScope.quantizeBackdropLuma]).
+  /// [initialBrightness] seeds the hysteresis state, and [initialBackdropLuma]
+  /// optionally seeds the last-reported quantized luminance.
   ///
   /// Call [GlassContentAwareSubscription.cancel] when the control goes away.
   GlassContentAwareSubscription register({
     required RenderBox? Function() controlBox,
     required ValueChanged<Brightness> onBrightnessChanged,
     required Brightness initialBrightness,
+    ValueChanged<double>? onBackdropLumaChanged,
+    double? initialBackdropLuma,
     int gridColumns = 6,
     int gridRows = 1,
   }) {
@@ -408,9 +566,13 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
       this,
       controlBox,
       onBrightnessChanged,
+      onBackdropLumaChanged,
       gridColumns,
       gridRows,
       initialBrightness,
+      initialBackdropLuma != null
+          ? GlassContentAwareScope.quantizeBackdropLuma(initialBackdropLuma)
+          : null,
     );
     _subscriptions.add(sub);
     requestSample();
@@ -634,19 +796,33 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
               (c.bottom - captureOrigin.dy) * pixelRatio,
             ),
         ];
-        final verdict = GlassContentAwareScope.computeVerdict(
+        final sample = GlassContentAwareScope._sampleCells(
           rgba: rgba,
           width: width,
           height: height,
           cellRects: pixelCells,
+          background: background,
+        );
+        final verdict = GlassContentAwareScope._verdictFromVotes(
+          votesLight: sample.votesLight,
+          votesDark: sample.votesDark,
           current: sub._brightness,
           lightToDarkThreshold: widget.lightToDarkThreshold,
           darkToLightThreshold: widget.darkToLightThreshold,
-          background: background,
         );
         if (verdict != sub._brightness) {
           sub._brightness = verdict;
           sub._onBrightnessChanged(verdict);
+        }
+        if (!sub._cancelled) {
+          final quantizedLuma =
+              GlassContentAwareScope.quantizeBackdropLuma(sample.meanLuma);
+          final previousLuma = sub._backdropLuma;
+          if (previousLuma == null ||
+              (quantizedLuma - previousLuma).abs() > 1e-6) {
+            sub._backdropLuma = quantizedLuma;
+            sub._onBackdropLumaChanged?.call(quantizedLuma);
+          }
         }
       }
     } catch (e, stack) {
@@ -685,23 +861,39 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
   }
 }
 
+class _CellSample {
+  const _CellSample({
+    required this.votesLight,
+    required this.votesDark,
+    required this.meanLuma,
+  });
+
+  final int votesLight;
+  final int votesDark;
+  final double meanLuma;
+}
+
 /// A live registration of a glass control with a [GlassContentAwareScope].
 ///
 /// Returned by [GlassContentAwareScopeState.register]. Holds the control's
-/// hysteresis state; [cancel] detaches the control from the scope.
+/// hysteresis state and latest quantized mean sRGB backdrop luminance;
+/// [cancel] detaches the control from the scope.
 class GlassContentAwareSubscription {
   GlassContentAwareSubscription._(
     this._scope,
     this._controlBox,
     this._onBrightnessChanged,
+    this._onBackdropLumaChanged,
     this.gridColumns,
     this.gridRows,
     this._brightness,
+    this._backdropLuma,
   );
 
   final GlassContentAwareScopeState _scope;
   final RenderBox? Function() _controlBox;
   final ValueChanged<Brightness> _onBrightnessChanged;
+  final ValueChanged<double>? _onBackdropLumaChanged;
 
   /// Number of horizontal voting cells for this control.
   final int gridColumns;
@@ -710,10 +902,15 @@ class GlassContentAwareSubscription {
   final int gridRows;
 
   Brightness _brightness;
+  double? _backdropLuma;
   bool _cancelled = false;
 
   /// The control's current content-aware verdict.
   Brightness get brightness => _brightness;
+
+  /// The control's most recently sampled mean sRGB backdrop luminance
+  /// quantized to `1 / 32` steps, or `null` until the first sample completes.
+  double? get backdropLuma => _backdropLuma;
 
   /// Detaches the control from the scope. Safe to call more than once.
   void cancel() {
@@ -889,9 +1086,11 @@ class GlassContentAwareBrightness extends StatefulWidget {
 }
 
 class _GlassContentAwareBrightnessState
-    extends State<GlassContentAwareBrightness>
-    with SingleTickerProviderStateMixin {
+    extends State<GlassContentAwareBrightness> with TickerProviderStateMixin {
   late final AnimationController _flip;
+  late final AnimationController _lumaController;
+  late final ValueNotifier<double?> _lumaNotifier;
+  double? _targetBackdropLuma;
   late Brightness _brightness;
   Brightness? _lastAmbient;
   bool _initialized = false;
@@ -899,11 +1098,26 @@ class _GlassContentAwareBrightnessState
   GlassContentAwareSubscription? _subscription;
 
   static const Duration _kDefaultFlipDuration = Duration(milliseconds: 200);
+  // 0.5 s critically damped spring (ζ = 1.0, zero overshoot, ~50 ms perceptible
+  // onset) smoothing quantized 1/32 backdrop luminance steps for small glass.
+  static final SpringDescription _kLumaSpring =
+      SpringDescription.withDurationAndBounce(
+    duration: const Duration(milliseconds: 500),
+    bounce: 0.0,
+  );
+  static const Tolerance _kLumaSpringTolerance = Tolerance(
+    distance: 1e-3,
+    velocity: 1e-3,
+  );
 
   @override
   void initState() {
     super.initState();
     _flip = AnimationController(vsync: this, duration: _kDefaultFlipDuration);
+    _lumaNotifier = ValueNotifier<double?>(null);
+    _lumaController = AnimationController.unbounded(vsync: this)
+      ..addListener(_onLumaTick)
+      ..addStatusListener(_onLumaStatusChanged);
     widget.brightnessOverride?.addListener(_onOverrideChanged);
   }
 
@@ -951,7 +1165,64 @@ class _GlassContentAwareBrightnessState
     widget.brightnessOverride?.removeListener(_onOverrideChanged);
     _subscription?.cancel();
     _flip.dispose();
+    _lumaController
+      ..removeListener(_onLumaTick)
+      ..removeStatusListener(_onLumaStatusChanged)
+      ..dispose();
+    _lumaNotifier.dispose();
     super.dispose();
+  }
+
+  void _onLumaTick() {
+    if (_targetBackdropLuma == null) return;
+    _lumaNotifier.value = _lumaController.value.clamp(0.0, 1.0);
+  }
+
+  void _onLumaStatusChanged(AnimationStatus status) {
+    final target = _targetBackdropLuma;
+    if (status == AnimationStatus.completed && target != null) {
+      _lumaNotifier.value = target;
+    }
+  }
+
+  void _setBackdropLuma(double quantizedLuma) {
+    final target = quantizedLuma.clamp(0.0, 1.0);
+    final previous = _targetBackdropLuma;
+    if (previous != null && (target - previous).abs() <= 1e-6) return;
+    _targetBackdropLuma = target;
+    final disableAnimations =
+        mounted && (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    if (previous == null || disableAnimations) {
+      _lumaController.stop();
+      _lumaController.value = target;
+      _lumaNotifier.value = target;
+      return;
+    }
+    _lumaController.animateWith(
+      SpringSimulation(
+        _kLumaSpring,
+        _lumaController.value,
+        target,
+        _lumaController.velocity,
+        tolerance: _kLumaSpringTolerance,
+      ),
+    );
+  }
+
+  void _clearBackdropLuma() {
+    _lumaController.stop();
+    _targetBackdropLuma = null;
+    if (_lumaNotifier.value == null) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _targetBackdropLuma == null) {
+          _lumaNotifier.value = null;
+        }
+      });
+    } else {
+      _lumaNotifier.value = null;
+    }
   }
 
   void _onOverrideChanged() {
@@ -998,51 +1269,59 @@ class _GlassContentAwareBrightnessState
           return ro is RenderBox ? ro : null;
         },
         onBrightnessChanged: _setBrightness,
+        onBackdropLumaChanged: _setBackdropLuma,
         initialBrightness: _brightness,
+        initialBackdropLuma: _targetBackdropLuma,
         gridColumns: widget.gridColumns,
         gridRows: widget.gridRows,
       );
+    } else {
+      _clearBackdropLuma();
     }
   }
 
   @override
   Widget build(BuildContext context) {
     _syncSources();
-    return AnimatedBuilder(
-      animation: _flip,
-      builder: (context, _) {
-        final t = _flip.value;
-        // The discrete residue (shadow gating, dynamic-color resolution in
-        // user content) flips at the fade midpoint, where the lerped colors
-        // cross and the swap is least visible.
-        final displayBrightness = t >= 0.5 ? Brightness.dark : Brightness.light;
-        final baseTheme = GlassThemeData.of(context);
-        final variant = GlassThemeVariant.lerp(
-          baseTheme.light,
-          baseTheme.dark,
-          t,
-        );
-        Widget result = Builder(
-          builder: (inner) => widget.builder(inner, _brightness, t),
-        );
-        result = GlassInternalGlassTheme(
-          data: baseTheme.copyWith(light: variant, dark: variant),
-          child: result,
-        );
-        result = GlassInternalCupertinoTheme(
-          data: CupertinoTheme.of(context)
-              .copyWith(brightness: displayBrightness),
-          child: result,
-        );
-        final mq = MediaQuery.maybeOf(context);
-        if (mq != null) {
-          result = MediaQuery(
-            data: mq.copyWith(platformBrightness: displayBrightness),
+    return GlassBackdropLumaScope(
+      lumaListenable: _lumaNotifier,
+      child: AnimatedBuilder(
+        animation: _flip,
+        builder: (context, _) {
+          final t = _flip.value;
+          // The discrete residue (shadow gating, dynamic-color resolution in
+          // user content) flips at the fade midpoint, where the lerped colors
+          // cross and the swap is least visible.
+          final displayBrightness =
+              t >= 0.5 ? Brightness.dark : Brightness.light;
+          final baseTheme = GlassThemeData.of(context);
+          final variant = GlassThemeVariant.lerp(
+            baseTheme.light,
+            baseTheme.dark,
+            t,
+          );
+          Widget result = Builder(
+            builder: (inner) => widget.builder(inner, _brightness, t),
+          );
+          result = GlassInternalGlassTheme(
+            data: baseTheme.copyWith(light: variant, dark: variant),
             child: result,
           );
-        }
-        return result;
-      },
+          result = GlassInternalCupertinoTheme(
+            data: CupertinoTheme.of(context)
+                .copyWith(brightness: displayBrightness),
+            child: result,
+          );
+          final mq = MediaQuery.maybeOf(context);
+          if (mq != null) {
+            result = MediaQuery(
+              data: mq.copyWith(platformBrightness: displayBrightness),
+              child: result,
+            );
+          }
+          return result;
+        },
+      ),
     );
   }
 }

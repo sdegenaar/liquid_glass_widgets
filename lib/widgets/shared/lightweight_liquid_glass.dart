@@ -3,11 +3,13 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, debugPrint, kIsWeb;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import '../../constants/glass_defaults.dart';
+import '../../src/engine/glass_backdrop_luma_scope.dart';
 import '../../src/engine/glass_face_optics.dart';
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
 import '../../src/engine/rendering/liquid_glass_render_object.dart'
@@ -527,6 +529,7 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       densityFactor: widget.densityFactor,
       indicatorWeight: widget.indicatorWeight,
       backdropLuma: backdropLuma,
+      backdropLumaListenable: GlassBackdropLumaScope.maybeOf(context),
       backgroundImage: _backgroundImage,
       backgroundKey: widget.backgroundKey,
       backdropKey: GlassBackdropGroup.keyOf(context),
@@ -566,6 +569,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
     required this.densityFactor,
     required this.indicatorWeight,
     required this.backdropLuma,
+    this.backdropLumaListenable,
     this.backgroundImage,
     this.backgroundKey,
     this.backdropKey,
@@ -580,6 +584,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
   final double densityFactor;
   final double indicatorWeight;
   final double backdropLuma;
+  final ValueListenable<double?>? backdropLumaListenable;
   final ui.Image? backgroundImage;
   final GlobalKey? backgroundKey;
   final BackdropKey? backdropKey;
@@ -595,6 +600,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       densityFactor: densityFactor,
       indicatorWeight: indicatorWeight,
       backdropLuma: backdropLuma,
+      backdropLumaListenable: backdropLumaListenable,
       backgroundImage: backgroundImage,
       backgroundKey: backgroundKey,
       backdropKey: backdropKey,
@@ -615,6 +621,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       ..densityFactor = densityFactor
       ..indicatorWeight = indicatorWeight
       ..backdropLuma = backdropLuma
+      ..backdropLumaListenable = backdropLumaListenable
       ..backgroundImage = backgroundImage
       ..backgroundKey = backgroundKey
       ..backdropKey = backdropKey;
@@ -633,6 +640,7 @@ class _RenderLightweightGlass extends RenderProxyBox
     required double densityFactor,
     required double indicatorWeight,
     required double backdropLuma,
+    ValueListenable<double?>? backdropLumaListenable,
     ui.Image? backgroundImage,
     GlobalKey? backgroundKey,
     BackdropKey? backdropKey,
@@ -644,6 +652,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         _densityFactor = densityFactor,
         _indicatorWeight = indicatorWeight,
         _backdropLuma = backdropLuma,
+        _backdropLumaListenable = backdropLumaListenable,
         _backgroundImage = backgroundImage,
         _backgroundKey = backgroundKey,
         _backdropKey = backdropKey,
@@ -748,6 +757,47 @@ class _RenderLightweightGlass extends RenderProxyBox
     markNeedsPaint();
   }
 
+  ValueListenable<double?>? _backdropLumaListenable;
+  ValueListenable<double?>? get backdropLumaListenable =>
+      _backdropLumaListenable;
+  set backdropLumaListenable(ValueListenable<double?>? value) {
+    if (_backdropLumaListenable == value) return;
+    if (attached) {
+      _backdropLumaListenable?.removeListener(_onAdaptiveBackdropLumaChanged);
+    }
+    _backdropLumaListenable = value;
+    if (attached) {
+      _backdropLumaListenable?.addListener(_onAdaptiveBackdropLumaChanged);
+    }
+    _onAdaptiveBackdropLumaChanged();
+  }
+
+  void _onAdaptiveBackdropLumaChanged() {
+    final shortestSide = hasSize
+        ? math.min(size.width, size.height)
+        : _cachedFaceOpticsShortestSide;
+    if (!_settings.sizeAdaptive ||
+        _settings.bodyMode == GlassBodyMode.clear ||
+        shortestSide > kSmallGlassAdaptiveMaxExtent ||
+        _cachedFaceOpticsBackdropLuma == _backdropLumaListenable?.value) {
+      return;
+    }
+    markNeedsPaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _backdropLumaListenable?.addListener(_onAdaptiveBackdropLumaChanged);
+    _onAdaptiveBackdropLumaChanged();
+  }
+
+  @override
+  void detach() {
+    _backdropLumaListenable?.removeListener(_onAdaptiveBackdropLumaChanged);
+    super.detach();
+  }
+
   ui.Image? _backgroundImage;
   set backgroundImage(ui.Image? value) {
     if (_backgroundImage == value) return;
@@ -780,9 +830,12 @@ class _RenderLightweightGlass extends RenderProxyBox
 
   @override
   void dispose() {
+    _backdropLumaListenable?.removeListener(_onAdaptiveBackdropLumaChanged);
+    _backdropLumaListenable = null;
     _backdropLayerHandle.layer = null;
     _cachedBlurFilter = null;
     _cachedFaceOpticsSettings = null;
+    _cachedFaceOpticsBackdropLuma = null;
     super.dispose();
   }
 
@@ -792,11 +845,12 @@ class _RenderLightweightGlass extends RenderProxyBox
   double _cachedLightCos;
   double _cachedLightSin;
 
-  // Cached CoreAnimation face optics — recomputed only when settings or
-  // shortest side changes, avoiding per-paint allocations at 120 Hz.
+  // Cached CoreAnimation face optics — recomputed only when settings,
+  // shortest side, or sampled backdrop luma changes.
   ResolvedGlassFaceOptics _cachedFaceOptics = ResolvedGlassFaceOptics.disabled;
   LiquidGlassSettings? _cachedFaceOpticsSettings;
   double _cachedFaceOpticsShortestSide = -1.0;
+  double? _cachedFaceOpticsBackdropLuma;
 
   // ── Cached backdrop filter (Task 1.2) ─────────────────────────────────────
   // The composed blur+saturation ImageFilter is rebuilt only when blur sigma
@@ -1177,11 +1231,18 @@ class _RenderLightweightGlass extends RenderProxyBox
 
     // 39..42 (uFace): CoreAnimation glassFace tone transform
     final shortestSide = math.min(size.width, size.height);
+    final sampledBackdropLuma = _backdropLumaListenable?.value;
     if (!identical(_cachedFaceOpticsSettings, _settings) ||
-        _cachedFaceOpticsShortestSide != shortestSide) {
-      _cachedFaceOptics = resolveGlassFaceOptics(_settings, shortestSide);
+        _cachedFaceOpticsShortestSide != shortestSide ||
+        _cachedFaceOpticsBackdropLuma != sampledBackdropLuma) {
+      _cachedFaceOptics = resolveGlassFaceOptics(
+        _settings,
+        shortestSide,
+        backdropLuma: sampledBackdropLuma,
+      );
       _cachedFaceOpticsSettings = _settings;
       _cachedFaceOpticsShortestSide = shortestSide;
+      _cachedFaceOpticsBackdropLuma = sampledBackdropLuma;
     }
     shader.setFloat(index++, _cachedFaceOptics.faceBlack);
     shader.setFloat(index++, _cachedFaceOptics.faceWhite);

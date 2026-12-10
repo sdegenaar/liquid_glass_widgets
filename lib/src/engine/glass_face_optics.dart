@@ -130,6 +130,11 @@ final class ResolvedGlassFaceOptics {
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
+/// Maximum logical shortest side (`pt`) eligible for continuous backdrop-luma
+/// face modulation. Large platters above this threshold (menus, alerts, sheets,
+/// popovers) remain anchored to the system appearance, matching CoreAnimation.
+const double kSmallGlassAdaptiveMaxExtent = 64.0;
+
 /// Quantizes a blur sigma to 0.5 logical-pixel steps to prevent per-frame
 /// `ImageFilter.blur` allocation churn during height animations.
 double quantizeSigmaHalfPt(double sigma) =>
@@ -186,10 +191,27 @@ double resolveEffectiveGlassThickness(
 ///   `glassColor.a`, `frost`, `blur`, and `thickness` to zero), OR
 /// - the caller explicitly replaced the preset's achromatic `glassColor` with
 ///   a custom achromatic tint or higher opacity (honoring explicit overrides).
+/// When [backdropLuma] (mean perceived sRGB backdrop luminance in `[0, 1]`,
+/// supplied by `GlassContentAwareScope`) is provided and [shortestSide] is at
+/// most [kSmallGlassAdaptiveMaxExtent] (`64 pt`), smoothly modulates the face
+/// tone anchors and signed fill opacity to track live iOS 27.0's small-glass
+/// transfer curves across dark-to-bright backdrops:
+/// - **iOS 27 dark (`h ≤ 64 pt`):** holds `faceBlack = 0.125`, `faceWhite = 1.0`,
+///   and scales negative smoke fill (`faceFillAlpha ∈ [-0.285, 0.0]`) to fit
+///   live iOS 27.0 `UIGlassEffect(style: .regular)` (`32..182 / 255`,
+///   `0.44 LSB` RMSE) without mid-tone flat clipping or premature RGB clamping.
+/// - **iOS 27 light (`h ≤ 64 pt`):** sets `faceBlack = 0.40`, `faceWhite = 0.99`,
+///   `faceMaxLuma = 0.99`, and `faceFillAlpha = 0.25 - 0.02 * L_bar` matching
+///   live iOS 27.0 (`140..253 / 255`, `1.14 LSB` RMSE).
+/// - **iOS 26 (`h ≤ 64 pt`):** shifts `faceFillAlpha` monotonically around the
+///   iOS 26 small-glass baseline.
+/// - **Large platters (`h > 64 pt`) or `backdropLuma == null`:** untouched and
+///   bit-identical to the static system-appearance calibration.
 ResolvedGlassFaceOptics resolveGlassFaceOptics(
   LiquidGlassSettings settings,
-  double shortestSide,
-) {
+  double shortestSide, {
+  double? backdropLuma,
+}) {
   final baseFrost = settings.effectiveFrost;
   final effectiveThickness =
       resolveEffectiveGlassThickness(settings, shortestSide);
@@ -273,9 +295,18 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
       : 44.0;
   // Large-surface ramp: 0 at h <= 64 pt (pills/buttons/bars), 1 at h >= 160 pt
   // (menus/cards/dialogs/sheets).
-  final double largeT = ((h - 64.0) / 96.0).clamp(0.0, 1.0);
+  final double largeT =
+      ((h - kSmallGlassAdaptiveMaxExtent) / 96.0).clamp(0.0, 1.0);
   // iOS 27 dark maxLuma transitions tightly between 64 pt and 104 pt.
-  final double ios27DarkCapT = ((h - 64.0) / 40.0).clamp(0.0, 1.0);
+  final double ios27DarkCapT =
+      ((h - kSmallGlassAdaptiveMaxExtent) / 40.0).clamp(0.0, 1.0);
+  // Continuous backdrop-luma modulation applies strictly to small regular
+  // glass (h <= 64 pt); large platters remain anchored to system appearance.
+  final double? sampledLuma = (backdropLuma != null &&
+          backdropLuma.isFinite &&
+          h <= kSmallGlassAdaptiveMaxExtent)
+      ? backdropLuma.clamp(0.0, 1.0)
+      : null;
 
   double faceBlack;
   double faceWhite;
@@ -325,6 +356,37 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
       faceChroma = _lerp(1.15, 0.95, largeT);
       bleedStrength = 0.35 * largeT;
       bleedSign = 1.0;
+    }
+  }
+
+  if (sampledLuma != null) {
+    if (isIos27) {
+      if (isDark) {
+        // Fit to live iOS 27.0 small regular glass (44 pt capsule & 34 pt
+        // button across neutral sRGB 0..1: 32..182 / 255, 0.44 LSB RMSE).
+        // Keeping faceWhite <= 1.0 prevents per-channel clamp before the
+        // negative smoke mix and preserves sensible dark smoke on Standard
+        // PATH B (no backdrop texture).
+        final baseMapped = 0.125 + 0.875 * sampledLuma;
+        final target =
+            0.124 + 0.967 * sampledLuma - 0.376 * sampledLuma * sampledLuma;
+        final smoke = (1.0 - target / baseMapped).clamp(0.0, 0.35);
+        faceBlack = 0.125;
+        faceWhite = 1.0;
+        faceMaxLuma = 1.0;
+        faceFillAlpha = -smoke;
+      } else {
+        // Fit to live iOS 27.0 small light regular glass (140..253 / 255,
+        // 1.14 LSB RMSE) while keeping a continuous ~0.45 luminance slope.
+        faceBlack = 0.40;
+        faceWhite = 0.99;
+        faceMaxLuma = 0.99;
+        faceFillAlpha = 0.25 - 0.02 * sampledLuma;
+      }
+    } else {
+      faceFillAlpha = isDark
+          ? -_lerp(0.06, 0.24, sampledLuma)
+          : _lerp(0.26, 0.20, sampledLuma);
     }
   }
 

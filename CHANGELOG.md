@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Continuous backdrop-luma adaptive face optics:** `GlassContentAwareScope` now computes quantized per-control mean backdrop luminance from its existing shared capture (zero extra readbacks), exposes UIKit's small-glass hysteresis flip thresholds and a read-only smoothed luminance listenable, and feeds it through a critically damped spring into small regular glass surfaces (`h ≤ 64 pt`) so buttons, pills, and bars continuously match iOS 27 face shading across dark and bright backdrops without rebuilding widget subtrees or altering large platters.
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.

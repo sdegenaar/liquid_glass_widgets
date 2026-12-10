@@ -24,6 +24,7 @@ import '../renderer/liquid_glass_push_back_scope.dart';
 import '../renderer/liquid_glass_renderer.dart'
     show debugPaintLiquidGlassGeometry;
 import '../renderer/liquid_glass_self_scale_scope.dart';
+import 'glass_backdrop_luma_scope.dart';
 import 'glass_glow.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
 import 'liquid_glass_render_scope.dart';
@@ -466,7 +467,8 @@ class _RawShapes extends SingleChildRenderObjectWidget {
       pushBackActive: pushBackActive,
     )
       ..sharedBackdrop = GlassBackdropGroup.keyOf(context) != null
-      ..hoistAllowed = !GlassBackdropHoistOptOut.isOptedOut(context);
+      ..hoistAllowed = !GlassBackdropHoistOptOut.isOptedOut(context)
+      ..backdropLumaListenable = GlassBackdropLumaScope.maybeOf(context);
   }
 
   @override
@@ -486,7 +488,8 @@ class _RawShapes extends SingleChildRenderObjectWidget {
       ..selfScaled = selfScaled
       ..pushBackActive = pushBackActive
       ..sharedBackdrop = GlassBackdropGroup.keyOf(context) != null
-      ..hoistAllowed = !GlassBackdropHoistOptOut.isOptedOut(context);
+      ..hoistAllowed = !GlassBackdropHoistOptOut.isOptedOut(context)
+      ..backdropLumaListenable = GlassBackdropLumaScope.maybeOf(context);
   }
 }
 
