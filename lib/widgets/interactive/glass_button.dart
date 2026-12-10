@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/types/glass_button_size_metrics.dart';
 
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_data.dart';
@@ -189,26 +190,26 @@ class GlassButton extends StatefulWidget {
             (size == null
                 ? 56
                 : size == GlassButtonSize.large
-                    ? GlassButtonSize.largeMinHeight
+                    ? GlassButtonSizeMetrics.largeMinHeight
                     : size == GlassButtonSize.medium
-                        ? GlassButtonSize.mediumMinHeight
-                        : GlassButtonSize.compactMinHeight),
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
         height = height ??
             (size == null
                 ? 56
                 : size == GlassButtonSize.large
-                    ? GlassButtonSize.largeMinHeight
+                    ? GlassButtonSizeMetrics.largeMinHeight
                     : size == GlassButtonSize.medium
-                        ? GlassButtonSize.mediumMinHeight
-                        : GlassButtonSize.compactMinHeight),
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
         iconSize = iconSize ??
             (size == null
                 ? 24.0
                 : size == GlassButtonSize.large
-                    ? GlassButtonSize.largeIconSize
+                    ? GlassButtonSizeMetrics.largeIconSize
                     : size == GlassButtonSize.medium
-                        ? GlassButtonSize.mediumIconSize
-                        : GlassButtonSize.compactIconSize),
+                        ? GlassButtonSizeMetrics.mediumIconSize
+                        : GlassButtonSizeMetrics.compactIconSize),
         child = null;
 
   /// Creates a glass button with custom content.
@@ -303,8 +304,12 @@ class GlassButton extends StatefulWidget {
   ///   Explicit [width], [height], and [iconSize] values still take precedence.
   /// - On [GlassButton.custom], applies [GlassButtonSize.minHeight] as minimum
   ///   width/height, applies locale-aware [GlassButtonSize.resolvePadding],
-  ///   merges [GlassButtonSize.resolveLabelStyle] and [GlassButtonSize.iconSize]
-  ///   into [child], and defaults [shape] to a stadium capsule when omitted.
+  ///   merges [GlassButtonSize.labelStyle] and [GlassButtonSize.iconSize] into
+  ///   [child], and defaults [shape] to a stadium capsule when omitted.
+  /// - Presets match UIKit's painted capsule bounds without inflating hit-test
+  ///   geometry; wrap compact sizes ([GlassButtonSize.mini],
+  ///   [GlassButtonSize.small], [GlassButtonSize.medium]) in outer padding when
+  ///   Apple HIG's `44 × 44 pt` minimum touch target is required.
   /// - When `null` (default), preserves legacy sizing (`56 × 56 pt`, `24 pt`
   ///   icon on [GlassButton]; unconstrained content sizing on
   ///   [GlassButton.custom]).
@@ -1039,9 +1044,9 @@ class _GlassButtonState extends State<GlassButton>
     final Widget resolvedChild;
     if (widget.child != null) {
       final TextStyle? mergedTextStyle = buttonSize != null
-          ? buttonSize.resolveLabelStyle(context).copyWith(
-                color: contrastForeground,
-              )
+          ? buttonSize.labelStyle.copyWith(
+              color: contrastForeground,
+            )
           : (contrastForeground != null
               ? TextStyle(color: contrastForeground)
               : null);

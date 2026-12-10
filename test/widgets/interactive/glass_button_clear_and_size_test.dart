@@ -38,7 +38,7 @@ Widget _wrap({
 void main() {
   group('GlassButtonStyle.clear', () {
     testWidgets(
-      'resolves ios27Clear in light mode, ios27ClearDark in dark mode, and '
+      'resolves appearance-invariant ios27Clear in light and dark mode and '
       'ios26Clear under GlassStyle.ios26 with automatic own-layer isolation',
       (tester) async {
         final cases = <({
@@ -54,7 +54,7 @@ void main() {
           (
             brightness: Brightness.dark,
             style: GlassStyle.ios27,
-            expected: LiquidGlassSettings.ios27ClearDark,
+            expected: LiquidGlassSettings.ios27Clear,
           ),
           (
             brightness: Brightness.light,
@@ -252,6 +252,41 @@ void main() {
       await tester.tap(find.byType(GlassIconButton));
       expect(tapped, isTrue);
     });
+
+    testWidgets(
+      'renders with ios27Clear across GlassQuality.standard and minimal in '
+      'both light and dark themes',
+      (tester) async {
+        for (final quality in const [
+          GlassQuality.standard,
+          GlassQuality.minimal,
+        ]) {
+          for (final brightness in Brightness.values) {
+            var taps = 0;
+            await tester.pumpWidget(
+              _wrap(
+                brightness: brightness,
+                child: GlassButton.custom(
+                  style: GlassButtonStyle.clear,
+                  size: GlassButtonSize.medium,
+                  quality: quality,
+                  onTap: () => taps++,
+                  child: const Text('Clear'),
+                ),
+              ),
+            );
+            final glass = tester.widget<AdaptiveGlass>(
+              find.byType(AdaptiveGlass),
+            );
+            expect(glass.quality, equals(quality));
+            expect(glass.settings, equals(LiquidGlassSettings.ios27Clear));
+            expect(glass.useOwnLayer, isTrue);
+            await tester.tap(find.text('Clear'));
+            expect(taps, equals(1), reason: '$quality $brightness');
+          }
+        }
+      },
+    );
   });
 
   group('GlassButtonSize presets', () {
@@ -389,28 +424,29 @@ void main() {
     );
 
     testWidgets(
-      'GlassButtonSize applies extra vertical padding and natural line height '
-      'for tall-script locales',
+      'GlassButtonSize applies extra vertical padding on compact presets only '
+      'for tall-script locales (case-insensitive) without inflating large',
       (tester) async {
         expect(GlassButtonSize.isTallScriptLocale(const Locale('th')), isTrue);
+        expect(GlassButtonSize.isTallScriptLocale(const Locale('TH')), isTrue);
         expect(GlassButtonSize.isTallScriptLocale(const Locale('ar')), isTrue);
         expect(GlassButtonSize.isTallScriptLocale(const Locale('hi')), isTrue);
         expect(GlassButtonSize.isTallScriptLocale(const Locale('en')), isFalse);
         expect(GlassButtonSize.isTallScriptLocale(const Locale('ja')), isFalse);
         expect(GlassButtonSize.isTallScriptLocale(null), isFalse);
 
-        late EdgeInsetsDirectional enPad;
-        late EdgeInsetsDirectional thPad;
-        late TextStyle enStyle;
-        late TextStyle thStyle;
+        late EdgeInsetsDirectional enMedPad;
+        late EdgeInsetsDirectional thMedPad;
+        late EdgeInsetsDirectional enLargePad;
+        late EdgeInsetsDirectional thLargePad;
 
         await tester.pumpWidget(
           _wrap(
             locale: const Locale('en'),
             child: Builder(
               builder: (context) {
-                enPad = GlassButtonSize.medium.resolvePadding(context);
-                enStyle = GlassButtonSize.medium.resolveLabelStyle(context);
+                enMedPad = GlassButtonSize.medium.resolvePadding(context);
+                enLargePad = GlassButtonSize.large.resolvePadding(context);
                 return const GlassButton.custom(
                   size: GlassButtonSize.medium,
                   onTap: _noop,
@@ -427,8 +463,8 @@ void main() {
             locale: const Locale('th'),
             child: Builder(
               builder: (context) {
-                thPad = GlassButtonSize.medium.resolvePadding(context);
-                thStyle = GlassButtonSize.medium.resolveLabelStyle(context);
+                thMedPad = GlassButtonSize.medium.resolvePadding(context);
+                thLargePad = GlassButtonSize.large.resolvePadding(context);
                 return const GlassButton.custom(
                   size: GlassButtonSize.medium,
                   onTap: _noop,
@@ -440,11 +476,10 @@ void main() {
         );
         final thHeight = tester.getSize(find.byType(GlassButton)).height;
 
-        expect(thPad.vertical, equals(enPad.vertical + 4.0));
-        expect(thPad.horizontal, equals(enPad.horizontal));
-        expect(enStyle.height, isNotNull);
-        expect(thStyle.height, isNull);
-        expect(thHeight, greaterThan(enHeight));
+        expect(thMedPad.vertical, equals(enMedPad.vertical + 4.0));
+        expect(thMedPad.horizontal, equals(enMedPad.horizontal));
+        expect(thLargePad, equals(enLargePad));
+        expect(thHeight, closeTo(enHeight + 4.0, 0.5));
       },
     );
 

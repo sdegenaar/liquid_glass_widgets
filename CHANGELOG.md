@@ -2,7 +2,7 @@
 
 ## Features
 
-- **`GlassButtonStyle.clear` & `GlassButtonSize` presets:** Added `GlassButtonStyle.clear` matching iOS 26/27 `UIButton.Configuration.clearGlass()` (backed by brightness-aware `LiquidGlassSettings.clear`, including the new `LiquidGlassSettings.ios27ClearDark` preset for dark mode, with automatic layer isolation inside grouped frosted layers and a subtle translucent solid-mode fallback). Added `GlassButtonSize` (`mini`, `small`, `medium`, `large`) with live iOS 27.0 metrics (`28`, `28`, `34`, and `50 pt` heights, horizontal/vertical padding, label typography, icon sizing, capsule default shape for custom buttons, and locale-aware vertical padding for tall scripts), exposed via `size` on `GlassButton` / `GlassButton.custom` and `buttonSize` on `GlassIconButton`.
+- **`GlassButtonStyle.clear` & `GlassButtonSize` presets:** Added `GlassButtonStyle.clear` matching iOS 26/27 `UIButton.Configuration.clearGlass()` (backed by `LiquidGlassSettings.clear`, calibrated across both Light and Dark appearances with automatic layer isolation inside grouped frosted layers and a subtle translucent solid-mode fallback). Added `GlassButtonSize` (`mini`, `small`, `medium`, `large`) matching live iOS 27.0 heights (`28`, `28`, `34`, and `50 pt`), insets, typography, icon sizes, stadium capsule defaults for `GlassButton.custom`, and locale-aware vertical padding for tall scripts on compact presets, exposed via `size` on `GlassButton` / `GlassButton.custom` and `buttonSize` on `GlassIconButton`.
 
 # 1.27.0
 

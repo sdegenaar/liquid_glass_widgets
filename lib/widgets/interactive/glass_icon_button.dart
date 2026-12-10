@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/types/glass_button_size_metrics.dart';
 
 import '../../types/glass_button_size.dart';
 import '../../types/glass_button_style.dart';
@@ -121,18 +122,18 @@ class GlassIconButton extends StatelessWidget {
             (buttonSize == null
                 ? 44
                 : buttonSize == GlassButtonSize.large
-                    ? GlassButtonSize.largeMinHeight
+                    ? GlassButtonSizeMetrics.largeMinHeight
                     : buttonSize == GlassButtonSize.medium
-                        ? GlassButtonSize.mediumMinHeight
-                        : GlassButtonSize.compactMinHeight),
+                        ? GlassButtonSizeMetrics.mediumMinHeight
+                        : GlassButtonSizeMetrics.compactMinHeight),
         borderRadius = borderRadius ??
             (buttonSize == null
                 ? 12
                 : buttonSize == GlassButtonSize.large
-                    ? GlassButtonSize.largeBorderRadius
+                    ? GlassButtonSizeMetrics.largeBorderRadius
                     : buttonSize == GlassButtonSize.medium
-                        ? GlassButtonSize.mediumBorderRadius
-                        : GlassButtonSize.compactBorderRadius);
+                        ? GlassButtonSizeMetrics.mediumBorderRadius
+                        : GlassButtonSizeMetrics.compactBorderRadius);
 
   // Default icon colors are resolved at build time from CupertinoColors.label
   // (or luminance-contrasted white/black for prominent/opaque fills) so they
@@ -192,7 +193,9 @@ class GlassIconButton extends StatelessWidget {
   /// Sets default [size] (`28`, `28`, `34`, or `50 pt`), [iconSize] (`18`,
   /// `18`, `21`, or `22 pt`), and rounded-square [borderRadius] (`8`, `8`,
   /// `10`, or `14 pt`). Explicit [size], [iconSize], and [borderRadius]
-  /// parameters always take precedence.
+  /// parameters always take precedence. Presets match UIKit's painted bounds
+  /// without inflating hit-test geometry; add outer padding when a `44 × 44 pt`
+  /// minimum touch target is required.
   final GlassButtonSize? buttonSize;
 
   /// Shape of the button.

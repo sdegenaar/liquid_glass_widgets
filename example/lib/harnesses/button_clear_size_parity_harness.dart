@@ -293,6 +293,49 @@ class _ButtonClearSizeParityAppState extends State<ButtonClearSizeParityApp> {
                               onTap: () {},
                               child: const Text('Disabled'),
                             ),
+
+                            // Row 11: GlassQuality.standard sanity row (vivid + neutral)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              spacing: 12,
+                              children: [
+                                GlassButton.custom(
+                                  style: GlassButtonStyle.clear,
+                                  size: GlassButtonSize.medium,
+                                  quality: GlassQuality.standard,
+                                  onTap: () => _record('standard.vivid'),
+                                  child: const Text('Std Vivid'),
+                                ),
+                                DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? CupertinoColors.black
+                                        : CupertinoColors.white,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 6,
+                                    ),
+                                    child: GlassButton.custom(
+                                      style: GlassButtonStyle.clear,
+                                      size: GlassButtonSize.medium,
+                                      quality: GlassQuality.standard,
+                                      onTap: () => _record('standard.neutral'),
+                                      child: const Text('Std Neutral'),
+                                    ),
+                                  ),
+                                ),
+                                GlassButton.custom(
+                                  style: GlassButtonStyle.clear,
+                                  size: GlassButtonSize.medium,
+                                  quality: GlassQuality.minimal,
+                                  onTap: () => _record('minimal.vivid'),
+                                  child: const Text('Minimal'),
+                                ),
+                              ],
+                            ),
                           ],
                         ),
                       ),

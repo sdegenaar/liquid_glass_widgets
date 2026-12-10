@@ -501,6 +501,7 @@ class LiquidGlassSettings {
   /// paraxial rim refraction.
   static const LiquidGlassSettings ios26Clear = LiquidGlassSettings(
     glassColor: Color(0x00FFFFFF),
+    bodyMode: GlassBodyMode.clear,
     saturation: 1.0,
     blur: 1.8,
     blurWeight: 1.0,
@@ -519,13 +520,13 @@ class LiquidGlassSettings {
     shadowElevation: 0,
   );
 
-  /// iOS 27 `UIGlassEffect.Style.clear` preset for light appearances —
-  /// calibrated against live iOS 27.0 `UIButton.Configuration.clearGlass()`
-  /// (`blur: 0.75`, `saturation: 1.06`, no frost veil or drop shadow, subtle
-  /// luminous lift over vivid media while remaining `#FFFFFF` over white,
-  /// bright top/bottom specular rim, and delicate vertical end-cap hairline).
+  /// iOS 27 `UIGlassEffect.Style.clear` preset — calibrated against live
+  /// iOS 27.0 `UIButton.Configuration.clearGlass()` across both Light and Dark
+  /// appearances (`blur: 0.75`, `saturation: 1.06`, no frost veil or drop
+  /// shadow, deep paraxial edge refraction, appearance-invariant additive face
+  /// lift, symmetric `1 pt` vertical specular rim, and crisp end-cap hairline).
   static const LiquidGlassSettings ios27Clear = LiquidGlassSettings(
-    glassColor: Color(0x12FFFFFF),
+    glassColor: Color(0x00FFFFFF),
     bodyMode: GlassBodyMode.clear,
     saturation: 1.06,
     blur: 0.75,
@@ -534,52 +535,23 @@ class LiquidGlassSettings {
     thickness: 40,
     refractiveIndex: 1.28,
     lensModel: GlassLensModel.paraxial,
-    lightAngle: 1.5707963267948966,
+    lightAngle: 1.5707963267948966, // pi / 2: symmetric vertical specular lobes
     lightIntensity: 0,
     fresnelStrength: 0,
     chromaticAberration: 0,
     edgeAbsorption: 0.0,
-    rimShade: 0.36,
+    rimShade: 0.96,
     rimShadeEnds: 0.0,
-    rimLight: 1.45,
+    rimLight: 1.0,
     shadowElevation: 0,
   );
 
-  /// iOS 27 `UIGlassEffect.Style.clear` preset for dark appearances —
-  /// calibrated against live iOS 27.0 `UIButton.Configuration.clearGlass()`
-  /// (lifts pure `#000000` backdrops to `~RGB(32, 32, 32)` with a crisp
-  /// luminous top/bottom specular rim peaking near `131/255` on black).
-  static const LiquidGlassSettings ios27ClearDark = LiquidGlassSettings(
-    glassColor: Color(0x21FFFFFF),
-    bodyMode: GlassBodyMode.clear,
-    saturation: 1.06,
-    blur: 0.75,
-    blurWeight: 1.0,
-    frost: 0,
-    thickness: 40,
-    refractiveIndex: 1.28,
-    lensModel: GlassLensModel.paraxial,
-    lightAngle: -1.5707963267948966,
-    lightIntensity: 0,
-    fresnelStrength: 0,
-    chromaticAberration: 0,
-    edgeAbsorption: 0.0,
-    rimShade: 0.25,
-    rimShadeEnds: 0.0,
-    rimLight: 1.10,
-    shadowElevation: 0,
-  );
-
-  /// Resolves [ios26Clear], [ios27Clear], or [ios27ClearDark] based on the
-  /// ambient [GlassThemeData.style] and [GlassTheme.brightnessOf] in [context].
-  static LiquidGlassSettings clear(BuildContext context) {
-    if (GlassTheme.maybeOf(context)?.data.style == GlassStyle.ios26) {
-      return ios26Clear;
-    }
-    return GlassTheme.brightnessOf(context) == Brightness.dark
-        ? ios27ClearDark
-        : ios27Clear;
-  }
+  /// Resolves [ios26Clear] or [ios27Clear] based on the ambient
+  /// [GlassThemeData.style] in [context].
+  static LiquidGlassSettings clear(BuildContext context) =>
+      GlassTheme.maybeOf(context)?.data.style == GlassStyle.ios26
+          ? ios26Clear
+          : ios27Clear;
 
   /// Retrieves the nearest [LiquidGlassSettings] from the widget tree.
   ///
