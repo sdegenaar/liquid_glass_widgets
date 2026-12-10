@@ -1066,29 +1066,33 @@ class _GlassSwitchState extends State<GlassSwitch>
         clipBehavior: Clip.none,
         children: [
           // Paint outside GlassEffect's shape clip so the resting shadow is
-          // never clipped to the thumb silhouette.
+          // never clipped to the thumb silhouette. Keep slot 0 occupied with
+          // SizedBox.shrink() once fully faded so GlassEffect never shifts
+          // child index mid-drag and no zero-alpha blurred BoxShadow is painted.
           if (thumbShadow.isNotEmpty)
-            Positioned(
-              left: anchorOffset,
-              top: vExpand,
-              child: SizedBox(
-                width: thumbWidth,
-                height: thumbHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(thumbHeight / 2),
-                    boxShadow: [
-                      for (final shadow in thumbShadow)
-                        shadow.copyWith(
-                          color: shadow.color.withValues(
-                            alpha: shadow.color.a * shadowOpacity,
-                          ),
+            shadowOpacity > 0.0
+                ? Positioned(
+                    left: anchorOffset,
+                    top: vExpand,
+                    child: SizedBox(
+                      width: thumbWidth,
+                      height: thumbHeight,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(thumbHeight / 2),
+                          boxShadow: [
+                            for (final shadow in thumbShadow)
+                              shadow.copyWith(
+                                color: shadow.color.withValues(
+                                  alpha: shadow.color.a * shadowOpacity,
+                                ),
+                              ),
+                          ],
                         ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink(),
           GlassEffect(
             shape: thumbShape,
             settings: resolvedThumbSettings,
@@ -1114,27 +1118,13 @@ class _GlassSwitchState extends State<GlassSwitch>
                 Positioned.fill(
                     child: Container(color: const Color(0x00000000))),
 
-                // Full-capsule morphing white fill (fades out as lens lifts)
+                // Full-capsule morphing white fill (fades out as lens lifts).
+                // No thumb GlassGlow is mounted here: iOS 27's thumb lens has
+                // no additive press glow, and lazily inserting a GlassGlow once
+                // transition > 0.05 never received the initial PointerDownEvent.
                 Positioned.fill(
                   child: materialContent,
                 ),
-
-                // Skip mounting Opacity + GlassGlow on iOS 27 where glow is
-                // fully transparent (avoids a saveLayer + 4 spring controllers).
-                if (transition > 0.05 && !useIos27Lens)
-                  Positioned(
-                    left: anchorOffset,
-                    child: Opacity(
-                      opacity: transition,
-                      child: GlassGlow(
-                        glowColor: const Color(0x3DFFFFFF),
-                        child: SizedBox(
-                          width: thumbWidth,
-                          height: thumbHeight,
-                        ),
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),
