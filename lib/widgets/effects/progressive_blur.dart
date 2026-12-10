@@ -841,10 +841,10 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // Skip ProgressiveBlur's own wrapper ClipRect so the opposite (sharp) edge
     // remains open to sample scrolling content just beyond a short blur strip.
     RenderObject? cursor = _skipParentClip ? parent?.parent : parent;
-    bool passedThroughGlassShape = false;
+    RenderLiquidGlass? enclosingGlassShape;
     while (cursor != null && !identical(cursor, filterTransform)) {
       if (cursor is RenderLiquidGlass) {
-        passedThroughGlassShape = true;
+        enclosingGlassShape ??= cursor;
         cursor = cursor.parent;
         continue;
       }
@@ -907,10 +907,10 @@ class _RenderProgressiveBlur extends RenderProxyBox
       if (isSaveLayerClip) break;
       final isBoundary = isBackdropPassBoundary(
         cursor,
-        passedThroughGlassShape: passedThroughGlassShape,
+        enclosingGlassShape: enclosingGlassShape,
       );
       if (cursor is LiquidGlassRenderObject) {
-        passedThroughGlassShape = false;
+        enclosingGlassShape = null;
       }
       if (isBoundary) break;
       cursor = cursor.parent;

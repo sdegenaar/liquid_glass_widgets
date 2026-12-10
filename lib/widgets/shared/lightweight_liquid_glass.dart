@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import '../../constants/glass_defaults.dart';
+import '../../types/glass_child_paint_order.dart';
 import '../../src/engine/glass_face_optics.dart';
 import '../../src/engine/internal/transform_tracking_repaint_boundary_mixin.dart';
 import '../../src/engine/rendering/liquid_glass_render_object.dart'
@@ -61,6 +62,7 @@ class LightweightLiquidGlass extends StatefulWidget {
     required this.child,
     required this.shape,
     this.settings = const LiquidGlassSettings(),
+    this.childPaintOrder = GlassChildPaintOrder.aboveOptics,
     this.glowIntensity = 0.0,
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
@@ -73,6 +75,7 @@ class LightweightLiquidGlass extends StatefulWidget {
   const LightweightLiquidGlass.inLayer({
     required this.child,
     required this.shape,
+    this.childPaintOrder = GlassChildPaintOrder.aboveOptics,
     this.glowIntensity = 0.0,
     this.densityFactor = 0.0,
     this.indicatorWeight = 0.0,
@@ -82,6 +85,9 @@ class LightweightLiquidGlass extends StatefulWidget {
 
   /// The widget to display inside the glass effect.
   final Widget child;
+
+  /// Where the child is drawn relative to the optical shader.
+  final GlassChildPaintOrder childPaintOrder;
 
   /// The shape of the glass surface.
   final LiquidShape shape;
@@ -522,6 +528,7 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       shader: shader,
       settings: settings,
       shape: widget.shape,
+      childPaintOrder: widget.childPaintOrder,
       skipBlur: skipBlur,
       glowIntensity: widget.glowIntensity,
       densityFactor: widget.densityFactor,
@@ -561,6 +568,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
     required this.shader,
     required this.settings,
     required this.shape,
+    required this.childPaintOrder,
     required this.skipBlur,
     required this.glowIntensity,
     required this.densityFactor,
@@ -575,6 +583,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
   final ui.FragmentShader? shader;
   final LiquidGlassSettings settings;
   final LiquidShape shape;
+  final GlassChildPaintOrder childPaintOrder;
   final bool skipBlur;
   final double glowIntensity;
   final double densityFactor;
@@ -590,6 +599,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       shader: shader,
       settings: settings,
       shape: shape,
+      childPaintOrder: childPaintOrder,
       skipBlur: skipBlur,
       glowIntensity: glowIntensity,
       densityFactor: densityFactor,
@@ -610,6 +620,7 @@ class _LightweightGlassEffect extends SingleChildRenderObjectWidget {
       ..shader = shader
       ..settings = settings
       ..shape = shape
+      ..childPaintOrder = childPaintOrder
       ..skipBlur = skipBlur
       ..glowIntensity = glowIntensity
       ..densityFactor = densityFactor
@@ -628,6 +639,7 @@ class _RenderLightweightGlass extends RenderProxyBox
     required ui.FragmentShader? shader,
     required LiquidGlassSettings settings,
     required LiquidShape shape,
+    required GlassChildPaintOrder childPaintOrder,
     required bool skipBlur,
     required double glowIntensity,
     required double densityFactor,
@@ -639,6 +651,7 @@ class _RenderLightweightGlass extends RenderProxyBox
   })  : _shader = shader,
         _settings = settings,
         _shape = shape,
+        _childPaintOrder = childPaintOrder,
         _skipBlur = skipBlur,
         _glowIntensity = glowIntensity,
         _densityFactor = densityFactor,
@@ -699,6 +712,13 @@ class _RenderLightweightGlass extends RenderProxyBox
   set shape(LiquidShape value) {
     if (_shape == value) return;
     _shape = value;
+    markNeedsPaint();
+  }
+
+  GlassChildPaintOrder _childPaintOrder;
+  set childPaintOrder(GlassChildPaintOrder value) {
+    if (_childPaintOrder == value) return;
+    _childPaintOrder = value;
     markNeedsPaint();
   }
 
@@ -920,6 +940,10 @@ class _RenderLightweightGlass extends RenderProxyBox
   }
 
   void _paintGlassContent(PaintingContext context, Offset offset) {
+    final childBelowOptics =
+        _childPaintOrder == GlassChildPaintOrder.belowOptics;
+    if (childBelowOptics) super.paint(context, offset);
+    // Painting a composited child may switch the active canvas.
     final canvas = context.canvas;
     final matrix = canvas.getTransform();
 
@@ -969,8 +993,7 @@ class _RenderLightweightGlass extends RenderProxyBox
 
     final paint = Paint()..shader = _shader!;
     canvas.drawRect(offset & size, paint);
-
-    super.paint(context, offset);
+    if (!childBelowOptics) super.paint(context, offset);
   }
 
   void _updateShaderUniforms(Size size, Offset physicalOrigin,

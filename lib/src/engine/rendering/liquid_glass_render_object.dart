@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
+import '../../../types/glass_lens_backdrop_pass.dart';
 import '../../renderer/liquid_glass_renderer.dart'
     show debugPaintLiquidGlassGeometry;
 import '../glass_face_optics.dart';
@@ -63,24 +64,31 @@ bool isRenderObjectAncestor(RenderObject ancestor, RenderObject node) {
   return false;
 }
 
-Rect? _saveLayerClipRect(RenderObject node) {
-  bool saves(Clip clip) => clip == Clip.antiAliasWithSaveLayer;
+/// Bounds of Flutter's actual clip geometry, in the clip's local space.
+/// A custom clipper's approximate rect defaults to its layout bounds, so use
+/// its painted geometry both for coverage and for clips that open a pass.
+Rect? _paintClipBounds(RenderObject node, {bool saveLayerOnly = false}) {
   if (node is! RenderBox || !node.hasSize) return null;
+  bool clips(Clip behavior) => saveLayerOnly
+      ? behavior == Clip.antiAliasWithSaveLayer
+      : behavior != Clip.none;
+  final size = node.size;
   return switch (node) {
-    RenderClipRect(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderClipRRect(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderClipRSuperellipse(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderClipOval(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderClipPath(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderPhysicalModel(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
-    RenderPhysicalShape(:final clipBehavior) when saves(clipBehavior) =>
-      Offset.zero & node.size,
+    RenderClipRect(:final clipper, :final clipBehavior) ||
+    RenderClipOval(:final clipper, :final clipBehavior)
+        when clips(clipBehavior) =>
+      clipper?.getClip(size) ?? Offset.zero & size,
+    RenderClipRRect(:final clipper, :final clipBehavior) ||
+    RenderPhysicalModel(:final clipper, :final clipBehavior)
+        when clips(clipBehavior) =>
+      clipper?.getClip(size).outerRect ?? Offset.zero & size,
+    RenderClipRSuperellipse(:final clipper, :final clipBehavior)
+        when clips(clipBehavior) =>
+      clipper?.getClip(size).outerRect ?? Offset.zero & size,
+    RenderClipPath(:final clipper, :final clipBehavior) ||
+    RenderPhysicalShape(:final clipper, :final clipBehavior)
+        when clips(clipBehavior) =>
+      clipper?.getClip(size).getBounds() ?? Offset.zero & size,
     _ => null,
   };
 }
@@ -103,8 +111,13 @@ abstract interface class BackdropPassProvider {
 @pragma('vm:prefer-inline')
 Rect? _boundedPassLocalRect(
   RenderObject cursor, {
-  required bool passedThroughGlassShape,
+  required RenderLiquidGlass? enclosingGlassShape,
+  required RenderObject? ownedPassDescendant,
 }) {
+  if (ownedPassDescendant != null && cursor is GlassLensBackdropPass) {
+    return (cursor as GlassLensBackdropPass)
+        .lensBackdropPassBounds(ownedPassDescendant);
+  }
   if (cursor is RenderBackdropFilter && cursor.hasSize) {
     // Flutter's BackdropFilter opens a pass scoped to its own logical size.
     return Offset.zero & cursor.size;
@@ -113,15 +126,62 @@ Rect? _boundedPassLocalRect(
     return provider.activeBackdropPassRectLocal;
   }
   if (cursor is LiquidGlassRenderObject) {
-    if (passedThroughGlassShape || cursor.encloseDirectChildrenInPass) {
-      return cursor.backdropPassClipRectLocal;
+    if (enclosingGlassShape != null) {
+      return cursor.backdropPassForShape(enclosingGlassShape);
     }
-    return null;
+    return cursor.encloseDirectChildrenInPass
+        ? cursor.backdropPassClipRectLocal
+        : null;
   }
   if (cursor is RenderShaderMask && cursor.hasSize) {
     return Offset.zero & cursor.size;
   }
-  return _saveLayerClipRect(cursor);
+  return _paintClipBounds(cursor, saveLayerOnly: true);
+}
+
+Rect? _passRectInSurface(
+  RenderObject node, {
+  required RenderObject? passNode,
+  required Rect? passLocal,
+  required RenderTransform? filterTransform,
+  required Size? rootSurfaceSize,
+  required List<(RenderObject, Rect)>? outerPasses,
+  required bool hasOwnedPass,
+}) {
+  if (passNode == null && filterTransform == null) return null;
+  final surface = Offset.zero &
+      (filterTransform?.size ?? rootSurfaceSize ?? _rootSurfaceSizeOf(node));
+  if (passNode == null) return surface;
+
+  final target = filterTransform?.child;
+  var rect =
+      MatrixUtils.transformRect(passNode.getTransformTo(target), passLocal!)
+          .intersect(surface);
+  if (hasOwnedPass) {
+    // An explicit pass is constrained by the enclosing passes and by clips
+    // above it, even when those clips don't open offscreen passes themselves.
+    if (outerPasses != null) {
+      for (final (outer, bounds) in outerPasses) {
+        rect = rect.intersect(
+          MatrixUtils.transformRect(outer.getTransformTo(target), bounds),
+        );
+      }
+    }
+    var child = passNode;
+    for (var ancestor = child.parent;
+        ancestor != null && ancestor != filterTransform;
+        ancestor = ancestor.parent) {
+      final clip = _paintClipBounds(ancestor) ??
+          ancestor.describeApproximatePaintClip(child);
+      if (clip != null) {
+        rect = rect.intersect(
+          MatrixUtils.transformRect(ancestor.getTransformTo(target), clip),
+        );
+      }
+      child = ancestor;
+    }
+  }
+  return rect;
 }
 
 @pragma('vm:prefer-inline')
@@ -153,41 +213,52 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
   required bool includeOpacityAsPassRect,
   required bool suppressPassRectInOpacity,
   required bool computePassRect,
+  bool includeOwnedBackdropPass = false,
 }) {
   RenderObject? cursor = node.parent;
-  bool passedThroughGlassShape = false;
+  RenderLiquidGlass? enclosingGlassShape;
   RenderObject? passNode;
   Rect? passLocal;
   RenderTransform? filterTransform;
   bool inOpacityPass = false;
   bool hitBoundedBackdrop = false;
+  final trackOuterPasses = includeOwnedBackdropPass && computePassRect;
+  bool hasOwnedPass = false;
+  List<(RenderObject, Rect)>? outerPasses;
 
   while (cursor != null) {
     if (_isImageFilterTransform(cursor)) {
       filterTransform = cursor as RenderTransform;
       break;
     }
-    if (!hitBoundedBackdrop) {
+    if (!hitBoundedBackdrop || trackOuterPasses) {
       if (cursor is RenderLiquidGlass) {
-        passedThroughGlassShape = true;
+        // Grouped shapes paint their own children independently of outer shapes.
+        enclosingGlassShape ??= cursor;
       } else {
         final local = _boundedPassLocalRect(
           cursor,
-          passedThroughGlassShape: passedThroughGlassShape,
+          enclosingGlassShape: enclosingGlassShape,
+          ownedPassDescendant: includeOwnedBackdropPass ? node : null,
         );
         if (cursor is LiquidGlassRenderObject) {
-          passedThroughGlassShape = false;
+          enclosingGlassShape = null;
         }
         if (local != null) {
           hitBoundedBackdrop = true;
+          if (includeOwnedBackdropPass && cursor is GlassLensBackdropPass) {
+            hasOwnedPass = true;
+          }
           if (passNode == null) {
             passNode = cursor;
             passLocal = local;
+          } else if (trackOuterPasses) {
+            (outerPasses ??= []).add((cursor, local));
           }
           if (!computePassRect) {
             return (passRect: null, inOpacityPass: false);
           }
-        } else if (_isTranslucentOpacityNode(cursor)) {
+        } else if (!hitBoundedBackdrop && _isTranslucentOpacityNode(cursor)) {
           inOpacityPass = true;
           if (!computePassRect) {
             return (passRect: null, inOpacityPass: true);
@@ -211,27 +282,18 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
   if (inOpacityPass && suppressPassRectInOpacity) {
     return (passRect: null, inOpacityPass: true);
   }
-  if (passNode != null) {
-    final global = MatrixUtils.transformRect(
-      passNode.getTransformTo(filterTransform?.child),
-      passLocal!,
-    );
-    final surfaceSize = filterTransform != null
-        ? filterTransform.size
-        : (rootSurfaceSize ?? _rootSurfaceSizeOf(node));
-    // Coverage never exceeds the enclosing surface.
-    return (
-      passRect: global.intersect(Offset.zero & surfaceSize),
-      inOpacityPass: inOpacityPass,
-    );
-  }
-  if (filterTransform != null) {
-    return (
-      passRect: Offset.zero & filterTransform.size,
-      inOpacityPass: inOpacityPass,
-    );
-  }
-  return (passRect: null, inOpacityPass: inOpacityPass);
+  return (
+    passRect: _passRectInSurface(
+      node,
+      passNode: passNode,
+      passLocal: passLocal,
+      filterTransform: filterTransform,
+      rootSurfaceSize: rootSurfaceSize,
+      outerPasses: outerPasses,
+      hasOwnedPass: hasOwnedPass,
+    ),
+    inOpacityPass: inOpacityPass,
+  );
 }
 
 /// Logical rect of the nearest enclosing Impeller compositor pass that a
@@ -244,9 +306,9 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
 /// pre-filter coordinate space.
 ///
 /// Recognises:
-///   1. Flutter's [RenderBackdropFilter].
-///   2. A [LiquidGlassRenderObject] whose `backdropPassClipRectLocal` is
-///      non-null when [node] is inside a [RenderLiquidGlass] shape (or when
+///   1. Flutter's [RenderBackdropFilter] and internal [BackdropPassProvider]s.
+///   2. A backdrop pass that a [LiquidGlassRenderObject] opened around a
+///      [RenderLiquidGlass] shape's content (or around direct children when
 ///      `encloseDirectChildrenInPass` is true).
 ///   3. A [RenderShaderMask] (e.g. `GlassModalSheet`'s expanded top-fade mask).
 ///   4. When [includeOpacity] is `true` (default, used by `ProgressiveBlur`),
@@ -255,10 +317,13 @@ bool _isTranslucentOpacityNode(RenderObject cursor) {
 ///      [Clip.antiAliasWithSaveLayer].
 ///   5. A [RenderTransform] with non-null `filterQuality` (e.g.
 ///      `CupertinoSheetRoute`'s `ScaleTransition`).
+///   6. An explicit [GlassLensBackdropPass] when [includeOwnedBackdropPass]
+///      is enabled for a live backdrop read.
 Rect? findEnclosingBackdropPassRect(
   RenderObject node, {
   Size? rootSurfaceSize,
   bool includeOpacity = true,
+  bool includeOwnedBackdropPass = false,
 }) =>
     _walkEnclosingPass(
       node,
@@ -266,17 +331,19 @@ Rect? findEnclosingBackdropPassRect(
       includeOpacityAsPassRect: includeOpacity,
       suppressPassRectInOpacity: false,
       computePassRect: true,
+      includeOwnedBackdropPass: includeOwnedBackdropPass,
     ).passRect;
 
 /// Returns `true` when [cursor] opens an Impeller compositor pass recognised by
 /// [findEnclosingBackdropPassRect] (including translucent opacity layers).
 bool isBackdropPassBoundary(
   RenderObject cursor, {
-  required bool passedThroughGlassShape,
+  required RenderLiquidGlass? enclosingGlassShape,
 }) =>
     _boundedPassLocalRect(
           cursor,
-          passedThroughGlassShape: passedThroughGlassShape,
+          enclosingGlassShape: enclosingGlassShape,
+          ownedPassDescendant: null,
         ) !=
         null ||
     _isTranslucentOpacityNode(cursor);
@@ -284,20 +351,26 @@ bool isBackdropPassBoundary(
 /// Returns `true` when [node] sits inside an enclosing translucent
 /// [RenderOpacity], [RenderSliverOpacity], or [RenderAnimatedOpacityMixin]
 /// (`0 < alpha < 255`) closer than any bounded backdrop pass
-/// ([RenderBackdropFilter], own-layer [LiquidGlassRenderObject], or
-/// [RenderTransform] with `filterQuality != null`).
+/// ([RenderBackdropFilter], own-layer [LiquidGlassRenderObject],
+/// [RenderTransform] with `filterQuality != null`, or a [GlassLensBackdropPass]
+/// when [includeOwnedBackdropPass] is enabled).
 ///
 /// Impeller allocates `OpacityLayer` as an unbounded tight-coverage `SaveLayer`
 /// whose origin shifts with child shadows, `clipExpansion`, or padding and
 /// whose buffer contains no backdrop from behind the opacity layer. Premium
 /// glass therefore bypasses `BackdropFilterLayer` and paints directly onto
 /// the canvas in Picture-local coordinates while translucent (#607).
-bool hasEnclosingTranslucentOpacity(RenderObject node) => _walkEnclosingPass(
+bool hasEnclosingTranslucentOpacity(
+  RenderObject node, {
+  bool includeOwnedBackdropPass = false,
+}) =>
+    _walkEnclosingPass(
       node,
       rootSurfaceSize: null,
       includeOpacityAsPassRect: false,
       suppressPassRectInOpacity: false,
       computePassRect: false,
+      includeOwnedBackdropPass: includeOwnedBackdropPass,
     ).inOpacityPass;
 
 /// A render object that can assemble [RenderLiquidGlassGeometry] shapes and
@@ -408,6 +481,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// [enclosingBackdropPassRect] to find the pass its own fragment
   /// coordinates are relative to.
   Rect? backdropPassClipRectLocal;
+
+  /// Local bounds of the live pass that contains [shape]'s painted child,
+  /// or null when that child is painted outside this object's passes.
+  Rect? backdropPassForShape(RenderLiquidGlass shape) =>
+      backdropPassClipRectLocal;
 
   /// Whether direct children in [child] painted via [super.paint] should
   /// inherit [backdropPassClipRectLocal] even if they are not descendants of
@@ -535,15 +613,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// live-path uniforms (`uSize`, `uGeometryOffset`, `uTouchPosition`) must
   /// therefore be expressed against this rect rather than the screen.
   ///
-  /// Recognises three pass sources:
-  ///   1. Flutter's own [RenderBackdropFilter] (any BackdropFilter widget).
-  ///   2. A [LiquidGlassRenderObject] whose [backdropPassClipRectLocal] is
-  ///      non-null (any own-layer glass surface on the live/backdrop path)
-  ///      when the querying node is inside a [RenderLiquidGlass] shape (or
-  ///      when [encloseDirectChildrenInPass] is true).
-  ///   3. A [RenderTransform] with non-null `filterQuality` (e.g.
-  ///      `CupertinoSheetRoute`'s delegated `ScaleTransition`), whose subpass
-  ///      lives in `filterTransform.child`'s unscaled coordinate space.
+  /// Like [findEnclosingBackdropPassRect], but includes explicit host passes
+  /// for any live backdrop read. A captured texture has its own coordinates.
   ///
   /// Returns null (→ uniforms reduce to current behaviour) when no such
   /// ancestor is found, i.e. the glass composes directly into the root pass.
@@ -557,12 +628,16 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         this,
         rootSurfaceSize: desiredMatteSize,
         includeOpacity: false,
+        includeOwnedBackdropPass: captureImage == null,
       );
 
   /// Whether this layer currently sits under a translucent [RenderOpacity] or
   /// [RenderAnimatedOpacityMixin] (`0 < alpha < 255`) closer than any bounded
   /// backdrop pass.
-  bool enclosingTranslucentOpacity() => hasEnclosingTranslucentOpacity(this);
+  bool enclosingTranslucentOpacity() => hasEnclosingTranslucentOpacity(
+        this,
+        includeOwnedBackdropPass: captureImage == null,
+      );
 
   late GeometryRenderLink _link;
   GeometryRenderLink get link => _link;
@@ -794,6 +869,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         includeOpacityAsPassRect: false,
         suppressPassRectInOpacity: true,
         computePassRect: true,
+        includeOwnedBackdropPass: captureImage == null,
       );
 
   /// Single-pass ancestor walk run once per [paint] call: resolves both the
@@ -803,7 +879,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// (0- or 1-FadeTransition) paths.
   ({Rect? passRect, bool inOpacityPass}) _resolveEnclosingPassForPaint() {
     RenderObject? cursor = parent;
-    bool passedThroughGlassShape = false;
+    RenderLiquidGlass? enclosingGlassShape;
     RenderObject? passNode;
     Rect? passLocal;
     RenderTransform? filterTransform;
@@ -811,44 +887,48 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     Animation<double>? foundPrimary;
     List<Animation<double>>? foundExtras;
     bool hitBoundedBackdrop = false;
+    bool hasOwnedPass = false;
+    List<(RenderObject, Rect)>? outerPasses;
 
     while (cursor != null) {
       if (_isImageFilterTransform(cursor)) {
         filterTransform = cursor as RenderTransform;
         break;
       }
-      if (!hitBoundedBackdrop) {
-        if (cursor is RenderLiquidGlass) {
-          passedThroughGlassShape = true;
-        } else {
-          final local = _boundedPassLocalRect(
-            cursor,
-            passedThroughGlassShape: passedThroughGlassShape,
-          );
-          if (cursor is LiquidGlassRenderObject) {
-            passedThroughGlassShape = false;
-          }
-          if (local != null) {
-            hitBoundedBackdrop = true;
-            if (passNode == null) {
-              passNode = cursor;
-              passLocal = local;
-            }
+      if (cursor is RenderLiquidGlass) {
+        enclosingGlassShape ??= cursor;
+      } else {
+        final local = _boundedPassLocalRect(
+          cursor,
+          enclosingGlassShape: enclosingGlassShape,
+          ownedPassDescendant: this,
+        );
+        if (cursor is LiquidGlassRenderObject) {
+          enclosingGlassShape = null;
+        }
+        if (local != null) {
+          hitBoundedBackdrop = true;
+          if (cursor is GlassLensBackdropPass) hasOwnedPass = true;
+          if (passNode == null) {
+            passNode = cursor;
+            passLocal = local;
           } else {
-            if (cursor is RenderAnimatedOpacityMixin) {
-              final anim = cursor.opacity;
-              if (foundPrimary == null) {
-                foundPrimary = anim;
-              } else if (!identical(foundPrimary, anim)) {
-                foundExtras ??= <Animation<double>>[];
-                if (!foundExtras.contains(anim)) {
-                  foundExtras.add(anim);
-                }
+            (outerPasses ??= []).add((cursor, local));
+          }
+        } else if (!hitBoundedBackdrop) {
+          if (cursor is RenderAnimatedOpacityMixin) {
+            final anim = cursor.opacity;
+            if (foundPrimary == null) {
+              foundPrimary = anim;
+            } else if (!identical(foundPrimary, anim)) {
+              foundExtras ??= <Animation<double>>[];
+              if (!foundExtras.contains(anim)) {
+                foundExtras.add(anim);
               }
             }
-            if (_isTranslucentOpacityNode(cursor)) {
-              inOpacityPass = true;
-            }
+          }
+          if (_isTranslucentOpacityNode(cursor)) {
+            inOpacityPass = true;
           }
         }
       }
@@ -891,25 +971,18 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     if (inOpacityPass) {
       return (passRect: null, inOpacityPass: true);
     }
-    if (passNode != null) {
-      final global = MatrixUtils.transformRect(
-        passNode.getTransformTo(filterTransform?.child),
-        passLocal!,
-      );
-      final surfaceSize =
-          filterTransform != null ? filterTransform.size : desiredMatteSize;
-      return (
-        passRect: global.intersect(Offset.zero & surfaceSize),
-        inOpacityPass: false,
-      );
-    }
-    if (filterTransform != null) {
-      return (
-        passRect: Offset.zero & filterTransform.size,
-        inOpacityPass: false,
-      );
-    }
-    return (passRect: null, inOpacityPass: false);
+    return (
+      passRect: _passRectInSurface(
+        this,
+        passNode: passNode,
+        passLocal: passLocal,
+        filterTransform: filterTransform,
+        rootSurfaceSize: desiredMatteSize,
+        outerPasses: outerPasses,
+        hasOwnedPass: hasOwnedPass,
+      ),
+      inOpacityPass: false,
+    );
   }
 
   double _resolveShortestSideLogical() {

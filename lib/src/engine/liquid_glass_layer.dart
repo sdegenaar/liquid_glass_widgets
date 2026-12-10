@@ -26,6 +26,7 @@ import '../renderer/liquid_glass_renderer.dart'
 import '../renderer/liquid_glass_self_scale_scope.dart';
 import 'glass_glow.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
+import 'liquid_glass.dart' show RenderLiquidGlass;
 import 'liquid_glass_render_scope.dart';
 import 'liquid_glass_settings.dart';
 import 'liquid_shape.dart';
@@ -543,7 +544,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   /// The group this layer shares the backdrop read with, while it does.
   RenderGlassBackdropGroupBoundary? _group;
 
-  /// Whether the last paint shared the group's backdrop read.
+  /// Whether the layer was eligible for the group's shared backdrop read.
   @visibleForTesting
   bool get debugSharesBackdrop => _sharesBackdrop;
   bool _sharesBackdrop = false;
@@ -615,6 +616,23 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       _hoistedPass1Handle.layer = null;
       _isHoisted = false;
     }
+    _inlinePass1Handle.layer = null;
+  }
+
+  /// Reuses the already painted Pass 1 inside the bounded pass this frame.
+  void _moveHoistedPass1Inline() {
+    final pass1 = _hoistedPass1Handle.layer!;
+    _group?.removeHoisted(this);
+    pass1.remove();
+    pass1
+      ..offset = _paintOffset
+      ..localClipRect = null;
+    // Dirty flags were collected before compositing. Re-add the wrapper even
+    // if neither its offset nor its clip changed, so child updates aren't lost
+    // by retaining the old engine subtree for this frame.
+    _Recomposite.mark(pass1);
+    _inlinePass1Handle.layer!.append(pass1);
+    _isHoisted = false;
   }
 
   /// Intersects the clip rects of any clipping ancestors (e.g. scrolling
@@ -765,31 +783,19 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           screenTransform: screenTransform,
           passLogical: passRect,
         );
-        final rowsLayer = _frostRowsLayerHandle.layer;
-        final rowsOffsetLayer = _frostRowsOffsetHandle.layer;
-        if (resolved == null || rowsLayer == null || rowsOffsetLayer == null) {
+        final frostClip = _frostClipLayerHandle.layer;
+        if (resolved == null || frostClip == null) {
           _hoistedSyncedTransform = null;
           _hoistedSyncedPassRect = null;
           return;
         }
-        final baseChanged = !identical(resolved.base, prevBase);
-        final phaseChanged = resolved.phaseOffsetY != frostRowsPhaseOffsetY;
-        if (baseChanged || phaseChanged) {
+        if (!identical(resolved.base, prevBase) ||
+            resolved.phaseOffsetY != frostRowsPhaseOffsetY) {
           frostRowsBasePath = resolved.base;
           frostRowsPhaseOffsetY = resolved.phaseOffsetY;
+          _configureFrostPass(frostClip, shareFrost: true, offset: Offset.zero);
           _Recomposite.mark(hoistLayer);
-          if (!_Recomposite.mark(_frostClipLayerHandle.layer)) {
-            _hoistedSyncedTransform = null;
-            _hoistedSyncedPassRect = null;
-            return;
-          }
-          if (baseChanged) {
-            _Recomposite.mark(rowsOffsetLayer);
-            rowsLayer.clipPath = resolved.base;
-          }
-          if (phaseChanged) {
-            rowsOffsetLayer.offset = Offset(0, resolved.phaseOffsetY);
-          }
+          _markFrostPassForScene();
         }
       }
     }
@@ -809,7 +815,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   bool get _hasBacker => (settings.effectiveBackerColor?.a ?? 0) > 0;
 
   /// Joins or leaves the enclosing group for this paint, and says whether
-  /// the blur and frost share its backdrop read: only with another member
+  /// this layer can share its backdrop read: only with another member
   /// in it, only while no render pass of its own opens between this layer
   /// and the group (see [opensRenderPassBelow]), and never with a backer of
   /// its own to read back.
@@ -839,6 +845,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _paintedInOpacityPass = false;
+    _preOpticsBackdropPassRectLocal = null;
     super.detach();
   }
 
@@ -869,7 +876,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   final _frostRowsOffsetHandle = LayerHandle<OffsetLayer>();
   final _frostRowsLayerHandle = LayerHandle<ClipPathLayer>();
   final _hoistedPass1Handle = LayerHandle<_HoistMemberLayer>();
-  bool _lastFrostUsedRows = false;
+  final _inlinePass1Handle = LayerHandle<ContainerLayer>();
   bool _wasCulledOffscreen = false;
   bool _paintedInOpacityPass = false;
 
@@ -902,7 +909,6 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _frostClipLayerHandle.layer = null;
     _frostRowsOffsetHandle.layer = null;
     _frostRowsLayerHandle.layer = null;
-    _lastFrostUsedRows = false;
   }
 
   void _neutralizeBackdropLayersForOpacityTransition() {
@@ -920,6 +926,116 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     }
     if (_weightLayerHandle.layer case final weightLayer?) {
       weightLayer.filter = _identityPassFilter;
+    }
+  }
+
+  /// Configures the frost filters and their order for both paint and retained
+  /// compositing. A shared read folds the weight into the blur filter; a local
+  /// read applies weight to the destination inside the full shape first.
+  void _configureFrostPass(
+    ClipPathLayer clip, {
+    required bool shareFrost,
+    required Offset offset,
+  }) {
+    // Inside a shared GlassBackdropGroup, keep every member's frost sigma
+    // locked to settings.effectiveFrost so Impeller's BackdropKey filter
+    // cache (all_filters_equal) runs the full-screen frost blur ONCE for the
+    // entire group instead of busting the cache on a 0.5 pt height delta.
+    final frostSigma = shareFrost
+        ? settings.effectiveFrost
+        : resolvedFaceOptics.effectiveFrostSigma;
+    if (_cachedFrost == null || _cachedFrostSigma != frostSigma) {
+      _cachedSharedFrost = null;
+      _cachedFrost = ImageFilter.blur(
+        tileMode: TileMode.mirror,
+        sigmaX: frostSigma,
+        sigmaY: frostSigma,
+      );
+      _cachedFrostSigma = frostSigma;
+    }
+    final weight = settings.frostWeight;
+    final weighted = weight != 1.0 && weight > 0;
+    if (weighted && (_cachedWeight == null || _cachedWeightValue != weight)) {
+      // alpha = base + slope * luma, with white weighing `weight` times
+      // black and the heavier end at 1.
+      final base = weight > 1 ? 1 / weight : 1.0;
+      final slope = weight > 1 ? 1 - 1 / weight : weight - 1;
+      _cachedWeight = ColorFilter.matrix(<double>[
+        1, 0, 0, 0, 0, //
+        0, 1, 0, 0, 0, //
+        0, 0, 1, 0, 0, //
+        slope * 0.2126, slope * 0.7152, slope * 0.0722, base, 0, //
+      ]);
+      _cachedWeightValue = weight;
+      _cachedSharedFrost = null;
+    }
+    ImageFilter frostFilter = _cachedFrost!;
+    if (shareFrost && weighted) {
+      frostFilter = _cachedSharedFrost ??= ImageFilter.compose(
+        outer: _cachedFrost!,
+        inner: _cachedWeight!,
+      );
+    }
+    final frostLayer = (_frostLayerHandle.layer ??= BackdropFilterLayer())
+      ..backdropKey = shareFrost ? backdropKey : null
+      ..blendMode = weighted ? BlendMode.src : BlendMode.srcOver
+      ..filter = frostFilter;
+
+    final weightLayer = weighted && !shareFrost
+        ? (_weightLayerHandle.layer ??= BackdropFilterLayer())
+        : null;
+    weightLayer
+      ?..blendMode = BlendMode.dstIn
+      ..filter = _cachedWeight!;
+
+    Layer filterRoot = frostLayer;
+    if (frostRowsBasePath case final base?) {
+      final rows = (_frostRowsLayerHandle.layer ??= _ClipPathLayer())
+        ..clipBehavior = Clip.hardEdge
+        ..clipPath = base;
+      final rowsOffset = (_frostRowsOffsetHandle.layer ??= _OffsetLayer())
+        ..offset = offset + Offset(0, frostRowsPhaseOffsetY);
+      if (frostLayer.parent != rows) {
+        frostLayer.remove();
+        rows.append(frostLayer);
+      }
+      if (rows.parent != rowsOffset) {
+        rows.remove();
+        rowsOffset.append(rows);
+      }
+      filterRoot = rowsOffset;
+    }
+    if (!identical(clip.firstChild, weightLayer ?? filterRoot) ||
+        !identical(clip.lastChild, filterRoot)) {
+      clip.removeAllChildren();
+      if (weightLayer != null) clip.append(weightLayer);
+      filterRoot.remove();
+      clip.append(filterRoot);
+    }
+    if (frostRowsBasePath == null) {
+      _frostRowsOffsetHandle.layer = null;
+      _frostRowsLayerHandle.layer = null;
+    }
+    if (weightLayer == null) _weightLayerHandle.layer = null;
+  }
+
+  void _markFrostPassForScene() {
+    _Recomposite.mark(_frostClipLayerHandle.layer);
+    _Recomposite.mark(_frostRowsOffsetHandle.layer);
+    _Recomposite.mark(_frostRowsLayerHandle.layer);
+  }
+
+  /// Drops keys before these retained layers are added to a bounded pass.
+  /// The scene's retention flags have already been collected, so mark the
+  /// parent clips too rather than letting them retain the old keyed reads.
+  void _clearRetainedBlurAndShaderKeys(BackdropFilterLayer shaderLayer) {
+    if (shaderLayer.backdropKey != null) {
+      shaderLayer.backdropKey = null;
+      _Recomposite.mark(_clipRectLayerHandle.layer);
+    }
+    if (_blurLayerHandle.layer case final blur? when blur.backdropKey != null) {
+      blur.backdropKey = null;
+      _Recomposite.mark(_clipPathLayerHandle.layer);
     }
   }
 
@@ -1210,6 +1326,14 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // A move is repainted by the caller when this returns false. A change of
     // enclosing pass alone is not a move, so it has to ask for itself.
     final passChanged = passRect != _uniformsPassRect;
+    final nestedPass = passRect != null;
+    final crossedPassBoundary = nestedPass != (_uniformsPassRect != null);
+    final needsSharingRepaint = crossedPassBoundary &&
+        (sharedBackdrop || _group != null || _blurLayerHandle.layer != null);
+    final enteringNestedPass = nestedPass && crossedPassBoundary;
+    if (enteringNestedPass) {
+      _clearRetainedBlurAndShaderKeys(shaderLayer);
+    }
     bool needsFullPaint() {
       if (passChanged) {
         _schedulePassRepaint();
@@ -1222,9 +1346,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // syncHoistedBeforeScene() right before adding Pass-1 layers to the scene:
     // if Pass 1 was already synchronized to this exact transform and passRect
     // without overlaps, we only need to update Pass 2's shader filter below.
-    // Otherwise (overlap, rotation/scale, new enclosing pass) fall back to a
-    // full paint so Pass 1 and Pass 2 stay in lockstep.
-    if (_isHoisted) {
+    // On entry into a bounded pass, hoisting is no longer eligible. Move
+    // the retained filters before Pass 2 and update both in the current scene.
+    // For other failures (overlap, rotation/scale), keep the repaint fallback.
+    if (_isHoisted && nestedPass) {
+      _moveHoistedPass1Inline();
+    } else if (_isHoisted) {
       final hoistSynced = _hoistedSyncedTransform != null &&
           MatrixUtils.matrixEquals(_hoistedSyncedTransform, transform) &&
           _hoistedSyncedPassRect == passRect;
@@ -1250,28 +1377,20 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     }
     // Re-add the clips around changed layers instead of their retained copy.
     if (!_Recomposite.mark(clipLayer)) return needsFullPaint();
-    if (!_isHoisted) {
-      if (frostRowsBasePath case final base?) {
-        final rowsLayer = _frostRowsLayerHandle.layer;
-        final rowsOffsetLayer = _frostRowsOffsetHandle.layer;
-        if (rowsLayer == null || rowsOffsetLayer == null) {
-          return needsFullPaint();
-        }
-        final baseChanged = !identical(base, prevFrostBase);
-        final phaseChanged = frostRowsPhaseOffsetY != prevFrostPhaseY;
-        if (baseChanged || phaseChanged) {
-          if (!_Recomposite.mark(_frostClipLayerHandle.layer)) {
-            return needsFullPaint();
-          }
-          if (baseChanged) {
-            _Recomposite.mark(rowsOffsetLayer);
-            rowsLayer.clipPath = base;
-          }
-          if (phaseChanged) {
-            rowsOffsetLayer.offset =
-                _paintOffset + Offset(0, frostRowsPhaseOffsetY);
-          }
-        }
+    if (_frostClipLayerHandle.layer case final frostClip? when !_isHoisted) {
+      final sharedFrost = _frostLayerHandle.layer?.backdropKey != null;
+      final rowsChanged = !identical(frostRowsBasePath, prevFrostBase) ||
+          frostRowsPhaseOffsetY != prevFrostPhaseY;
+      if (rowsChanged || (enteringNestedPass && sharedFrost)) {
+        // A moved Pass 1 is still in an offset layer whose contents use zero.
+        final movedInline = _inlinePass1Handle.layer?.hasChildren == true;
+        _configureFrostPass(
+          frostClip,
+          shareFrost: sharedFrost && !enteringNestedPass,
+          offset: movedInline ? Offset.zero : _paintOffset,
+        );
+        if (movedInline) _Recomposite.mark(_hoistedPass1Handle.layer);
+        _markFrostPassForScene();
       }
     }
     // The filter holds the uniforms it was created with.
@@ -1281,12 +1400,28 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     );
     _uniformsTransform = transform;
     _uniformsPassRect = passRect;
+    // Reconcile membership and hoisting on the next paint. A layer leaving
+    // a bounded pass can then share again without modifying an earlier slot
+    // that was already added to the current scene.
+    if (needsSharingRepaint) _schedulePassRepaint();
     return true;
+  }
+
+  Rect? _preOpticsBackdropPassRectLocal;
+
+  @override
+  Rect? backdropPassForShape(RenderLiquidGlass shape) {
+    if (!shape.glassVisible) return null;
+    return shape.glassContainsChild
+        ? _preOpticsBackdropPassRectLocal
+        : backdropPassClipRectLocal;
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (!attached) return;
+    // An early exit (e.g. culling) must not retain a pre-optics pass.
+    _preOpticsBackdropPassRectLocal = null;
     // Compute pass transform ONCE for this paint pass and reuse it across
     // _updateScaleState, writeScreenUniformsWith, and paintLiquidGlass.
     final screenTransform = computePassTransform();
@@ -1370,16 +1505,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // Under a frost the render shader blurs the ghost itself, from the sharp
     // rows the frost pass leaves (see Pass 1b), so there is no blur pass
     // unless the blur is wider than the shader takes.
-    final frostBase = frostRowsBasePath;
-    final frostPhaseY = frostRowsPhaseOffsetY;
     final bool needsFrostPass = frostActive;
-    final bool needsFrostRows = frostBase != null;
     final bool needsBlurPass = settings.effectiveBlur > 0 &&
         (!needsFrostPass ||
             settings.effectiveBlur * devicePixelRatio >
                 LiquidGlassRenderObject.frostGhostMaxSigma);
     final bool hasPass1 = needsBlurPass || needsFrostPass;
-    _group?.setMemberHasPass1(this, hasPass1);
 
     bool hasInsideGlass = false;
     for (final (g, _, _) in shapes) {
@@ -1388,6 +1519,17 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         break;
       }
     }
+
+    // An inside-glass child changes the live backdrop before Pass 2, even
+    // when there is no blur or frost. Do not reuse that read across platters.
+    _group?.setMemberHasPass1(this, hasPass1 || hasInsideGlass);
+    // The capture renderer paints its own inside children before its shader.
+    final paintInsideHere = hasInsideGlass && captureImage == null;
+    // The blur encloses these children; frost alone reads them after they
+    // paint. Publish the bounds before any nested renderer resolves its pass.
+    _preOpticsBackdropPassRectLocal = paintInsideHere && needsBlurPass
+        ? _shapePath(shapes).getBounds()
+        : null;
 
     // Check Pass-1 hoisting eligibility: when this layer shares a backdrop
     // group that has a GlassBackdropHoistSlot, has Pass 1 blur/frost with no
@@ -1426,8 +1568,6 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     }
 
     final bool hoistModeChanged = _isHoisted != willHoist;
-    final bool frostRowModeChanged =
-        needsFrostPass && _lastFrostUsedRows != needsFrostRows;
     if (hoistModeChanged) {
       // Detach leaf backdrop layers and clear cached clip/offset handles so
       // no child Layer is reparented across inline and hoisted containers in
@@ -1437,14 +1577,6 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       _weightLayerHandle.layer?.remove();
       _clipPathLayerHandle.layer = null;
       _frostClipLayerHandle.layer = null;
-      _frostRowsOffsetHandle.layer = null;
-      _frostRowsLayerHandle.layer = null;
-    } else if (frostRowModeChanged) {
-      // Detach frost leaf layers before switching between interleaved
-      // FrostRows clip layers and direct full-shape frost inside
-      // _frostClipLayerHandle.
-      _frostLayerHandle.layer?.remove();
-      _weightLayerHandle.layer?.remove();
       _frostRowsOffsetHandle.layer = null;
       _frostRowsLayerHandle.layer = null;
     }
@@ -1499,14 +1631,14 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           context.pushLayer(
             blurLayer,
             (context, offset) {
-              if (!willHoist) {
+              if (!willHoist && paintInsideHere) {
                 paintShapeContents(context, offset, shapes, insideGlass: true);
               }
             },
             offset,
           );
         },
-        oldLayer: _clipPathLayerHandle.layer,
+        oldLayer: _clipPathLayerHandle.layer ?? _ClipPathLayer(),
       );
     } else if (needsFrostPass) {
       _blurLayerHandle.layer = null;
@@ -1518,7 +1650,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           boundingBox,
           _shapePath(shapes),
           (context, offset) {
-            paintShapeContents(context, offset, shapes, insideGlass: true);
+            if (paintInsideHere) {
+              paintShapeContents(context, offset, shapes, insideGlass: true);
+            }
           },
           oldLayer: _clipPathLayerHandle.layer,
         );
@@ -1528,104 +1662,23 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     } else {
       _blurLayerHandle.layer = null;
       _clipPathLayerHandle.layer = null;
+      if (paintInsideHere) {
+        // Each child already has its own shape clip.
+        paintShapeContents(context, offset, shapes, insideGlass: true);
+      }
     }
 
     // ── Pass 1b: Frost ───────────────────────────────────────────────────────
     if (needsFrostPass) {
-      // Inside a shared GlassBackdropGroup, keep every member's frost sigma
-      // locked to settings.effectiveFrost so Impeller's BackdropKey filter
-      // cache (all_filters_equal) runs the full-screen frost blur ONCE for the
-      // entire group instead of busting the cache on a 0.5 pt height delta.
-      final frostSigma = shared
-          ? settings.effectiveFrost
-          : resolvedFaceOptics.effectiveFrostSigma;
-      if (_cachedFrost == null || _cachedFrostSigma != frostSigma) {
-        _cachedSharedFrost = null;
-        _cachedFrost = ImageFilter.blur(
-          tileMode: TileMode.mirror,
-          sigmaX: frostSigma,
-          sigmaY: frostSigma,
-        );
-        _cachedFrostSigma = frostSigma;
-      }
-      final weight = settings.frostWeight;
-      final weighted = weight != 1.0 && weight > 0;
-      if (weighted && (_cachedWeight == null || _cachedWeightValue != weight)) {
-        // alpha = base + slope * luma, with white weighing `weight` times
-        // black and the heavier end at 1.
-        final base = weight > 1 ? 1 / weight : 1.0;
-        final slope = weight > 1 ? 1 - 1 / weight : weight - 1;
-        _cachedWeight = ColorFilter.matrix(<double>[
-          1, 0, 0, 0, 0, //
-          0, 1, 0, 0, 0, //
-          0, 0, 1, 0, 0, //
-          slope * 0.2126, slope * 0.7152, slope * 0.0722, base, 0, //
-        ]);
-        _cachedWeightValue = weight;
-        _cachedSharedFrost = null;
-      }
-      ImageFilter frostFilter = _cachedFrost!;
-      if (shared && weighted) {
-        frostFilter = _cachedSharedFrost ??= ImageFilter.compose(
-          outer: _cachedFrost!,
-          inner: _cachedWeight!,
-        );
-      }
-      final frostLayer = (_frostLayerHandle.layer ??= BackdropFilterLayer())
-        ..backdropKey = shared ? backdropKey : null
-        ..blendMode = weighted ? BlendMode.src : BlendMode.srcOver
-        ..filter = frostFilter;
-
-      if (weighted && !shared) {
-        (_weightLayerHandle.layer ??= BackdropFilterLayer())
-          ..backdropKey = null
-          ..blendMode = BlendMode.dstIn
-          ..filter = _cachedWeight!;
-      } else {
-        _weightLayerHandle.layer = null;
-      }
-
-      _frostClipLayerHandle.layer = pass1Context.pushClipPath(
-        needsCompositing,
-        pass1Offset,
-        boundingBox,
-        _shapePath(shapes),
-        (context, offset) {
-          if (_weightLayerHandle.layer case final weightLayer?) {
-            context.pushLayer(weightLayer, (context, offset) {}, offset);
-          }
-          if (frostBase != null) {
-            final rowsOffsetLayer = (_frostRowsOffsetHandle.layer ??=
-                _OffsetLayer())
-              ..offset = offset + Offset(0, frostPhaseY);
-            context.pushLayer(
-              rowsOffsetLayer,
-              (context, offset) {
-                _frostRowsLayerHandle.layer = context.pushClipPath(
-                  needsCompositing,
-                  offset,
-                  boundingBox,
-                  frostBase,
-                  (context, offset) {
-                    context.pushLayer(frostLayer, (context, offset) {}, offset);
-                  },
-                  clipBehavior: Clip.hardEdge,
-                  oldLayer: _frostRowsLayerHandle.layer,
-                );
-              },
-              Offset.zero,
-            );
-          } else {
-            _frostRowsOffsetHandle.layer = null;
-            _frostRowsLayerHandle.layer = null;
-            context.pushLayer(frostLayer, (context, offset) {}, offset);
-          }
-        },
-        oldLayer: _frostClipLayerHandle.layer ?? _ClipPathLayer(),
-      );
-      _lastFrostUsedRows = needsFrostRows;
+      // Frost reads the backdrop after this layer paints its inside children.
+      // A shared read may have happened before those children were painted.
+      final shareFrost = shared && !paintInsideHere;
+      final clip = (_frostClipLayerHandle.layer ??= _ClipPathLayer())
+        ..clipPath = _shapePath(shapes).shift(pass1Offset)
+        ..clipBehavior = Clip.antiAlias;
+      _configureFrostPass(clip, shareFrost: shareFrost, offset: pass1Offset);
+      pass1Context.addLayer(clip);
     } else {
-      _lastFrostUsedRows = false;
       _frostLayerHandle.layer = null;
       _weightLayerHandle.layer = null;
       _frostClipLayerHandle.layer = null;
@@ -1646,6 +1699,9 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       _isHoisted = true;
       _hoistedSyncedTransform = _uniformsTransform;
       _hoistedSyncedPassRect = _uniformsPassRect;
+      // An empty scene container gives the hoisted layers a place to fall
+      // back to before Pass 2, without opening an extra render pass.
+      context.addLayer(_inlinePass1Handle.layer ??= ContainerLayer());
     }
 
     // ── Pass 2: Glass refraction + lighting shader ────────────────────────────
@@ -1702,10 +1758,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // Publish the clip rect so descendant premium glass can find the pass their
     // FlutterFragCoord() is relative to (see enclosingBackdropPassRect).
     backdropPassClipRectLocal = clipRect;
-    final bool sharePass2 = _shouldSharePass2(
-      shared: shared,
-      hasPass1: hasPass1,
-    );
+    final bool sharePass2 = !hasInsideGlass &&
+        _shouldSharePass2(shared: shared, hasPass1: hasPass1);
     final shaderLayer = (_shaderHandle.layer ??= BackdropFilterLayer())
       ..backdropKey = sharePass2 ? _group!.glassKey : null
       ..filter = createShaderImageFilter(
