@@ -2,7 +2,7 @@
 
 ## Features
 
-- **Continuous backdrop-luma adaptive face optics:** `GlassContentAwareScope` now computes quantized per-control mean backdrop luminance from its existing shared capture (zero extra readbacks), exposes UIKit's small-glass hysteresis flip thresholds and a read-only smoothed luminance listenable, and feeds it through a critically damped spring into small regular glass surfaces (`h ≤ 64 pt`) so buttons, pills, and bars continuously match iOS 27 face shading across dark and bright backdrops without rebuilding widget subtrees or altering large platters.
+- **Continuous backdrop-luma adaptive face optics:** `GlassContentAwareScope` now computes quantized per-control mean backdrop luminance from its existing shared capture (zero extra readbacks) and exposes opt-in UIKit small-glass hysteresis flip thresholds plus a read-only smoothed luminance listenable. Controls hosted inside `GlassContentAwareBrightness` (including adaptive bottom and searchable tab bars) automatically smooth that luminance into small regular glass surfaces (`h ≤ 64 pt`, feathered smoothly across `64–72 pt`) without rebuilding widget subtrees or altering large platters.
 
 # 1.27.0
 

@@ -736,7 +736,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     final shortestSide = _cachedFaceOpticsShortestSide > 0
         ? _cachedFaceOpticsShortestSide
         : (hasSize ? size.shortestSide : -1.0);
-    if (shortestSide > kSmallGlassAdaptiveMaxExtent) {
+    if (shortestSide >= kSmallGlassAdaptiveFadeEnd) {
       return;
     }
     if (_cachedFaceOpticsBackdropLuma == _backdropLumaListenable?.value) {

@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/engine/glass_backdrop_luma_scope.dart';
 import 'package:liquid_glass_widgets/src/engine/glass_face_optics.dart';
+import 'package:liquid_glass_widgets/src/engine/liquid_glass_layer.dart';
+import 'package:liquid_glass_widgets/src/engine/rendering/liquid_glass_render_object.dart';
 
 Uint8List _rgbaOf(int width, int height, int r, int g, int b, {int a = 255}) {
   final out = Uint8List(width * height * 4);
@@ -38,6 +40,33 @@ class _SpyValueNotifier<T> extends ValueNotifier<T> {
   _SpyValueNotifier(super.value);
 
   bool get activelyListened => hasListeners;
+}
+
+class _PremiumLayerProbe extends SingleChildRenderObjectWidget {
+  const _PremiumLayerProbe({required this.settings});
+
+  final LiquidGlassSettings settings;
+
+  @override
+  RenderLiquidGlassLayer createRenderObject(BuildContext context) {
+    return RenderLiquidGlassLayer(
+      renderShader: null,
+      devicePixelRatio: 3,
+      settings: settings,
+      shadows: const [],
+      link: GeometryRenderLink(),
+    )..backdropLumaListenable = GlassBackdropLumaScope.maybeOf(context);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    RenderLiquidGlassLayer renderObject,
+  ) {
+    renderObject
+      ..settings = settings
+      ..backdropLumaListenable = GlassBackdropLumaScope.maybeOf(context);
+  }
 }
 
 Future<void> _runSample(
@@ -258,6 +287,13 @@ void main() {
         expect(darkFace.faceFillAlpha, lessThanOrEqualTo(0.0));
         final predDark = _evalShaderFaceLuma(darkFace, l) * 255.0;
         darkSqErr += math.pow(predDark - nativeDark[i], 2);
+        // Split-contrast protection: even when a pure-white highlight peeks
+        // behind a mostly dark pill, post-smoke output stays capped at <= 0.72.
+        expect(
+          _evalShaderFaceLuma(darkFace, 1.0),
+          lessThanOrEqualTo(0.72 + 1e-6),
+          reason: 'split-contrast white pixel at backdropLuma=$l',
+        );
 
         final lightFace = resolveGlassFaceOptics(
           LiquidGlassSettings.ios27Light,
@@ -274,8 +310,8 @@ void main() {
     });
 
     test(
-      'modulates strictly at h <= 64 pt and keeps large platters (h > 64 pt), '
-      'null/non-finite luma, clear mode, and iOS 26 baselines coherent',
+      'modulates at h <= 64 pt, feathers smoothly across 64..72 pt, and keeps '
+      'large platters (h >= 72 pt), null/non-finite luma, clear mode, and iOS 26 baselines coherent',
       () {
         final smallDark = resolveGlassFaceOptics(
           LiquidGlassSettings.ios27Dark,
@@ -288,7 +324,40 @@ void main() {
         );
         expect(smallDark.uFace, isNot(equals(smallBaseline.uFace)));
 
-        for (final h in const [64.1, 100.0, 160.0]) {
+        // Smooth feather across 64..72 pt prevents a single-frame snap during
+        // height morphs (full weight at 64 pt, strictly anchored at >= 72 pt).
+        double? prevOut;
+        for (var h = kSmallGlassAdaptiveMaxExtent;
+            h <= kSmallGlassAdaptiveFadeEnd;
+            h += 0.5) {
+          final f = resolveGlassFaceOptics(
+            LiquidGlassSettings.ios27Dark,
+            h,
+            backdropLuma: 1.0,
+          );
+          expect(f.faceWhite, greaterThan(f.faceBlack));
+          final out = _evalShaderFaceLuma(f, 1.0);
+          if (prevOut != null) {
+            expect(
+              (out - prevOut).abs(),
+              lessThan(0.025),
+              reason: 'step to $h',
+            );
+          }
+          prevOut = out;
+        }
+        final midRamp = resolveGlassFaceOptics(
+          LiquidGlassSettings.ios27Dark,
+          68.0,
+          backdropLuma: 1.0,
+        );
+        final midBaseline = resolveGlassFaceOptics(
+          LiquidGlassSettings.ios27Dark,
+          68.0,
+        );
+        expect(midRamp.uFace, isNot(equals(midBaseline.uFace)));
+
+        for (final h in const [kSmallGlassAdaptiveFadeEnd, 100.0, 160.0]) {
           for (final settings in const [
             LiquidGlassSettings.ios27Dark,
             LiquidGlassSettings.ios27Light,
@@ -701,6 +770,79 @@ void main() {
         expect(platterRo.debugNeedsPaint, isFalse);
         spy.value = 0.875;
         expect(platterRo.debugNeedsPaint, isFalse);
+      },
+    );
+
+    testWidgets(
+      'RenderLiquidGlassLayer (premium path) attaches listener, marks small '
+      'surfaces dirty, skips large (>= 72 pt) surfaces, and detaches on dispose',
+      (tester) async {
+        final smallSpy = _SpyValueNotifier<double?>(0.25);
+        final largeSpy = _SpyValueNotifier<double?>(0.25);
+        addTearDown(smallSpy.dispose);
+        addTearDown(largeSpy.dispose);
+
+        final smallKey = GlobalKey();
+        final largeKey = GlobalKey();
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: Column(
+              children: [
+                GlassBackdropLumaScope(
+                  lumaListenable: smallSpy,
+                  child: SizedBox(
+                    key: smallKey,
+                    width: 156,
+                    height: 44,
+                    child: const _PremiumLayerProbe(
+                      settings: LiquidGlassSettings.ios27Dark,
+                    ),
+                  ),
+                ),
+                GlassBackdropLumaScope(
+                  lumaListenable: largeSpy,
+                  child: SizedBox(
+                    key: largeKey,
+                    width: 180,
+                    height: 120,
+                    child: const _PremiumLayerProbe(
+                      settings: LiquidGlassSettings.ios27Dark,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        expect(smallSpy.activelyListened, isTrue);
+        expect(largeSpy.activelyListened, isTrue);
+
+        final smallRo = tester.renderObject<RenderLiquidGlassLayer>(
+          find.descendant(
+            of: find.byKey(smallKey),
+            matching: find.byType(_PremiumLayerProbe),
+          ),
+        );
+        final largeRo = tester.renderObject<RenderLiquidGlassLayer>(
+          find.descendant(
+            of: find.byKey(largeKey),
+            matching: find.byType(_PremiumLayerProbe),
+          ),
+        );
+
+        expect(smallRo.debugNeedsPaint, isFalse);
+        expect(largeRo.debugNeedsPaint, isFalse);
+
+        smallSpy.value = 0.75;
+        largeSpy.value = 0.75;
+        expect(smallRo.debugNeedsPaint, isTrue);
+        expect(largeRo.debugNeedsPaint, isFalse);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        expect(smallSpy.activelyListened, isFalse);
+        expect(largeSpy.activelyListened, isFalse);
       },
     );
   });

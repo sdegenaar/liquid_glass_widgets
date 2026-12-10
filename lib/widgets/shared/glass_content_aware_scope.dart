@@ -89,6 +89,20 @@ typedef GlassBrightnessWidgetBuilder = Widget Function(
 ///   requires the light fraction to reach [darkToLightThreshold]. Content
 ///   sitting right at the boundary therefore cannot oscillate.
 ///
+/// ## Continuous small-glass face shading
+///
+/// Alongside the discrete contrast verdict, each [GlassContentAwareBrightness]
+/// consumer (including `GlassTabBar.bottom(adaptiveBrightness: true)` and
+/// `GlassTabBar.searchable(adaptiveBrightness: true)`) receives the control's
+/// quantized (`1 / 32`) mean sRGB backdrop luminance from the exact same shared
+/// capture, smooths it with a `0.5 s` critically damped spring, and publishes
+/// it directly to descendant render objects without rebuilding widget subtrees.
+/// Small regular size-adaptive glass surfaces (`h ≤ 64 pt`, feathered back to
+/// the static curve across `64–72 pt`) modulate their face tone continuously,
+/// while large platters (`h ≥ 72 pt`) stay anchored to the ambient appearance.
+/// Standalone glass widgets placed directly inside [GlassContentAwareScope]
+/// without a [GlassContentAwareBrightness] wrapper do not register or adapt.
+///
 /// ## Sampling cost
 ///
 /// Sampling is scroll-aware: a [ScrollNotification] listener inside the
@@ -236,6 +250,12 @@ class GlassContentAwareScope extends StatefulWidget {
   ///
   /// Values strictly inside the hysteresis deadband (or non-finite inputs)
   /// preserve [current] to avoid oscillation over boundary content.
+  ///
+  /// This is an opt-in helper for custom callers (for example, pairing
+  /// [GlassContentAwareScopeState.register]'s `onBackdropLumaChanged` callback
+  /// with [GlassContentAwareBrightness.brightnessOverride]). The scope's
+  /// built-in verdict continues to use WCAG contrast voting for backwards
+  /// compatibility.
   static Brightness resolveSmallGlassBrightness({
     required double backdropLuma,
     required Brightness current,

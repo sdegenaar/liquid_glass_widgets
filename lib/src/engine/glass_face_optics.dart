@@ -130,10 +130,16 @@ final class ResolvedGlassFaceOptics {
 
 double _lerp(double a, double b, double t) => a + (b - a) * t;
 
-/// Maximum logical shortest side (`pt`) eligible for continuous backdrop-luma
-/// face modulation. Large platters above this threshold (menus, alerts, sheets,
-/// popovers) remain anchored to the system appearance, matching CoreAnimation.
+/// Maximum logical shortest side (`pt`) receiving full-strength continuous
+/// backdrop-luma face modulation. Above this extent, modulation feathers
+/// linearly back to the static system-appearance calibration at
+/// [kSmallGlassAdaptiveFadeEnd] so controls morphing across `64 pt` do not pop.
 const double kSmallGlassAdaptiveMaxExtent = 64.0;
+
+/// Logical shortest side (`pt`) at and above which continuous backdrop-luma
+/// face modulation weight reaches `0.0`. Large platters (menus, alerts, sheets,
+/// popovers) remain strictly anchored to system appearance.
+const double kSmallGlassAdaptiveFadeEnd = 72.0;
 
 /// Quantizes a blur sigma to 0.5 logical-pixel steps to prevent per-frame
 /// `ImageFilter.blur` allocation churn during height animations.
@@ -197,15 +203,20 @@ double resolveEffectiveGlassThickness(
 /// tone anchors and signed fill opacity to track live iOS 27.0's small-glass
 /// transfer curves across dark-to-bright backdrops:
 /// - **iOS 27 dark (`h ≤ 64 pt`):** holds `faceBlack = 0.125`, `faceWhite = 1.0`,
-///   and scales negative smoke fill (`faceFillAlpha ∈ [-0.285, 0.0]`) to fit
-///   live iOS 27.0 `UIGlassEffect(style: .regular)` (`32..182 / 255`,
-///   `0.44 LSB` RMSE) without mid-tone flat clipping or premature RGB clamping.
+///   caps post-smoke luminance at `0.72` (`faceMaxLuma = min(1.0, 0.72 / (1 - smoke))`)
+///   so bright local highlights peeking behind mostly dark glass stay readable
+///   under white glyphs, and scales negative smoke fill
+///   (`faceFillAlpha ∈ [-0.285, 0.0]`) to fit live iOS 27.0
+///   `UIGlassEffect(style: .regular)` (`32..182 / 255`, `0.44 LSB` theoretical /
+///   `0.33 LSB` live RMSE).
 /// - **iOS 27 light (`h ≤ 64 pt`):** sets `faceBlack = 0.40`, `faceWhite = 0.99`,
 ///   `faceMaxLuma = 0.99`, and `faceFillAlpha = 0.25 - 0.02 * L_bar` matching
 ///   live iOS 27.0 (`140..253 / 255`, `1.14 LSB` RMSE).
 /// - **iOS 26 (`h ≤ 64 pt`):** shifts `faceFillAlpha` monotonically around the
 ///   iOS 26 small-glass baseline.
-/// - **Large platters (`h > 64 pt`) or `backdropLuma == null`:** untouched and
+/// - **Transition (`64 < h < 72 pt`):** feathers linearly to the static curve
+///   so height morphs never pop across the threshold.
+/// - **Large platters (`h ≥ 72 pt`) or `backdropLuma == null`:** untouched and
 ///   bit-identical to the static system-appearance calibration.
 ResolvedGlassFaceOptics resolveGlassFaceOptics(
   LiquidGlassSettings settings,
@@ -300,13 +311,15 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
   // iOS 27 dark maxLuma transitions tightly between 64 pt and 104 pt.
   final double ios27DarkCapT =
       ((h - kSmallGlassAdaptiveMaxExtent) / 40.0).clamp(0.0, 1.0);
-  // Continuous backdrop-luma modulation applies strictly to small regular
-  // glass (h <= 64 pt); large platters remain anchored to system appearance.
-  final double? sampledLuma = (backdropLuma != null &&
-          backdropLuma.isFinite &&
-          h <= kSmallGlassAdaptiveMaxExtent)
-      ? backdropLuma.clamp(0.0, 1.0)
-      : null;
+  // Full modulation for small regular glass (h <= 64 pt), feathered smoothly
+  // to 0 across 64..72 pt so height morphs cannot produce a single-frame snap.
+  final double smallAdaptiveWeight = ((kSmallGlassAdaptiveFadeEnd - h) /
+          (kSmallGlassAdaptiveFadeEnd - kSmallGlassAdaptiveMaxExtent))
+      .clamp(0.0, 1.0);
+  final double? sampledLuma =
+      (backdropLuma != null && backdropLuma.isFinite && smallAdaptiveWeight > 0)
+          ? backdropLuma.clamp(0.0, 1.0)
+          : null;
 
   double faceBlack;
   double faceWhite;
@@ -360,34 +373,44 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
   }
 
   if (sampledLuma != null) {
+    var modBlack = faceBlack;
+    var modWhite = faceWhite;
+    var modMaxLuma = faceMaxLuma;
+    var modFillAlpha = faceFillAlpha;
     if (isIos27) {
       if (isDark) {
         // Fit to live iOS 27.0 small regular glass (44 pt capsule & 34 pt
-        // button across neutral sRGB 0..1: 32..182 / 255, 0.44 LSB RMSE).
-        // Keeping faceWhite <= 1.0 prevents per-channel clamp before the
-        // negative smoke mix and preserves sensible dark smoke on Standard
-        // PATH B (no backdrop texture).
+        // button across neutral sRGB 0..1: 32..182 / 255). Capping post-smoke
+        // output at 0.72 (~184/255) preserves every uniform grey stop (peak
+        // 182/255 = 0.714) while preventing bright highlights peeking beneath
+        // a mostly dark control from passing through at 255/255 behind white
+        // glyphs, and retains dark smoke on Standard PATH B at L_bar = 0.
         final baseMapped = 0.125 + 0.875 * sampledLuma;
         final target =
             0.124 + 0.967 * sampledLuma - 0.376 * sampledLuma * sampledLuma;
         final smoke = (1.0 - target / baseMapped).clamp(0.0, 0.35);
-        faceBlack = 0.125;
-        faceWhite = 1.0;
-        faceMaxLuma = 1.0;
-        faceFillAlpha = -smoke;
+        final keep = 1.0 - smoke;
+        modBlack = 0.125;
+        modWhite = 1.0;
+        modMaxLuma = (0.72 / keep).clamp(0.0, 1.0);
+        modFillAlpha = -smoke;
       } else {
         // Fit to live iOS 27.0 small light regular glass (140..253 / 255,
         // 1.14 LSB RMSE) while keeping a continuous ~0.45 luminance slope.
-        faceBlack = 0.40;
-        faceWhite = 0.99;
-        faceMaxLuma = 0.99;
-        faceFillAlpha = 0.25 - 0.02 * sampledLuma;
+        modBlack = 0.40;
+        modWhite = 0.99;
+        modMaxLuma = 0.99;
+        modFillAlpha = 0.25 - 0.02 * sampledLuma;
       }
     } else {
-      faceFillAlpha = isDark
+      modFillAlpha = isDark
           ? -_lerp(0.06, 0.24, sampledLuma)
           : _lerp(0.26, 0.20, sampledLuma);
     }
+    faceBlack = _lerp(faceBlack, modBlack, smallAdaptiveWeight);
+    faceWhite = _lerp(faceWhite, modWhite, smallAdaptiveWeight);
+    faceMaxLuma = _lerp(faceMaxLuma, modMaxLuma, smallAdaptiveWeight);
+    faceFillAlpha = _lerp(faceFillAlpha, modFillAlpha, smallAdaptiveWeight);
   }
 
   // Smoothly dissolve the face transform toward identity as presence -> 0

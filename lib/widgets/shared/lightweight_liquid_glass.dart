@@ -778,7 +778,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         : _cachedFaceOpticsShortestSide;
     if (!_settings.sizeAdaptive ||
         _settings.bodyMode == GlassBodyMode.clear ||
-        shortestSide > kSmallGlassAdaptiveMaxExtent ||
+        shortestSide >= kSmallGlassAdaptiveFadeEnd ||
         _cachedFaceOpticsBackdropLuma == _backdropLumaListenable?.value) {
       return;
     }
