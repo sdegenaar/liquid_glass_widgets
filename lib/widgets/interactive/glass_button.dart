@@ -1252,9 +1252,11 @@ class _GlassButtonState extends State<GlassButton>
       //   > 0  → caller's explicit override.
       final effectiveGlowRadius = widget.glowRadius ?? 1.6;
 
-      // Resolve effective blur: null falls through to 16.0 for a creamy organic falloff.
-      final nativeGlowBlurRadius =
-          widget.glowRadius == null ? 16.0 : effectiveGlowBlurRadius;
+      // Resolve effective blur: honor explicit widget overrides even in native
+      // glow mode; otherwise fall back to 16.0 for native sheen or the theme's
+      // configured blur for explicit glowRadius values.
+      final nativeGlowBlurRadius = widget.glowBlurRadius ??
+          (isNativeGlow ? 16.0 : effectiveGlowBlurRadius);
 
       // This part is static relative to the glass saturation pulse.
       // clipper is passed directly to GlassGlow (not to AdaptiveGlass) so the
