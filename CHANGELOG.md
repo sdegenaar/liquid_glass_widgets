@@ -1,3 +1,9 @@
+# Unreleased
+
+## Performance & Bug Fixes
+
+- **Pressed-state GPU and paint hygiene (follow-up to #629):** Eliminated offscreen Gaussian blur passes for interactive press glows by baking the radial blur profile directly into the gradient shader and clamping every clipped glow primitive to the control's layout bounds (including partial overlaps on wide buttons and tab bars). Skipped drawing fully faded resting thumb drop shadows while `GlassSwitch` and `GlassSlider` are held pressed, dropped the unused mid-drag glow layer on `GlassSwitch`, replaced `GlassSlider`'s lazy thumb glow with a lightweight clipped inline drag glow (no extra opacity layer or tickers), removed redundant opacity save-layers on shadowless indicator pills and `GlassTabBar.searchable` ambient press lifts, clipped press glows inside `GlassTabBar.searchable` pills and `GlassTextField`, and honored explicit `GlassButton.glowBlurRadius` overrides even when `glowRadius` is left `null`.
+
 # 1.27.0
 
 Adds the iOS 27 Liquid Glass text selection loupe (`GlassTextMagnifier`), contextual edit menu (`GlassEditMenu`), back-button long-press navigation history menu, `PopScope` and localized screen-reader support for `GlassModalSheet`, and fixes an oversized `GlassIconButton` press-glow blur.

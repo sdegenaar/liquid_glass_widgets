@@ -556,6 +556,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
   Widget _wrapWithGlow(Widget child, bool isDark) {
     if (!widget.interactionBehavior.hasGlow) return child;
     return GlassGlow(
+      clipper: ShapeBorderClipper(shape: widget.shape),
       glowColor: widget.glowColor ??
           (isDark ? const Color(0x1FFFFFFF) : const Color(0x1F000000)),
       glowRadius: widget.glowRadius,
