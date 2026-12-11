@@ -318,7 +318,9 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
     with WidgetsBindingObserver {
   final List<GlassContentAwareSubscription> _subscriptions =
       <GlassContentAwareSubscription>[];
-  GlobalKey? _contentKey;
+  final List<GlobalKey> _contentKeys = <GlobalKey>[];
+  bool _contentAssertScheduled = false;
+  GlobalKey? get _contentKey => _contentKeys.isEmpty ? null : _contentKeys.last;
   Timer? _scrollTimer;
   bool _samplePending = false;
   bool _sampling = false;
@@ -443,17 +445,36 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
   bool get isScrollSamplingActive => _scrollTimer != null;
 
   void _attachContent(GlobalKey boundaryKey) {
-    assert(
-      _contentKey == null || _contentKey == boundaryKey,
-      'A GlassContentAwareScope supports a single GlassContentAwareContent. '
-      'Found a second content region under the same scope.',
-    );
-    _contentKey = boundaryKey;
+    if (!_contentKeys.contains(boundaryKey)) {
+      _contentKeys.add(boundaryKey);
+    }
+    // Defer the single-content invariant check until post-frame (after
+    // finalizeTree() finishes deactivating/disposing outgoing elements) so
+    // legitimate same-frame swaps (routes, tabs, reverse-ordered siblings) do
+    // not false-positive while two genuinely coexisting regions still assert.
+    assert(() {
+      if (_contentKeys.length > 1 && !_contentAssertScheduled) {
+        _contentAssertScheduled = true;
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          _contentAssertScheduled = false;
+          assert(
+            !mounted || _contentKeys.length <= 1,
+            'A GlassContentAwareScope supports a single '
+            'GlassContentAwareContent. Found ${_contentKeys.length} content '
+            'regions mounted simultaneously under the same scope.',
+          );
+        });
+      }
+      return true;
+    }());
     requestSample();
   }
 
   void _detachContent(GlobalKey boundaryKey) {
-    if (_contentKey == boundaryKey) _contentKey = null;
+    final removed = _contentKeys.remove(boundaryKey);
+    if (removed && _contentKeys.isNotEmpty) {
+      requestSample();
+    }
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
@@ -528,6 +549,7 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
       sub._cancelled = true;
     }
     _subscriptions.clear();
+    _contentKeys.clear();
     super.dispose();
   }
 
@@ -763,15 +785,25 @@ class _GlassContentAwareContentState extends State<GlassContentAwareContent> {
   final GlobalKey _boundaryKey = GlobalKey();
   GlassContentAwareScopeState? _scope;
 
+  void _syncScope() {
+    final scope = GlassContentAwareScope.maybeOf(context);
+    if (scope == _scope) return;
+    _scope?._detachContent(_boundaryKey);
+    _scope = scope;
+    _scope?._attachContent(_boundaryKey);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final scope = GlassContentAwareScope.maybeOf(context);
-    if (scope != _scope) {
-      _scope?._detachContent(_boundaryKey);
-      _scope = scope;
-      _scope?._attachContent(_boundaryKey);
-    }
+    _syncScope();
+  }
+
+  @override
+  void deactivate() {
+    _scope?._detachContent(_boundaryKey);
+    _scope = null;
+    super.deactivate();
   }
 
   @override
@@ -783,6 +815,10 @@ class _GlassContentAwareContentState extends State<GlassContentAwareContent> {
 
   @override
   Widget build(BuildContext context) {
+    // Re-attach if this State was reparented via GlobalKey under the same
+    // GlassContentAwareScope instance (deactivate cleared _scope without
+    // necessarily invalidating InheritedWidget dependencies).
+    if (_scope == null) _syncScope();
     return _CroppableRepaintBoundary(key: _boundaryKey, child: widget.child);
   }
 }
