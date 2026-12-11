@@ -14,6 +14,7 @@ import '../../src/engine/rendering/liquid_glass_render_object.dart'
     show BackdropPassProvider;
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 
 import 'inherited_liquid_glass.dart';
@@ -540,11 +541,16 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       ),
     );
 
-    // ClipRRect matches lightweight_glass.frag's circular-arc RRect SDF
-    // boundary identically (eliminating the corner-shoulder clip/shader
-    // mismatch that occurs when a superellipse clip slices into a circular-arc
-    // SDF rim), and Flutter PR #177551 (3.41+) forwards ClipRRect to the iOS
-    // PlatformView mutator stack so BackdropFilter clips over PlatformViews.
+    // On Web (CanvasKit), clip LiquidOval with native ClipOval instead of
+    // ClipPath(OvalBorder()). Off-web, ClipRRect matches lightweight_glass.frag's
+    // circular-arc RRect SDF boundary identically (eliminating the corner-shoulder
+    // clip/shader mismatch that occurs when a superellipse clip slices into a
+    // circular-arc SDF rim), and Flutter PR #177551 (3.41+) forwards ClipRRect
+    // to the iOS PlatformView mutator stack so BackdropFilter clips over
+    // PlatformViews.
+    if (useWebOvalClip && widget.shape is LiquidOval) {
+      return ClipOval(child: effect);
+    }
     final shapeRadius = widget.shape.toBorderRadius();
     if (shapeRadius != null) {
       return ClipRRect(borderRadius: shapeRadius, child: effect);

@@ -6,6 +6,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
@@ -546,7 +547,12 @@ class AdaptiveGlass extends StatelessWidget {
     }
 
     final shadows = baseSettings.effectiveShadow;
-    final borderRadius = _borderRadiusFromShape(shape);
+    final Decoration shadowDecoration = useWebOvalClip && shape is LiquidOval
+        ? ShapeDecoration(shape: const OvalBorder(), shadows: shadows)
+        : BoxDecoration(
+            borderRadius: _borderRadiusFromShape(shape),
+            boxShadow: shadows,
+          );
 
     return Stack(
       fit: StackFit.passthrough,
@@ -565,10 +571,7 @@ class AdaptiveGlass extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 clipper: _InverseShapeClipper(shape),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: borderRadius,
-                    boxShadow: shadows,
-                  ),
+                  decoration: shadowDecoration,
                 ),
               ),
             ),
@@ -1217,11 +1220,16 @@ class _SpecularRimPainter extends CustomPainter {
 /// `_FrostedFallback` surfaces when stacked over a PlatformView (e.g.
 /// `mapbox_maps_flutter`'s `MapWidget`, `video_player` on iOS).
 ///
-/// When [platformViewBackdrop] is true, any shape that can be expressed
+/// When [platformViewBackdrop] is true off-web, any shape that can be expressed
 /// as a [BorderRadius] (including [LiquidOval] → `circular(9999)` and
-/// [LiquidRoundedRectangle]) is also routed through [ClipRRect] so the
-/// clip is forwarded and the frost is bounded to the shape on PlatformViews.
-/// Off a PlatformView, [LiquidOval] retains an exact [ClipPath] ellipse.
+/// [LiquidRoundedRectangle]) is routed through [ClipRRect] so the clip is
+/// forwarded and the frost is bounded to the shape on iOS PlatformViews.
+///
+/// On Web (`kIsWeb`), [LiquidOval] always routes through [ClipOval] so
+/// CanvasKit uses its native oval clip rather than the `circular(9999)` radius
+/// workaround (which only applies to iOS PlatformViews and breaks CanvasKit
+/// path clipping). Off-web and off a PlatformView, [LiquidOval] retains an
+/// exact [ClipPath] ellipse.
 class _ShapeClip extends StatelessWidget {
   const _ShapeClip({
     required this.shape,
@@ -1241,13 +1249,22 @@ class _ShapeClip extends StatelessWidget {
   /// [BackdropFilter] unclipped, so the frost leaks a rectangular halo around
   /// the (visually round) surface. A ClipRRect with a full radius renders the
   /// same circle/stadium but IS forwarded, bounding the frost to the shape.
-  /// Off a PlatformView the ClipPath path is exact (a true ellipse), so the swap
-  /// is gated on this flag.
+  /// On Web (`kIsWeb`), [LiquidOval] uses [ClipOval] directly because #177551
+  /// does not apply and CanvasKit rejects oversized `circular(9999)` radii.
+  /// Off-web and off a PlatformView, the ClipPath path is exact (a true
+  /// ellipse), so the swap is gated on this flag.
   final bool platformViewBackdrop;
 
   @override
   Widget build(BuildContext context) {
     final shape = this.shape;
+
+    // On Web (CanvasKit), clip LiquidOval with ClipOval directly — Flutter PR
+    // #177551 is iOS-only and CanvasKit breaks on oversized `circular(9999)`
+    // ClipRRect radii.
+    if (useWebOvalClip && shape is LiquidOval) {
+      return ClipOval(child: child);
+    }
 
     // Over a PlatformView, ClipRSuperellipse is NOT forwarded to the
     // PlatformView mutator stack (Flutter PR #177551 only forwards ClipRRect).
