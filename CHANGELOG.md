@@ -1,6 +1,6 @@
 # 1.28.0
 
-Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 27 dark glass's per-pixel quadratic luminance curve across all surface heights, eliminates offscreen press-glow blurs across interactive controls, and fixes same-frame `GlassContentAwareContent` swaps.
+Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 27 dark glass's per-pixel quadratic luminance curve across all surface heights, eliminates offscreen press-glow blurs across interactive controls, and fixes scrollable segmented control label sizing and same-frame `GlassContentAwareContent` swaps.
 
 ## Features
 
@@ -10,6 +10,7 @@ Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 
 
 - **iOS 27 dark glass luminance curve (#640):** Updated `GlassStyle.ios27` dark surfaces (both `GlassQuality.premium` and backdrop-sampled `GlassQuality.standard`) to apply iOS 27's per-pixel quadratic luminance roll-off across small controls, the `64–104 pt` size transition, and large platters (`GlassMenu`, `GlassModalSheet`, dialogs, and cards) in extended range before clamping. Fixes dark glass appearing overly dark over bright backdrops while keeping saturated hues vibrant on mixed and split backgrounds with no extra backdrop readbacks.
 - **Pressed-state GPU and paint hygiene (#631, follow-up to #629):** Replaced offscreen blur filters for interactive press glows with analytical shader falloff clamped to each control's layout bounds, and removed redundant pressed shadows, unused glow layers, and extra opacity layers across `GlassSwitch`, `GlassSlider`, indicator pills, and `GlassTabBar.searchable`. Also clipped press glows inside `GlassTabBar.searchable` pills and `GlassTextField`, and honored explicit `GlassButton.glowBlurRadius` overrides when `glowRadius` is `null`.
+- **`GlassSegmentedControl.scrollable` pill width fits the selected label (#633, #634):** Sized each scrollable segment to the wider of its selected and unselected label styles so segment widths stay stable when the selection moves or the list re-grids, preventing ellipsized or empty pills when the selected style is wider (thanks @jfhair).
 - **Same-frame `GlassContentAwareContent` swap (#638):** Fixed a spurious debug assertion when swapping or reparenting `GlassContentAwareContent` inside the same `GlassContentAwareScope` during a single frame (such as tab, route, or layout-mode switches), while still asserting when multiple content regions remain mounted simultaneously.
 
 # 1.27.0

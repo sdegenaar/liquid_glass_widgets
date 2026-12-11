@@ -1025,8 +1025,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             )
         ? configuredLens
         : null;
-    final bool useNativeLensForBase = nativeLens != null &&
-        (!widget.isScrollable || _indWidthSpring.value > 0);
+    // The scrollable strip's base row is invisible under the native lens
+    // (measurement, hit-testing and semantics only), so it keeps the
+    // selected style: its cells are sized for either style anyway (see
+    // [_sizedForEitherStyle]).
+    final bool useNativeLensForBase =
+        nativeLens != null && !widget.isScrollable;
 
     final Widget tabLabels = _buildTabLabels(
       useNativeLensForBase ? unselectedLabelStyle : selectedLabelStyle,
@@ -1308,6 +1312,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                                 unselectedLabelStyle,
                                                 unselectedIconColor,
                                                 paintDividers: true,
+                                                selectedStyle:
+                                                    selectedLabelStyle,
+                                                unselectedStyle:
+                                                    unselectedLabelStyle,
                                               ),
                                             ),
                                           ),
@@ -1417,6 +1425,9 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                               activeSelectedStyle,
                                               activeSelectedIconColor,
                                               paintDividers: false,
+                                              selectedStyle: selectedLabelStyle,
+                                              unselectedStyle:
+                                                  unselectedLabelStyle,
                                             ),
                                           ),
                                         ),
@@ -1540,6 +1551,14 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             padding: widget.labelPadding,
           ),
         );
+        if (widget.isScrollable) {
+          cell = _sizedForEitherStyle(
+            tab,
+            cell,
+            selectedStyle: selectedStyle,
+            unselectedStyle: unselectedStyle,
+          );
+        }
         if (_morphing &&
             (_morphEntering!.contains(index) ||
                 _morphExiting!.contains(index))) {
@@ -1603,6 +1622,66 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     );
   }
 
+  /// Lays [cell] out as wide as [tab] is in whichever of [selectedStyle] and
+  /// [unselectedStyle] is wider, so a scrollable segment keeps its width
+  /// when the selection moves. The measured widths then hold after a tap,
+  /// and the pill — and the native lens's selected-style copy of the strip,
+  /// laid out in those widths — always fits the selected label.
+  Widget _sizedForEitherStyle(
+    GlassSegment tab,
+    Widget cell, {
+    required TextStyle selectedStyle,
+    required TextStyle unselectedStyle,
+  }) {
+    if (tab.label == null ||
+        _stylesHaveSameMetrics(selectedStyle, unselectedStyle)) {
+      return cell;
+    }
+    // Use pure stateless content rather than full TabBarItem widgets so hidden
+    // sizers do not mount redundant GestureDetector, Semantics, or 200 ms
+    // AnimatedDefaultTextStyle state (and react on frame 0 to font/theme
+    // metric changes).
+    Widget sizer(TextStyle style) => Container(
+          padding: widget.labelPadding,
+          alignment: Alignment.center,
+          child: DefaultTextStyle(
+            style: style,
+            child: _buildSegmentContent(
+              tab,
+              labelStyle: style,
+              iconColor: _transparent,
+              iconSize: widget.iconSize,
+            ),
+          ),
+        );
+    // The sizers sit in an IndexedStack that shows neither: it lays both out
+    // and takes the larger size, but paints, hit-tests, focuses and reads
+    // neither, and finders skip them. [cell] fills that size from the Stack
+    // around it: a Positioned inside the IndexedStack itself fails on Flutter
+    // versions whose IndexedStack wraps each child in a Visibility.
+    return Stack(
+      alignment: Alignment.center,
+      clipBehavior: Clip.none,
+      children: [
+        IndexedStack(
+          index: null,
+          alignment: Alignment.center,
+          clipBehavior: Clip.none,
+          children: [sizer(selectedStyle), sizer(unselectedStyle)],
+        ),
+        Positioned.fill(child: cell),
+      ],
+    );
+  }
+
+  static const Color _transparent = Color(0x00000000);
+
+  static bool _stylesHaveSameMetrics(TextStyle a, TextStyle b) {
+    if (a == b) return true;
+    if (a.foreground != null || b.foreground != null) return false;
+    return a.copyWith(color: _transparent) == b.copyWith(color: _transparent);
+  }
+
   /// Non-interactive visual copy of the scrollable segment strip used for both
   /// the inverse-clipped unselected layer (`paintDividers: true`) and the
   /// [LensContentWarp] selected overlay (`paintDividers: false`). Omits
@@ -1612,6 +1691,8 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     TextStyle labelStyle,
     Color iconColor, {
     required bool paintDividers,
+    required TextStyle selectedStyle,
+    required TextStyle unselectedStyle,
   }) {
     final tabs = _renderTabs;
     final hasMeasuredWidths = !_morphing && _tabWidths.length == tabs.length;
@@ -1619,36 +1700,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       tabs.length,
       (index) {
         final tab = tabs[index];
-        Widget? iconWidget;
-        if (tab.icon != null) {
-          iconWidget = IconTheme(
-            data: IconThemeData(color: iconColor, size: widget.iconSize),
-            child: tab.icon!,
-          );
-        }
-        Widget? labelWidget;
-        if (tab.label != null) {
-          labelWidget = Text(
-            tab.label!,
-            style: labelStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-        }
-        final Widget content;
-        if (iconWidget != null && labelWidget != null) {
-          content = Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              iconWidget,
-              const SizedBox(height: 4),
-              labelWidget,
-            ],
-          );
-        } else {
-          content = iconWidget ?? labelWidget ?? const SizedBox.shrink();
-        }
+        final content = _buildSegmentContent(
+          tab,
+          labelStyle: labelStyle,
+          iconColor: iconColor,
+          iconSize: widget.iconSize,
+        );
         Widget cell = Container(
           width: hasMeasuredWidths ? _tabWidths[index] : null,
           padding: widget.labelPadding,
@@ -1658,6 +1715,16 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             child: content,
           ),
         );
+        // Until the widths are measured (a re-grid morph), size each cell
+        // as the base row does, or the copy drifts from it cell by cell.
+        if (!hasMeasuredWidths) {
+          cell = _sizedForEitherStyle(
+            tab,
+            cell,
+            selectedStyle: selectedStyle,
+            unselectedStyle: unselectedStyle,
+          );
+        }
         if (_morphing &&
             (_morphEntering!.contains(index) ||
                 _morphExiting!.contains(index))) {
@@ -1748,42 +1815,12 @@ class TabBarItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget? iconWidget;
-    if (tab.icon != null) {
-      iconWidget = IconTheme(
-        data: IconThemeData(color: iconColor, size: iconSize),
-        child: tab.icon!,
-      );
-    }
-
-    Widget? labelWidget;
-    if (tab.label != null) {
-      labelWidget = Text(
-        tab.label!,
-        style: labelStyle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    }
-
-    Widget content;
-    if (iconWidget != null && labelWidget != null) {
-      content = Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          iconWidget,
-          const SizedBox(height: 4),
-          labelWidget,
-        ],
-      );
-    } else if (iconWidget != null) {
-      content = iconWidget;
-    } else if (labelWidget != null) {
-      content = labelWidget;
-    } else {
-      content = const SizedBox.shrink();
-    }
+    final content = _buildSegmentContent(
+      tab,
+      labelStyle: labelStyle,
+      iconColor: iconColor,
+      iconSize: iconSize,
+    );
 
     // One node per segment, as GlassFocusRegion gives the fixed control: the
     // tap lives on the Semantics below rather than on the detector, and a
@@ -1817,4 +1854,40 @@ class TabBarItem extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _buildSegmentContent(
+  GlassSegment tab, {
+  required TextStyle labelStyle,
+  required Color iconColor,
+  required double iconSize,
+}) {
+  Widget? iconWidget;
+  if (tab.icon != null) {
+    iconWidget = IconTheme(
+      data: IconThemeData(color: iconColor, size: iconSize),
+      child: tab.icon!,
+    );
+  }
+  Widget? labelWidget;
+  if (tab.label != null) {
+    labelWidget = Text(
+      tab.label!,
+      style: labelStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+  if (iconWidget != null && labelWidget != null) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        iconWidget,
+        const SizedBox(height: 4),
+        labelWidget,
+      ],
+    );
+  }
+  return iconWidget ?? labelWidget ?? const SizedBox.shrink();
 }
