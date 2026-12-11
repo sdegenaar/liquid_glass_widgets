@@ -1317,31 +1317,45 @@ void main() {
           ),
         );
 
-    testWidgets('lights white by default', (tester) async {
-      await tester.pumpWidget(themed());
-      expect(lift(0xFFFFFF), findsOneWidget);
-    });
-
-    testWidgets("takes the theme's press light, like GlassButton",
+    testWidgets('lights white by default without painting at rest',
         (tester) async {
-      await tester.pumpWidget(themed(pressLight: const Color(0xFFF2CB48)));
-      expect(lift(0xF2CB48), findsOneWidget);
+      await tester.pumpWidget(themed());
       expect(lift(0xFFFFFF), findsNothing);
 
       final gesture = await tester.startGesture(
         tester.getCenter(find.byType(PressAmbientLift)),
       );
       await tester.pumpAndSettle();
-      final fade = tester.widget<FadeTransition>(
+      final box = tester.widget<ColoredBox>(lift(0xFFFFFF));
+      expect(box.color.a, closeTo(GlassDefaults.ambientBaseLight, 0.005));
+      expect(
         find.descendant(
           of: find.byType(PressAmbientLift),
           matching: find.byType(FadeTransition),
         ),
+        findsNothing,
       );
-      expect(
-          fade.opacity.value, closeTo(GlassDefaults.ambientBaseLight, 0.005));
       await gesture.up();
       await tester.pumpAndSettle();
+      expect(lift(0xFFFFFF), findsNothing);
+    });
+
+    testWidgets("takes the theme's press light, like GlassButton",
+        (tester) async {
+      await tester.pumpWidget(themed(pressLight: const Color(0xFFF2CB48)));
+      expect(lift(0xF2CB48), findsNothing);
+      expect(lift(0xFFFFFF), findsNothing);
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byType(PressAmbientLift)),
+      );
+      await tester.pumpAndSettle();
+      final box = tester.widget<ColoredBox>(lift(0xF2CB48));
+      expect(box.color.a, closeTo(GlassDefaults.ambientBaseLight, 0.005));
+      expect(lift(0xFFFFFF), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(lift(0xF2CB48), findsNothing);
     });
 
     // The press Listener is registered in the pointer-down hit test, so it

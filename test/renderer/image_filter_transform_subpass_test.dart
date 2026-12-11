@@ -727,11 +727,14 @@ void main() {
             parentRect.right - 12,
             (sheetRect.top - 10).clamp(parentRect.top + 12, 800.0),
           );
+          // iOS 27 dark 48 pt glass over white renders at ~185/255 (dimmed
+          // slightly by the sheet barrier), while the dimmed white scaffold
+          // stays well above 200/255.
           final actualParent = _findGlassPixelBounds(
             image!,
             bytes!,
             dpr,
-            lumaThreshold: 170,
+            lumaThreshold: 200,
             searchRect: parentVisibleRect,
           );
           expect(

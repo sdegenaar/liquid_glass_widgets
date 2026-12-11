@@ -163,8 +163,12 @@ uniform vec4 uNativeAberration;
 
 // Slots 54-57: uFace — CoreAnimation glassFace tone transform:
 //   x: faceBlack (lower luma anchor)
-//   y: faceWhite (upper luma anchor; uFace.y <= uFace.x disables the model)
-//   z: faceMaxLuma (SDR luminance cap; 1.0 = uncapped)
+//   y: faceWhite (upper luma anchor; uFace.y <= uFace.x disables the model;
+//      uFace.y > 1.0001 selects iOS 27 dark's extended-range per-pixel
+//      quadratic roll-off instead of the post-lift flat SDR ceiling)
+//   z: faceMaxLuma (SDR luminance cap for y <= 1.0001, or white-end pre-lift
+//      scale factor in targetL = x + (y - x) * L * mix(1.0, z, L) when
+//      y > 1.0001; 1.0 = uncapped / linear)
 //   w: faceFillAlpha (+alpha mixes white, -alpha mixes black)
 uniform vec4 uFace;
 
@@ -827,7 +831,14 @@ void main() {
     // the line the lens and the body tint are switched off below, and the
     // darkening is applied last.
     vec2 lensDisplacement = displacement;
-    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0);
+    bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0 && uBodyMode < 0.5);
+    // Scoped strictly to iOS 27 clear paraxial glass (frost == 0, rimShade > 0,
+    // rimShadeEnds == 0) so tinted/prominent frosted chrome (which also sets
+    // GlassBodyMode.clear for accurate hex fills) and iOS 26 presets stay exact.
+    bool isClearGlass = (uBodyMode > 0.5 && uFrost.x <= 0.0 && uLensModel > 0.5
+                      && uRimConfig.x > 0.001 && uRimConfig.z < 0.01);
+    float rimLitness = dot(rimN, uLightDirection); // [-1, +1]
+    float clearAcross = max(1.0 - rimLitness * rimLitness, 0.0);
     float hairline = 0.0;
     if (uRimConfig.x > 0.001 || (isClearIndicator && uRimConfig.y > 0.001)) {
         hairline = 1.0 - smoothstep(0.75 * dprScale, 2.0 * dprScale, rimDist);
@@ -837,16 +848,25 @@ void main() {
         // Within the line on frosted platters (or un-pinched surfaces), sample
         // just outside the shape instead of under it: the backdrop there has
         // not been through the frost, which is what the native line sits on.
+        // On clear glass the hairline dissolves across the lit top/bottom lobes
+        // (rimShadeEnds == 0), so suppress outward sampling there — otherwise
+        // physical pixels 0..2 bleed unrefracted exterior color inside the rim.
         // On lifted bar indicator lenses (isBarIndicator > 0.5 && uPinchStrength > 0.001),
         // the pill already overhangs the bar platter by 4–7 pt, so keep the
         // hairline at the pill's own rim without pushing 2.5 px into an
         // adjacent SearchPill.
         if (isBarIndicator < 0.5 || pinch <= 0.001) {
+            float outwardMask = isClearGlass
+                ? hairline * smoothstep(0.15, 0.55, clearAcross)
+                : hairline;
             vec2 outward = normalXY / max(length(normalXY), 1e-4)
                          * (2.5 * dprScale);
-            displacement = mix(displacement, outward, hairline);
+            displacement = mix(displacement, outward, outwardMask);
         }
     }
+    float bodyHairline = isClearGlass
+        ? hairline * smoothstep(0.15, 0.55, clearAcross)
+        : hairline;
     // On pre-3.46 OpenGL ES, screenUV.y is flipped to (1.0 - y) above to
     // compensate for the bottom-left texture-origin convention.  The
     // displacement is computed in Flutter's native Y-down space (outward normal
@@ -1213,18 +1233,36 @@ void main() {
         if (hairline < 0.999) {
             float faceL = clamp(backdropLuma, 0.0, 1.0);
             float mappedL = uFace.x + (uFace.y - uFace.x) * faceL;
-            vec3 faceRgb = clamp(
-                vec3(mappedL) + (refractColor.rgb - vec3(faceL)) * uFaceExtra.x,
-                0.0,
-                1.0);
-            // Apply SDR luminance ceiling (inputFaceColorMatrixMaxLumaSDR) to
-            // the face matrix BEFORE compositing faceFillColor (white a=0.20 in
-            // light mode). Applying it after the white fill would flat-clip all
-            // light backdrops with luma >= 0.83 to uniform 0.94, erasing faint
-            // dark text and scrolling card edges behind light glass.
-            float outL = dot(faceRgb, LUMA_WEIGHTS);
-            if (uFace.z > 0.001 && outL > uFace.z) {
-                faceRgb *= uFace.z / max(outL, 0.001);
+            vec3 liftedRgb = vec3(mappedL) + (refractColor.rgb - vec3(faceL)) * uFaceExtra.x;
+            vec3 faceRgb;
+            if (uFace.y > 1.0001) {
+                // Live iOS 27.0 dark UIGlassEffect(style: .regular) applies a
+                // per-pixel quadratic luminance roll-off in extended range
+                // before clamping to [0, 1], reusing uFace.z (0.60 at h <= 64
+                // pt ramping linearly to 0.35 at h >= 104 pt):
+                //   targetL = faceBlack + (faceWhite - faceBlack) * L * mix(1, maxLuma, L)
+                // Scaling unclamped above 1.0 preserves saturation on vivid
+                // hues whose lifted RGB briefly exceeds 1.0, and weighting by
+                // (uFace.y - uFace.x) dissolves continuously to identity as
+                // visibility/presence approaches 0.
+                vec3 posLifted = max(liftedRgb, vec3(0.0));
+                float targetL = uFace.x
+                    + (uFace.y - uFace.x) * faceL * mix(1.0, uFace.z, faceL);
+                faceRgb = clamp(
+                    posLifted * (targetL / max(mappedL, 0.001)),
+                    0.0,
+                    1.0);
+            } else {
+                faceRgb = clamp(liftedRgb, 0.0, 1.0);
+                // Apply SDR luminance ceiling (inputFaceColorMatrixMaxLumaSDR) to
+                // the face matrix BEFORE compositing faceFillColor (white a=0.20 in
+                // light mode). Applying it after the white fill would flat-clip all
+                // light backdrops with luma >= 0.83 to uniform 0.94, erasing faint
+                // dark text and scrolling card edges behind light glass.
+                float outL = dot(faceRgb, LUMA_WEIGHTS);
+                if (uFace.z > 0.001 && outL > uFace.z) {
+                    faceRgb *= uFace.z / max(outL, 0.001);
+                }
             }
             if (uFace.w > 0.001) {
                 faceRgb = mix(faceRgb, vec3(1.0), uFace.w);
@@ -1248,7 +1286,7 @@ void main() {
         }
     } else {
         vec4 bodyGlassColor = uGlassColor;
-        bodyGlassColor.a *= 1.0 - hairline;
+        bodyGlassColor.a *= 1.0 - bodyHairline;
         if (uFaceExtra.w > 0.5 && uBodyMode < 0.5 && hasChromaticTint) {
             finalColor = applyGlassColorBracketed(refractColor, bodyGlassColor);
         } else {
@@ -1259,9 +1297,11 @@ void main() {
         // adaptiveStrength > 1.0 → more vivid (dark backdrop).
         // adaptiveStrength < 1.0 → more muted (bright/uniform backdrop).
         // uSaturation is the artist-set base; we only modulate it, never replace it.
-        // The hairline shows the backdrop as it is, so it takes no saturation.
+        // iOS 27 clear glass uses a fixed saturation matrix without backdrop-luma
+        // scaling, and the hairline shows the backdrop as it is.
+        float targetSat = isClearGlass ? uSaturation : (uSaturation * adaptiveStrength);
         finalColor.rgb = applySaturation(
-            finalColor.rgb, mix(uSaturation * adaptiveStrength, 1.0, hairline));
+            finalColor.rgb, mix(targetSat, 1.0, bodyHairline));
     }
 
     // Native iOS 27 _UILiquidLensView (ClearGlassView CASDFKeyFillHighlightEffect
@@ -1270,7 +1310,7 @@ void main() {
     // card #1C1C1E (28,28,30) -> (52,52,54), dark off-track (90,90,94) ->
     // (106,106,110), and green on-track (48,209,88) -> (57,218,97) while
     // leaving pure white (255,255,255) and frosted bar platters unchanged.
-    if (uLensModel > 0.5 && uFrost.x <= 0.0) {
+    if (isClearIndicator) {
         float topTrough = smoothstep(0.04, 0.16, geometryUV.y)
                         * (1.0 - smoothstep(0.22, 0.52, geometryUV.y))
                         * smoothstep(1.5, 3.5, rimPt);
@@ -1283,6 +1323,16 @@ void main() {
         }
         float keyShade = 0.025 * topTrough * clamp(backdropLuma, 0.0, 1.0) * (1.0 - hairline);
         finalColor.rgb = max(finalColor.rgb - vec3(keyShade), 0.0);
+    } else if (isClearGlass) {
+        // CoreAnimation iOS 27 UIButton.Configuration.clearGlass() additive lift
+        // (0.50 LSB RMSE across 11 measured Light and Dark backdrop samples):
+        // sat(bg, 1.06) + (0.126 - 0.043 * L), fading cleanly as explicit tint
+        // alpha rises.
+        float clearBgLuma = clamp(dot(refractColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
+        float clearLift = (0.126 - 0.043 * clearBgLuma)
+                        * (1.0 - clamp(uGlassColor.a, 0.0, 1.0))
+                        * (1.0 - bodyHairline);
+        finalColor.rgb = clamp(finalColor.rgb + vec3(clearLift), 0.0, 1.0);
     }
 
     // Modulate glass tint blend weight by adaptiveStrength (legacy path only;
@@ -1345,7 +1395,7 @@ void main() {
     //     in the refraction sampling above (lines ~338-350) is already edge-weighted.
     //     No change needed.
 
-    float litness = dot(rimN, uLightDirection); // [-1, +1]
+    float litness = rimLitness; // [-1, +1]
 
     // [1] Hemisphere profile & [2] Light-modulated absorption strength.
     // Skip 2x sqrt when edge absorption is off or on the flat interior where
@@ -1477,16 +1527,30 @@ void main() {
             float vertArch = rimN.y * rimN.y;
             lobe = max(lobe, vertArch * mix(0.68, 0.52, step(0.5, backdropLuma)));
         }
-        float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
-        float core = exp(-inset / 1.5);
-        float tail = exp(-inset / 8.0);
-        float bodyLuma = clamp(dot(finalColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
-        float ease = pow(1.0 - bodyLuma, 0.3);
-        float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
-        float tailWeight = isClearIndicator ? 0.055 : 0.035;
-        // The hairline itself stays dark; the highlight peaks just inside it.
-        float rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
-                       * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+        float rimLight;
+        if (isClearGlass) {
+            // Live iOS 27.0 clearGlass() top/bottom rim is symmetric,
+            // backdrop-luma invariant, starts at rimPt = 0, and splits into a
+            // crisp 1 pt outer wire lip over a soft exponential inner tail
+            // (0.38 LSB RMSE across pixels 0..18 at 3x scale).
+            float clearLobe = lit * lit * lit + opp * opp * opp;
+            float clearLip = 0.33 * exp(-rimPt / 0.8)
+                           * (1.0 - smoothstep(0.75, 1.08, rimPt));
+            float clearTail = 0.13 * exp(-rimPt / 2.0);
+            rimLight = uRimConfig.y * clearLobe * (clearLip + clearTail)
+                     * (1.0 - bodyHairline);
+        } else {
+            float inset = max(0.0, rimDist - 2.25 * dprScale) / dprScale;
+            float core = exp(-inset / 1.5);
+            float tail = exp(-inset / 8.0);
+            float bodyLuma = clamp(dot(finalColor.rgb, LUMA_WEIGHTS), 0.0, 1.0);
+            float ease = pow(1.0 - bodyLuma, 0.3);
+            float indicatorRimBoost = isClearIndicator ? 1.32 : 1.0;
+            float tailWeight = isClearIndicator ? 0.055 : 0.035;
+            // The hairline itself stays dark; the highlight peaks just inside it.
+            rimLight = uRimConfig.y * indicatorRimBoost * lobe * ease
+                     * (0.175 * core + tailWeight * tail) * (1.0 - hairline);
+        }
         finalColor.rgb = clamp(finalColor.rgb + vec3(rimLight), 0.0, 1.0);
     }
 

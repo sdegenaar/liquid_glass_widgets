@@ -16,6 +16,16 @@ enum GlassButtonStyle {
   /// to [filled], making the button visually heavier and more prominent.
   prominent,
 
+  /// Low-frost crystal glass button for rich media, maps, and vivid backdrops.
+  ///
+  /// Maps to iOS 26/27's `UIButton.Configuration.clearGlass()` button
+  /// configuration. Resolves its default optical parameters via
+  /// `LiquidGlassSettings.clear(context)` (unless an explicit `settings`
+  /// override is provided) and isolates the button onto its own layer when not
+  /// nested inside a non-refracting surface so grouped frosted layers do not
+  /// wash out its clarity.
+  clear,
+
   /// Transparent button (no background shape), usable within groups.
   /// Still renders interactions (glow, stretch) and content.
   transparent,

@@ -1079,11 +1079,12 @@ class SearchPillState extends State<SearchPill> {
   /// non-transparent. Skips the wrapper entirely for
   /// [GlassInteractionBehavior.none] and [scaleOnly], avoiding three extra
   /// widget/render-object allocations per frame.
-  Widget _wrapWithGlow({required Widget child}) {
+  Widget _wrapWithGlow({required ShapeBorder shape, required Widget child}) {
     final effectiveColor =
         widget.interactionGlowColor ?? const Color(0x1FFFFFFF);
     if (effectiveColor.a == 0) return child;
     return GlassGlow(
+      clipper: ShapeBorderClipper(shape: shape),
       glowColor: effectiveColor,
       glowRadius: widget.interactionGlowRadius,
       glowBlurRadius: widget.interactionGlowBlurRadius,
@@ -1100,10 +1101,10 @@ class SearchPillState extends State<SearchPill> {
   /// The pressed highlight: a native press brightens the whole surface and
   /// holds it wherever the finger goes, so the default renders the even lift
   /// a [GlassButton] has; a customised glow colour keeps the directional glow.
-  Widget _pressHighlight({required Widget child}) =>
+  Widget _pressHighlight({required ShapeBorder shape, required Widget child}) =>
       _nativePress && widget.nativePressHighlight
           ? PressAmbientLift(child: child)
-          : _wrapWithGlow(child: child);
+          : _wrapWithGlow(shape: shape, child: child);
 
   /// Builds a standalone shadow widget for the search pill.
   ///
@@ -1214,6 +1215,7 @@ class SearchPillState extends State<SearchPill> {
                       quality: widget.quality,
                       platformViewBackdrop: widget.platformViewBackdrop,
                       child: _pressHighlight(
+                        shape: currentShape,
                         child: Center(
                           // IconTheme ensures custom searchIcon widgets inherit
                           // the resolved color. The fallback Icon also sets
@@ -1282,6 +1284,7 @@ class SearchPillState extends State<SearchPill> {
               quality: widget.quality,
               platformViewBackdrop: widget.platformViewBackdrop,
               child: _wrapWithGlow(
+                shape: shape,
                 child: _buildExpanded(iconColor, micColor),
               ),
             ),
@@ -1508,10 +1511,11 @@ class MinimizableTrailingPill extends StatelessWidget {
   final double interactionGlowSpreadRadius;
   final double interactionGlowOpacity;
 
-  Widget _wrapWithGlow({required Widget child}) {
+  Widget _wrapWithGlow({required ShapeBorder shape, required Widget child}) {
     final effectiveColor = interactionGlowColor ?? const Color(0x1FFFFFFF);
     if (effectiveColor.a == 0) return child;
     return GlassGlow(
+      clipper: ShapeBorderClipper(shape: shape),
       glowColor: effectiveColor,
       glowRadius: interactionGlowRadius,
       glowBlurRadius: interactionGlowBlurRadius,
@@ -1575,7 +1579,7 @@ class MinimizableTrailingPill extends StatelessWidget {
                 platformViewBackdrop: platformViewBackdrop,
                 child: nativePress && nativePressHighlight
                     ? PressAmbientLift(child: content)
-                    : _wrapWithGlow(child: content),
+                    : _wrapWithGlow(shape: currentShape, child: content),
               ),
             ),
           ),
@@ -1652,11 +1656,19 @@ class _PressAmbientLiftState extends State<PressAmbientLift>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          FadeTransition(
-            opacity: _controller.drive(Tween(begin: 0.0, end: target)),
-            child: IgnorePointer(
-              child: ColoredBox(color: color),
-            ),
+          AnimatedBuilder(
+            animation: _controller,
+            builder: (context, _) {
+              final opacity = _controller.value * target;
+              if (opacity <= 0.0) return const SizedBox.shrink();
+              return IgnorePointer(
+                child: ColoredBox(
+                  color: color.withValues(
+                    alpha: (color.a * opacity).clamp(0.0, 1.0),
+                  ),
+                ),
+              );
+            },
           ),
           widget.child,
         ],

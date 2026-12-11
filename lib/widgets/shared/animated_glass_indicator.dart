@@ -463,17 +463,28 @@ class AnimatedGlassIndicator extends StatelessWidget {
                 child: const SizedBox.expand(),
               ),
             )
-          : Opacity(
-              opacity: backgroundOpacity,
-              child: DecoratedBox(
-                decoration: ShapeDecoration(
-                  color: indicatorColor,
-                  shape: shape,
-                  shadows: shadows,
+          : (shadows == null || shadows!.isEmpty)
+              ? DecoratedBox(
+                  decoration: ShapeDecoration(
+                    color: indicatorColor.withValues(
+                      alpha: (indicatorColor.a * backgroundOpacity)
+                          .clamp(0.0, 1.0),
+                    ),
+                    shape: shape,
+                  ),
+                  child: const SizedBox.expand(),
+                )
+              : Opacity(
+                  opacity: backgroundOpacity,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      color: indicatorColor,
+                      shape: shape,
+                      shadows: shadows,
+                    ),
+                    child: const SizedBox.expand(),
+                  ),
                 ),
-                child: const SizedBox.expand(),
-              ),
-            ),
     );
 
     // 2. Glass Indicator (Active/Dragging state)
@@ -794,17 +805,22 @@ class _OuterShadowPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (opacity <= 0.0 || shadows.isEmpty || size.isEmpty) return;
     final rrect = RRect.fromRectAndRadius(
       Offset.zero & size,
       GlassDefaults.safeCircularRadius(borderRadius),
     );
     var slack = 0.0;
+    var hasVisible = false;
     for (final s in shadows) {
+      if (s.color.a == 0.0) continue;
+      hasVisible = true;
       slack = math.max(
         slack,
         s.blurRadius + s.spreadRadius + s.offset.distance,
       );
     }
+    if (!hasVisible) return;
     final clip = Path()
       ..fillType = PathFillType.evenOdd
       ..addRect((Offset.zero & size).inflate(slack + 16))
@@ -812,9 +828,12 @@ class _OuterShadowPainter extends CustomPainter {
     canvas.save();
     canvas.clipPath(clip);
     for (final s in shadows) {
+      if (s.color.a == 0.0) continue;
       final paint = Paint()
-        ..color = s.color.withValues(alpha: s.color.a * opacity)
-        ..maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma);
+        ..color = s.color.withValues(alpha: s.color.a * opacity);
+      if (s.blurSigma > 0.0) {
+        paint.maskFilter = MaskFilter.blur(BlurStyle.normal, s.blurSigma);
+      }
       canvas.drawRRect(
         rrect.shift(s.offset).inflate(s.spreadRadius),
         paint,
