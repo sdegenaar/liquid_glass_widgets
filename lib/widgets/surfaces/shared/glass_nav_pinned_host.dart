@@ -460,32 +460,12 @@ class GlassNavPinnedHost extends StatelessWidget {
         state.coverage == 0.0 &&
         state.presenting == null;
 
-    Widget chrome = _PinnedBarOverlapStack(
+    Widget chrome = _PinnedHorizontalOverflowHost(
+      state: state,
+      textDirection: textDirection,
+      coverageScale: coverageScale,
+      minCross: statusRow == null ? barHeight : 0.0,
       checkOverlap: checkOverlap,
-      clipBehavior: Clip.none,
-      children: [
-        for (final side in _BarSide.values)
-          Positioned.directional(
-            textDirection: textDirection,
-            start: side == _BarSide.leading ? 0 : null,
-            end: side == _BarSide.trailing ? 0 : null,
-            top: 0,
-            child: _PinnedSide(
-              state: state,
-              groupsFor: (context, registration) => groupGlassNavBarItems(
-                _itemsFor(context, state, registration, side),
-                buttonSize: registration.buttonSize,
-              ),
-              anchoredAtStart: (side == _BarSide.leading) ==
-                  (textDirection == TextDirection.ltr),
-              scaleAlignment: side == _BarSide.leading
-                  ? AlignmentDirectional.centerStart
-                  : AlignmentDirectional.centerEnd,
-              coverageScale: coverageScale,
-              minCross: statusRow == null ? barHeight : 0.0,
-            ),
-          ),
-      ],
     );
 
     if (settings != null) {
@@ -678,6 +658,335 @@ class GlassNavPinnedHost extends StatelessWidget {
 // Clusters
 // =============================================================================
 
+/// Hosts the pinned horizontal leading and trailing clusters inside a
+/// [LayoutBuilder] and collapses overflowing items into a single trailing `•••`
+/// menu using [fitGlassNavHorizontalGroups].
+///
+/// Icons, menus, sheets, and text items are measured synchronously on frame 1.
+/// Arbitrary [GlassBarCustomItem] children are measured once from their live
+/// mounted slot (never double-mounted, preserving `GlobalKey`s and state) via
+/// [_MeasureCustomItemWidth], and cached while evicted so collapsing a wide
+/// custom widget cannot oscillate.
+class _PinnedHorizontalOverflowHost extends StatefulWidget {
+  const _PinnedHorizontalOverflowHost({
+    required this.state,
+    required this.textDirection,
+    required this.coverageScale,
+    required this.minCross,
+    required this.checkOverlap,
+  });
+
+  final GlassNavPinnedState state;
+  final TextDirection textDirection;
+  final double coverageScale;
+  final double minCross;
+  final bool checkOverlap;
+
+  @override
+  State<_PinnedHorizontalOverflowHost> createState() =>
+      _PinnedHorizontalOverflowHostState();
+}
+
+class _PinnedHorizontalOverflowHostState
+    extends State<_PinnedHorizontalOverflowHost> {
+  static const double _widthEpsilon = 0.5;
+
+  final Map<Object, double> _measuredCustomWidths = <Object, double>{};
+  final Map<Object, double> _pendingCustomWidths = <Object, double>{};
+  Map<GlassBarCustomItem, Object> _customItemKeys =
+      Map<GlassBarCustomItem, Object>.identity();
+  Set<Object> _activeCustomKeys = const <Object>{};
+  bool _updateScheduled = false;
+
+  void _indexCustomItems(
+    GlassNavBarRegistration registration,
+    Map<GlassBarCustomItem, Object> keyMap,
+    Set<Object> activeKeys,
+  ) {
+    for (final side in _BarSide.values) {
+      final rawItems = side == _BarSide.trailing
+          ? registration.actions
+          : registration.leading;
+      var ordinal = 0;
+      for (final item in rawItems) {
+        if (item is! GlassBarCustomItem) continue;
+        final key = item.id != null
+            ? (side, #id, item.id)
+            : (side, #pos, ordinal, item.child.key, item.child.runtimeType);
+        ordinal++;
+        activeKeys.add(key);
+        keyMap.putIfAbsent(item, () => key);
+      }
+    }
+  }
+
+  void _scheduleFlush() {
+    if (_updateScheduled) return;
+    _updateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _updateScheduled = false;
+      if (!mounted) return;
+      var changed = false;
+      for (final entry in _pendingCustomWidths.entries) {
+        if (!_activeCustomKeys.contains(entry.key)) continue;
+        final previous = _measuredCustomWidths[entry.key];
+        if (previous == null ||
+            (previous - entry.value).abs() > _widthEpsilon) {
+          _measuredCustomWidths[entry.key] = entry.value;
+          changed = true;
+        }
+      }
+      _pendingCustomWidths.clear();
+      final beforeLength = _measuredCustomWidths.length;
+      _measuredCustomWidths
+          .removeWhere((key, _) => !_activeCustomKeys.contains(key));
+      if (changed || _measuredCustomWidths.length != beforeLength) {
+        setState(() {});
+      }
+    });
+  }
+
+  void _reportCustomWidth(GlassBarCustomItem item, double width) {
+    final key = _customItemKeys[item];
+    if (key == null || !width.isFinite) return;
+    final recorded = _pendingCustomWidths[key] ?? _measuredCustomWidths[key];
+    if (recorded != null && (recorded - width).abs() <= _widthEpsilon) return;
+    _pendingCustomWidths[key] = width;
+    _scheduleFlush();
+  }
+
+  double _measureItemWidth(
+    BuildContext context,
+    GlassNavBarGroup group,
+    GlassBarActionItem item,
+    TextScaler textScaler,
+    Locale? locale,
+  ) {
+    if (item is GlassBarTextItem) {
+      final baseStyle =
+          resolveBarItemTextStyle(context, item, const Color(0xFF000000));
+      final effectiveStyle =
+          item.textStyle == null ? baseStyle : baseStyle.merge(item.textStyle);
+      final painter = TextPainter(
+        text: TextSpan(text: item.title, style: effectiveStyle),
+        maxLines: 1,
+        textDirection: widget.textDirection,
+        textScaler: textScaler,
+        locale: locale,
+      )..layout();
+      final width = math.max(
+        group.crossExtent,
+        painter.width.ceilToDouble() + 2.0 * kBarItemTextHorizontalPadding,
+      );
+      painter.dispose();
+      return width;
+    }
+    if (item is GlassBarCustomItem) {
+      final key = _customItemKeys[item];
+      final measured = key == null ? null : _measuredCustomWidths[key];
+      return measured ?? group.slotExtent;
+    }
+    return group.slotExtent;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final keyMap = Map<GlassBarCustomItem, Object>.identity();
+    final activeKeys = <Object>{};
+    // Index flowTo before flowFrom so the destination route wins if an unkeyed
+    // instance appears on both registrations.
+    _indexCustomItems(state.flowTo, keyMap, activeKeys);
+    if (!identical(state.flowFrom, state.flowTo)) {
+      _indexCustomItems(state.flowFrom, keyMap, activeKeys);
+    }
+    _customItemKeys = keyMap;
+    _activeCustomKeys = activeKeys;
+    if (_measuredCustomWidths.keys.any((key) => !activeKeys.contains(key))) {
+      _scheduleFlush();
+    }
+
+    final textScaler = MediaQuery.textScalerOf(context);
+    final locale = Localizations.maybeLocaleOf(context);
+
+    return _CustomItemWidthScope(
+      reportWidth: _reportCustomWidth,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final availableWidth = constraints.maxWidth;
+          final cache = Map<
+              GlassNavBarRegistration,
+              ({
+                List<GlassNavBarGroup> leading,
+                List<GlassNavBarGroup> trailing,
+              })>.identity();
+
+          ({
+            List<GlassNavBarGroup> leading,
+            List<GlassNavBarGroup> trailing,
+          }) fittedFor(
+            BuildContext sideContext,
+            GlassNavBarRegistration registration,
+          ) {
+            return cache.putIfAbsent(registration, () {
+              final leading = groupGlassNavBarItems(
+                _itemsFor(sideContext, state, registration, _BarSide.leading),
+                buttonSize: registration.buttonSize,
+              );
+              final trailing = groupGlassNavBarItems(
+                _itemsFor(sideContext, state, registration, _BarSide.trailing),
+                buttonSize: registration.buttonSize,
+              );
+              if (state.presenting != null || !availableWidth.isFinite) {
+                return (leading: leading, trailing: trailing);
+              }
+              return fitGlassNavHorizontalGroups(
+                leadingGroups: leading,
+                trailingGroups: trailing,
+                availableWidth: availableWidth,
+                buttonSize: registration.buttonSize,
+                widthOf: (group, item) => _measureItemWidth(
+                  sideContext,
+                  group,
+                  item,
+                  textScaler,
+                  locale,
+                ),
+              );
+            });
+          }
+
+          bool hasUnmeasuredEvictableInGroups(List<GlassNavBarGroup> groups) {
+            for (final group in groups) {
+              for (final item in group.items) {
+                if (item is GlassBarCustomItem &&
+                    _isHorizontallyEvictable(item)) {
+                  final key = _customItemKeys[item];
+                  if (key != null && !_measuredCustomWidths.containsKey(key)) {
+                    return true;
+                  }
+                }
+              }
+            }
+            return false;
+          }
+
+          final fittedTo = fittedFor(context, state.flowTo);
+          final hasUnmeasuredEvictableCustom =
+              hasUnmeasuredEvictableInGroups(fittedTo.leading) ||
+                  hasUnmeasuredEvictableInGroups(fittedTo.trailing);
+
+          return _PinnedBarOverlapStack(
+            checkOverlap: widget.checkOverlap && !hasUnmeasuredEvictableCustom,
+            clipBehavior: Clip.none,
+            children: [
+              for (final side in _BarSide.values)
+                Positioned.directional(
+                  textDirection: widget.textDirection,
+                  start: side == _BarSide.leading ? 0 : null,
+                  end: side == _BarSide.trailing ? 0 : null,
+                  top: 0,
+                  child: _PinnedSide(
+                    state: state,
+                    groupsFor: (context, registration) {
+                      final pair = fittedFor(context, registration);
+                      return side == _BarSide.leading
+                          ? pair.leading
+                          : pair.trailing;
+                    },
+                    anchoredAtStart: (side == _BarSide.leading) ==
+                        (widget.textDirection == TextDirection.ltr),
+                    scaleAlignment: side == _BarSide.leading
+                        ? AlignmentDirectional.centerStart
+                        : AlignmentDirectional.centerEnd,
+                    coverageScale: widget.coverageScale,
+                    minCross: widget.minCross,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Passes the custom-item width collector down to horizontal [_ClusterItem]
+/// slots without subscribing them to inherited rebuilds.
+class _CustomItemWidthScope extends InheritedWidget {
+  const _CustomItemWidthScope({
+    required this.reportWidth,
+    required super.child,
+  });
+
+  final void Function(GlassBarCustomItem item, double width) reportWidth;
+
+  static _CustomItemWidthScope? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_CustomItemWidthScope>();
+
+  @override
+  bool updateShouldNotify(_CustomItemWidthScope oldWidget) => false;
+}
+
+/// Reports the laid-out width of a single live horizontal [GlassBarCustomItem].
+class _MeasureCustomItemWidth extends SingleChildRenderObjectWidget {
+  const _MeasureCustomItemWidth({
+    required this.item,
+    required this.onWidth,
+    required super.child,
+  });
+
+  final GlassBarCustomItem item;
+  final void Function(GlassBarCustomItem item, double width) onWidth;
+
+  @override
+  _RenderMeasureCustomItemWidth createRenderObject(BuildContext context) =>
+      _RenderMeasureCustomItemWidth(item: item, onWidth: onWidth);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderMeasureCustomItemWidth renderObject,
+  ) {
+    renderObject
+      ..item = item
+      ..onWidth = onWidth;
+  }
+}
+
+class _RenderMeasureCustomItemWidth extends RenderProxyBox {
+  _RenderMeasureCustomItemWidth({
+    required GlassBarCustomItem item,
+    required void Function(GlassBarCustomItem item, double width) onWidth,
+  })  : _item = item,
+        _onWidth = onWidth;
+
+  GlassBarCustomItem _item;
+  set item(GlassBarCustomItem value) {
+    if (identical(_item, value)) return;
+    _item = value;
+    _lastWidth = null;
+    markNeedsLayout();
+  }
+
+  void Function(GlassBarCustomItem item, double width) _onWidth;
+  set onWidth(void Function(GlassBarCustomItem item, double width) value) {
+    _onWidth = value;
+  }
+
+  double? _lastWidth;
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final width = size.width;
+    if (_lastWidth == null || (width - _lastWidth!).abs() > 0.5) {
+      _lastWidth = width;
+      _onWidth(_item, width);
+    }
+  }
+}
+
 /// [Stack] subclass that reports a debug [FlutterError] when the pinned
 /// horizontal bar's leading and trailing clusters overlap at rest.
 ///
@@ -791,9 +1100,10 @@ class _RenderPinnedBarOverlapStack extends RenderStack {
             '(${availableWidth.toStringAsFixed(1)} pt).',
           ),
           ErrorHint(
-            'Reduce the number of GlassBarItem entries, shorten '
-            'GlassBarItem.text / GlassBarItem.custom widths, or collapse '
-            'secondary actions into a GlassBarItem.menu.',
+            'Lower GlassBarItem.visibilityPriority on secondary items (passive '
+            'GlassBarItem.custom entries without onTap are only dropped at '
+            'GlassBarItemVisibilityPriority.low), reduce item counts or widths, '
+            'or group secondary actions into a GlassBarItem.menu.',
           ),
         ]),
         library: 'liquid_glass_widgets',
@@ -894,6 +1204,18 @@ class GlassNavBarGroup {
       ? GlassNavPinnedMetrics.capsuleStretch
       : GlassNavPinnedMetrics.buttonStretch;
 
+  /// Highest [GlassBarItemVisibilityPriority] among [items], defaulting to
+  /// [GlassBarItemVisibilityPriority.standard] when empty.
+  GlassBarItemVisibilityPriority get visibilityPriority {
+    if (items.isEmpty) return GlassBarItemVisibilityPriority.standard;
+    var highest = items.first.visibilityPriority;
+    for (var i = 1; i < items.length; i++) {
+      final candidate = items[i].visibilityPriority;
+      if (candidate.index > highest.index) highest = candidate;
+    }
+    return highest;
+  }
+
   /// Whether [item] is one of [items] — by identity, or by `id` where it has
   /// one, as items are matched across routes.
   bool contains(GlassBarActionItem item) => items.any((candidate) =>
@@ -982,6 +1304,273 @@ List<GlassNavBarGroup> groupGlassNavBarItems(
 /// holds its place across routes like any item with an `id`.
 const Object _overflowItemId = #glassNavOverflowItem;
 
+/// Whether [item] emits at least one entry inside a synthesized `•••` overflow
+/// menu built by [_buildOverflowMenuEntries].
+bool _contributesOverflowMenuEntry(GlassBarActionItem item) {
+  if (item is GlassBarMenuItem) return item.menuItems.isNotEmpty;
+  return item.hasTap;
+}
+
+/// Converts overflowed bar items into [GlassMenuItem] / [GlassMenuDivider]
+/// entries for a synthesized `•••` overflow capsule.
+///
+/// Shared between [fitGlassNavStripGroups] and [fitGlassNavHorizontalGroups].
+List<Widget> _buildOverflowMenuEntries(List<GlassBarActionItem> overflow) {
+  final entries = <Widget>[];
+  for (final item in overflow) {
+    if (item is GlassBarMenuItem) {
+      if (entries.isNotEmpty && item.menuItems.isNotEmpty) {
+        entries.add(const GlassMenuDivider());
+      }
+      entries.addAll(item.menuItems);
+      continue;
+    }
+    if (!item.hasTap) continue;
+    entries.add(GlassMenuItem(
+      title: item.label ?? (item is GlassBarTextItem ? item.title : ''),
+      icon: switch (item) {
+        GlassBarIconItem(:final icon) => icon,
+        GlassBarSheetItem(:final icon) => icon,
+        _ => null,
+      },
+      enabled: item.enabled,
+      onTap:
+          item is GlassBarSheetItem ? () => item.onPresent(null) : item.onTap,
+    ));
+  }
+  return entries;
+}
+
+/// Whether [item] may be evicted when fitting horizontal pinned bar clusters.
+///
+/// The automatic back button is always preserved. Passive
+/// [GlassBarItem.custom] items (`!hasTap`) cannot be represented inside the
+/// `•••` menu and are only dropped when explicitly marked
+/// [GlassBarItemVisibilityPriority.low].
+bool _isHorizontallyEvictable(GlassBarActionItem item) {
+  if (identical(item.id, _backItemId)) return false;
+  if (!item.hasTap) {
+    return item.visibilityPriority == GlassBarItemVisibilityPriority.low;
+  }
+  return true;
+}
+
+/// Fits a horizontal pinned bar's leading and trailing groups into
+/// [availableWidth] logical pixels, respecting
+/// [GlassBarActionItem.visibilityPriority].
+///
+/// Evicts the lowest-priority evictable item first (`low` → `standard` →
+/// `high`). Ties within a priority tier drop the item closest to the centre of
+/// the bar from whichever remaining cluster is currently wider (breaking width
+/// ties in favour of the trailing cluster). Any overflowed actionable items
+/// from either side are merged in reading order (leading, then trailing) into a
+/// single trailing `•••` [GlassBarMenuItem] carrying [_overflowItemId].
+///
+/// If the eviction pass neither fits within [availableWidth] nor strictly
+/// narrows the total occupied width (for example, replacing a lone icon with an
+/// equally wide or wider `•••` button), the original groups are returned
+/// unchanged.
+///
+/// Public for testing; held back from the barrel's `show` clause.
+@visibleForTesting
+({List<GlassNavBarGroup> leading, List<GlassNavBarGroup> trailing})
+    fitGlassNavHorizontalGroups({
+  required List<GlassNavBarGroup> leadingGroups,
+  required List<GlassNavBarGroup> trailingGroups,
+  required double availableWidth,
+  required double Function(GlassNavBarGroup group, GlassBarActionItem item)
+      widthOf,
+  double? buttonSize,
+  String overflowLabel = 'More',
+}) {
+  const tolerance = _RenderPinnedBarOverlapStack._overlapTolerance;
+  if (!availableWidth.isFinite) {
+    return (leading: leadingGroups, trailing: trailingGroups);
+  }
+
+  double sideWidth(
+    List<GlassNavBarGroup> originals,
+    List<List<GlassBarActionItem>> current,
+  ) {
+    var total = 0.0;
+    var nonEmpty = 0;
+    for (var i = 0; i < current.length; i++) {
+      final items = current[i];
+      if (items.isEmpty) continue;
+      if (nonEmpty > 0) total += GlassNavPinnedMetrics.groupGap;
+      nonEmpty++;
+      final group = originals[i];
+      for (final item in items) {
+        total += widthOf(group, item);
+      }
+    }
+    return total;
+  }
+
+  final leadingCurrent = [
+    for (final group in leadingGroups) List<GlassBarActionItem>.of(group.items),
+  ];
+  final trailingCurrent = [
+    for (final group in trailingGroups)
+      List<GlassBarActionItem>.of(group.items),
+  ];
+
+  final overflowButtonWidth = buttonSize ?? GlassNavPinnedMetrics.backDiameter;
+
+  double combinedWidth({
+    required double leadingW,
+    required double trailingW,
+    required bool hasOverflowButton,
+  }) {
+    final effectiveTrailingW = hasOverflowButton
+        ? trailingW +
+            (trailingW > 0 ? GlassNavPinnedMetrics.groupGap : 0.0) +
+            overflowButtonWidth
+        : trailingW;
+    final centerGap = (leadingW > 0 && effectiveTrailingW > 0)
+        ? GlassNavPinnedMetrics.groupGap
+        : 0.0;
+    return leadingW + centerGap + effectiveTrailingW;
+  }
+
+  var leadingW = sideWidth(leadingGroups, leadingCurrent);
+  var trailingW = sideWidth(trailingGroups, trailingCurrent);
+  final originalWidth = combinedWidth(
+    leadingW: leadingW,
+    trailingW: trailingW,
+    hasOverflowButton: false,
+  );
+  if (originalWidth <= availableWidth + tolerance) {
+    return (leading: leadingGroups, trailing: trailingGroups);
+  }
+
+  final evicted = Set<GlassBarActionItem>.identity();
+  var hasOverflowButton = false;
+  var currentTotal = originalWidth;
+
+  while (currentTotal > availableWidth + tolerance) {
+    int? minPriority;
+    void scanMin(List<List<GlassBarActionItem>> lists) {
+      for (final items in lists) {
+        for (final item in items) {
+          if (!_isHorizontallyEvictable(item)) continue;
+          final rank = item.visibilityPriority.index;
+          if (minPriority == null || rank < minPriority!) {
+            minPriority = rank;
+          }
+        }
+      }
+    }
+
+    scanMin(leadingCurrent);
+    scanMin(trailingCurrent);
+    if (minPriority == null) break;
+
+    (int groupIndex, int itemIndex)? leadingCandidate;
+    for (var g = leadingCurrent.length - 1;
+        g >= 0 && leadingCandidate == null;
+        g--) {
+      final items = leadingCurrent[g];
+      for (var i = items.length - 1; i >= 0; i--) {
+        final item = items[i];
+        if (_isHorizontallyEvictable(item) &&
+            item.visibilityPriority.index == minPriority) {
+          leadingCandidate = (g, i);
+          break;
+        }
+      }
+    }
+
+    (int groupIndex, int itemIndex)? trailingCandidate;
+    for (var g = 0;
+        g < trailingCurrent.length && trailingCandidate == null;
+        g++) {
+      final items = trailingCurrent[g];
+      for (var i = 0; i < items.length; i++) {
+        final item = items[i];
+        if (_isHorizontallyEvictable(item) &&
+            item.visibilityPriority.index == minPriority) {
+          trailingCandidate = (g, i);
+          break;
+        }
+      }
+    }
+
+    final bool evictFromLeading = leadingCandidate != null &&
+        (trailingCandidate == null || leadingW > trailingW);
+    final (groupIndex, itemIndex) =
+        evictFromLeading ? leadingCandidate : trailingCandidate!;
+    final removed = evictFromLeading
+        ? leadingCurrent[groupIndex].removeAt(itemIndex)
+        : trailingCurrent[groupIndex].removeAt(itemIndex);
+    evicted.add(removed);
+    if (!hasOverflowButton && _contributesOverflowMenuEntry(removed)) {
+      hasOverflowButton = true;
+    }
+
+    leadingW = sideWidth(leadingGroups, leadingCurrent);
+    trailingW = sideWidth(trailingGroups, trailingCurrent);
+    currentTotal = combinedWidth(
+      leadingW: leadingW,
+      trailingW: trailingW,
+      hasOverflowButton: hasOverflowButton,
+    );
+  }
+
+  if (evicted.isEmpty ||
+      (currentTotal > availableWidth + tolerance &&
+          currentTotal >= originalWidth)) {
+    return (leading: leadingGroups, trailing: trailingGroups);
+  }
+
+  List<GlassNavBarGroup> rebuildGroups(
+    List<GlassNavBarGroup> originals,
+    List<List<GlassBarActionItem>> current,
+  ) =>
+      [
+        for (var i = 0; i < current.length; i++)
+          if (current[i].isNotEmpty)
+            GlassNavBarGroup(
+              items: current[i],
+              background: originals[i].background,
+              axis: originals[i].axis,
+              buttonSize: originals[i].buttonSize,
+            ),
+      ];
+
+  final overflow = <GlassBarActionItem>[
+    for (final group in leadingGroups)
+      for (final item in group.items)
+        if (evicted.contains(item)) item,
+    for (final group in trailingGroups)
+      for (final item in group.items)
+        if (evicted.contains(item)) item,
+  ];
+  final entries = _buildOverflowMenuEntries(overflow);
+  final fittedLeading = rebuildGroups(leadingGroups, leadingCurrent);
+  final fittedTrailing = rebuildGroups(trailingGroups, trailingCurrent);
+  if (entries.isNotEmpty) {
+    fittedTrailing.add(
+      GlassNavBarGroup(
+        items: [
+          GlassBarMenuItem(
+            icon: const Icon(CupertinoIcons.ellipsis),
+            menuItems: entries,
+            id: _overflowItemId,
+            label: overflowLabel,
+            background: GlassBarItemBackground.separate,
+            useRootOverlay:
+                overflow.any((i) => i is GlassBarMenuItem && i.useRootOverlay),
+          ),
+        ],
+        background: GlassBarItemBackground.separate,
+        buttonSize: buttonSize,
+      ),
+    );
+  }
+  return (leading: fittedLeading, trailing: fittedTrailing);
+}
+
 /// Fits a strip's groups into [available] points of height.
 ///
 /// Natively, a strip that runs out of room keeps what fits from the top and
@@ -1045,26 +1634,7 @@ List<GlassNavBarGroup> fitGlassNavStripGroups(
     overflow.addAll(group.items.sublist(fits));
   }
 
-  final entries = <Widget>[];
-  for (final item in overflow) {
-    if (item is GlassBarMenuItem) {
-      if (entries.isNotEmpty) entries.add(const GlassMenuDivider());
-      entries.addAll(item.menuItems);
-      continue;
-    }
-    if (!item.hasTap) continue;
-    entries.add(GlassMenuItem(
-      title: item.label ?? (item is GlassBarTextItem ? item.title : ''),
-      icon: switch (item) {
-        GlassBarIconItem(:final icon) => icon,
-        GlassBarSheetItem(:final icon) => icon,
-        _ => null,
-      },
-      enabled: item.enabled,
-      onTap:
-          item is GlassBarSheetItem ? () => item.onPresent(null) : item.onTap,
-    ));
-  }
+  final entries = _buildOverflowMenuEntries(overflow);
   if (entries.isEmpty) return kept;
   return [
     ...kept,
@@ -1150,6 +1720,7 @@ GlassBarIconItem _backItem(
         // that ship no localizations delegates at all.
         'Back',
     background: GlassBarItemBackground.separate,
+    visibilityPriority: GlassBarItemVisibilityPriority.high,
     onTap: () {
       final onBack = registration.onBack;
       if (onBack != null) {
@@ -3237,6 +3808,17 @@ class _ClusterItem extends StatelessWidget {
       axis: axis,
       imposeCrossExtent: false,
     );
+
+    if (axis == Axis.horizontal && item is GlassBarCustomItem) {
+      final widthScope = _CustomItemWidthScope.maybeOf(context);
+      if (widthScope != null) {
+        content = _MeasureCustomItemWidth(
+          item: item,
+          onWidth: widthScope.reportWidth,
+          child: content,
+        );
+      }
+    }
 
     if (!item.enabled) {
       content = Opacity(opacity: 0.5, child: content);
