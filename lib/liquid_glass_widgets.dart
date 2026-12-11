@@ -113,6 +113,7 @@ export 'widgets/interactive/glass_switch.dart';
 export 'widgets/interactive/glass_toggle.dart';
 export 'widgets/interactive/glass_pull_down_button.dart';
 export 'widgets/interactive/glass_button_group.dart';
+export 'types/glass_button_size.dart';
 export 'types/glass_button_style.dart';
 // Widgets - Feedback
 export 'widgets/feedback/glass_progress_indicator.dart';

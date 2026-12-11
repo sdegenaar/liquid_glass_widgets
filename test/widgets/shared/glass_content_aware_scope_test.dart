@@ -529,4 +529,234 @@ void main() {
       expect(captured.width * captured.height, lessThan(1000.0));
     },
   );
+
+  group('GlassContentAwareContent — single-region lifecycle', () {
+    testWidgets(
+      'allows same-frame swap between different parent widget types and '
+      'samples the incoming region',
+      (tester) async {
+        final showSecond = ValueNotifier<bool>(false);
+        addTearDown(showSecond.dispose);
+        Brightness? reported;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassContentAwareScope(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: showSecond,
+                builder: (_, second, __) => Stack(
+                  children: [
+                    Positioned.fill(
+                      child: second
+                          ? const ColoredBox(
+                              color: Color(0xFF000000),
+                              child: GlassContentAwareContent(
+                                child: ColoredBox(color: Color(0xFF000000)),
+                              ),
+                            )
+                          : const SizedBox.expand(
+                              child: GlassContentAwareContent(
+                                child: ColoredBox(color: Color(0xFFFFFFFF)),
+                              ),
+                            ),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 60,
+                      child: GlassContentAwareBrightness(
+                        builder: (_, b, __) {
+                          reported = b;
+                          return const SizedBox.expand();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final scope = tester.state<GlassContentAwareScopeState>(
+          find.byType(GlassContentAwareScope),
+        );
+        await _settleSample(tester, scope);
+        await tester.pump();
+        expect(reported, Brightness.light);
+
+        showSecond.value = true;
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        await _settleSample(tester, scope);
+        await tester.pump();
+        expect(reported, Brightness.dark);
+      },
+    );
+
+    testWidgets(
+      'allows reverse-ordered sibling swap where entrant mounts before '
+      'outgoing content deactivates',
+      (tester) async {
+        final reversed = ValueNotifier<bool>(false);
+        addTearDown(reversed.dispose);
+        Brightness? reported;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassContentAwareScope(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: reversed,
+                builder: (_, isReversed, __) => Stack(
+                  children: [
+                    if (isReversed)
+                      const Positioned.fill(
+                        key: ValueKey('new'),
+                        child: GlassContentAwareContent(
+                          child: ColoredBox(color: Color(0xFF000000)),
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(key: ValueKey('empty-top')),
+                    if (!isReversed)
+                      const Positioned.fill(
+                        key: ValueKey('old'),
+                        child: GlassContentAwareContent(
+                          child: ColoredBox(color: Color(0xFFFFFFFF)),
+                        ),
+                      )
+                    else
+                      const SizedBox.shrink(key: ValueKey('empty-bottom')),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 60,
+                      child: GlassContentAwareBrightness(
+                        builder: (_, b, __) {
+                          reported = b;
+                          return const SizedBox.expand();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final scope = tester.state<GlassContentAwareScopeState>(
+          find.byType(GlassContentAwareScope),
+        );
+        await _settleSample(tester, scope);
+        await tester.pump();
+        expect(reported, Brightness.light);
+
+        reversed.value = true;
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        await _settleSample(tester, scope);
+        await tester.pump();
+        expect(reported, Brightness.dark);
+      },
+    );
+
+    testWidgets(
+      're-attaches cleanly when reparented via GlobalKey under the same scope',
+      (tester) async {
+        final contentKey = GlobalKey();
+        final moved = ValueNotifier<bool>(false);
+        final color = ValueNotifier<Color>(const Color(0xFFFFFFFF));
+        addTearDown(moved.dispose);
+        addTearDown(color.dispose);
+        Brightness? reported;
+
+        Widget buildContent() => GlassContentAwareContent(
+              key: contentKey,
+              child: ValueListenableBuilder<Color>(
+                valueListenable: color,
+                builder: (_, c, __) => ColoredBox(color: c),
+              ),
+            );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassContentAwareScope(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: moved,
+                builder: (_, isMoved, __) => Stack(
+                  children: [
+                    Positioned.fill(
+                      child: isMoved
+                          ? Padding(
+                              padding: EdgeInsets.zero,
+                              child: buildContent(),
+                            )
+                          : buildContent(),
+                    ),
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      height: 60,
+                      child: GlassContentAwareBrightness(
+                        builder: (_, b, __) {
+                          reported = b;
+                          return const SizedBox.expand();
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        moved.value = true;
+        color.value = const Color(0xFF000000);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        final scope = tester.state<GlassContentAwareScopeState>(
+          find.byType(GlassContentAwareScope),
+        );
+        await _settleSample(tester, scope);
+        await tester.pump();
+        expect(reported, Brightness.dark);
+      },
+    );
+
+    testWidgets(
+      'still throws an AssertionError when two content regions remain mounted '
+      'simultaneously under the same scope',
+      (tester) async {
+        await tester.pumpWidget(
+          const MaterialApp(
+            home: GlassContentAwareScope(
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GlassContentAwareContent(
+                      child: ColoredBox(color: Color(0xFFFFFFFF)),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: GlassContentAwareContent(
+                      child: ColoredBox(color: Color(0xFF000000)),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        expect(tester.takeException(), isAssertionError);
+      },
+    );
+  });
 }

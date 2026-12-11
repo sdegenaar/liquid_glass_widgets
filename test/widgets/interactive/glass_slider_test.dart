@@ -404,7 +404,7 @@ void main() {
           await gesture.moveBy(const Offset(60, 0));
           await tester.pumpAndSettle();
           expect(value, greaterThan(0.5));
-          expect(shadowOpacity(), 0);
+          expect(shadow, findsNothing);
 
           await gesture.up();
           await tester.pumpAndSettle();
@@ -418,7 +418,7 @@ void main() {
 
           final cancelled = await tester.startGesture(tester.getCenter(shadow));
           await tester.pumpAndSettle();
-          expect(shadowOpacity(), 0);
+          expect(shadow, findsNothing);
           await cancelled.cancel();
           await tester.pumpAndSettle();
           expect(shadowOpacity(), 0.15);
@@ -486,14 +486,14 @@ void main() {
           expect(fading[i].copyWith(color: original.color), original);
         }
         await tester.pumpAndSettle();
-        expect(renderedShadows().every((s) => s.color.a == 0), isTrue);
+        expect(shadow, findsNothing);
         await gesture.up();
         await tester.pumpAndSettle();
         expect(renderedShadows(), customShadows);
 
         final cancelled = await tester.startGesture(tester.getCenter(shadow));
         await tester.pumpAndSettle();
-        expect(renderedShadows().every((s) => s.color.a == 0), isTrue);
+        expect(shadow, findsNothing);
         await cancelled.cancel();
         await tester.pumpAndSettle();
         expect(renderedShadows(), customShadows);

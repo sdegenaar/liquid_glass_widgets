@@ -83,16 +83,17 @@ void main() {
   // ──────────────────────────────────────────────────────────────────────────
 
   group('GlassButtonStyle', () {
-    test('has exactly 3 values', () {
-      expect(GlassButtonStyle.values, hasLength(3));
+    test('has exactly 4 values', () {
+      expect(GlassButtonStyle.values, hasLength(4));
     });
 
-    test('values are filled, prominent, and transparent', () {
+    test('values are filled, prominent, clear, and transparent', () {
       expect(
           GlassButtonStyle.values,
           containsAll([
             GlassButtonStyle.filled,
             GlassButtonStyle.prominent,
+            GlassButtonStyle.clear,
             GlassButtonStyle.transparent,
           ]));
     });
@@ -102,11 +103,18 @@ void main() {
           GlassButtonStyle.filled, isNot(equals(GlassButtonStyle.transparent)));
     });
 
-    test('prominent is distinct from filled and transparent', () {
+    test('prominent is distinct from filled, clear, and transparent', () {
       expect(
           GlassButtonStyle.prominent, isNot(equals(GlassButtonStyle.filled)));
+      expect(GlassButtonStyle.prominent, isNot(equals(GlassButtonStyle.clear)));
       expect(GlassButtonStyle.prominent,
           isNot(equals(GlassButtonStyle.transparent)));
+    });
+
+    test('clear is distinct from filled and transparent', () {
+      expect(GlassButtonStyle.clear, isNot(equals(GlassButtonStyle.filled)));
+      expect(
+          GlassButtonStyle.clear, isNot(equals(GlassButtonStyle.transparent)));
     });
 
     test('can be compared with ==', () {
@@ -118,6 +126,7 @@ void main() {
     test('enum name matches declaration', () {
       expect(GlassButtonStyle.filled.name, 'filled');
       expect(GlassButtonStyle.prominent.name, 'prominent');
+      expect(GlassButtonStyle.clear.name, 'clear');
       expect(GlassButtonStyle.transparent.name, 'transparent');
     });
   });

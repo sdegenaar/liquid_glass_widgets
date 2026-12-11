@@ -1,8 +1,14 @@
 # Unreleased
 
-## Bug Fixes
+## Features
+
+- **`GlassButtonStyle.clear` & `GlassButtonSize` presets:** Added `GlassButtonStyle.clear` matching iOS 26/27 `UIButton.Configuration.clearGlass()` (backed by `LiquidGlassSettings.clear`, calibrated across both Light and Dark appearances with automatic layer isolation inside grouped frosted layers and a subtle translucent solid-mode fallback). Added `GlassButtonSize` (`mini`, `small`, `medium`, `large`) matching live iOS 27.0 heights (`28`, `28`, `34`, and `50 pt`), insets, typography, icon sizes, stadium capsule defaults for `GlassButton.custom`, and locale-aware vertical padding for tall scripts on compact presets, exposed via `size` on `GlassButton` / `GlassButton.custom` and `buttonSize` on `GlassIconButton`.
+
+## Performance & Bug Fixes
 
 - **iOS 27 dark glass luminance curve:** Updated `GlassStyle.ios27` dark surfaces (both `GlassQuality.premium` and backdrop-sampled `GlassQuality.standard`) to use iOS 27's per-pixel quadratic luminance roll-off across small controls, the `64–104 pt` size transition, and large platters (`GlassMenu`, `GlassModalSheet`, dialogs, and cards) instead of a flat post-lift cap — fixing dark glass rendering noticeably too dark over bright backdrops and preserving vibrancy on bright saturated colors directly per pixel on mixed and split backgrounds.
+- **Pressed-state GPU and paint hygiene (follow-up to #629):** Eliminated offscreen Gaussian blur passes for interactive press glows by baking the radial blur profile directly into the gradient shader and clamping every clipped glow primitive to the control's layout bounds (including partial overlaps on wide buttons and tab bars). Skipped drawing fully faded resting thumb drop shadows while `GlassSwitch` and `GlassSlider` are held pressed, dropped the unused mid-drag glow layer on `GlassSwitch`, replaced `GlassSlider`'s lazy thumb glow with a lightweight clipped inline drag glow (no extra opacity layer or tickers), removed redundant opacity save-layers on shadowless indicator pills and `GlassTabBar.searchable` ambient press lifts, clipped press glows inside `GlassTabBar.searchable` pills and `GlassTextField`, and honored explicit `GlassButton.glowBlurRadius` overrides even when `glowRadius` is left `null`.
+- **Same-frame `GlassContentAwareContent` swap:** Fixed a spurious debug assertion when replacing `GlassContentAwareContent` inside the same `GlassContentAwareScope` during a single frame (such as route, tab, or layout-mode switches) by detaching in `deactivate()`, re-attaching safely across same-scope `GlobalKey` reparenting, and validating single-region uniqueness post-frame.
 
 # 1.27.0
 

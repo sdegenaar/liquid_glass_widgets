@@ -501,6 +501,7 @@ class LiquidGlassSettings {
   /// paraxial rim refraction.
   static const LiquidGlassSettings ios26Clear = LiquidGlassSettings(
     glassColor: Color(0x00FFFFFF),
+    bodyMode: GlassBodyMode.clear,
     saturation: 1.0,
     blur: 1.8,
     blurWeight: 1.0,
@@ -519,12 +520,14 @@ class LiquidGlassSettings {
     shadowElevation: 0,
   );
 
-  /// iOS 27 `UIGlassEffect.Style.clear` preset — measured against the live
-  /// iOS 27.0 CoreAnimation `glassBackground` filter (`inputBlurRadius = 0.75`,
-  /// `inputFaceColorMatrixSaturation = 1.06`, no blur-fill veil, no shadow,
-  /// deep paraxial edge refraction).
+  /// iOS 27 `UIGlassEffect.Style.clear` preset — calibrated against live
+  /// iOS 27.0 `UIButton.Configuration.clearGlass()` across both Light and Dark
+  /// appearances (`blur: 0.75`, `saturation: 1.06`, no frost veil or drop
+  /// shadow, deep paraxial edge refraction, appearance-invariant additive face
+  /// lift, symmetric `1 pt` vertical specular rim, and crisp end-cap hairline).
   static const LiquidGlassSettings ios27Clear = LiquidGlassSettings(
     glassColor: Color(0x00FFFFFF),
+    bodyMode: GlassBodyMode.clear,
     saturation: 1.06,
     blur: 0.75,
     blurWeight: 1.0,
@@ -532,13 +535,14 @@ class LiquidGlassSettings {
     thickness: 40,
     refractiveIndex: 1.28,
     lensModel: GlassLensModel.paraxial,
-    lightAngle: 1.5707963267948966,
+    lightAngle: 1.5707963267948966, // pi / 2: symmetric vertical specular lobes
     lightIntensity: 0,
     fresnelStrength: 0,
     chromaticAberration: 0,
     edgeAbsorption: 0.0,
-    rimShade: 0,
-    rimLight: 0.75,
+    rimShade: 0.96,
+    rimShadeEnds: 0.0,
+    rimLight: 1.0,
     shadowElevation: 0,
   );
 
