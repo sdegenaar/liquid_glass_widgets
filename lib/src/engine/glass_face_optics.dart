@@ -51,11 +51,19 @@ final class ResolvedGlassFaceOptics {
   /// Upper luminance anchor (`inputFaceColorMatrixWhite`).
   ///
   /// Shaders enable the CoreAnimation face model strictly when
-  /// `faceWhite > faceBlack`.
+  /// `faceWhite > faceBlack`. Values strictly above `1.0` (exclusive to
+  /// `ios27Dark`, dissolving smoothly toward `1.0` as `presence -> 0`) select
+  /// iOS 27 dark glass's extended-range per-pixel quadratic roll-off.
   final double faceWhite;
 
-  /// SDR maximum luminance cap (`inputFaceColorMatrixMaxLumaSDR` / holding
-  /// tone). `1.0` leaves luminance uncapped.
+  /// SDR maximum luminance parameter (`inputFaceColorMatrixMaxLumaSDR`).
+  ///
+  /// When `faceWhite <= 1.0`, shaders apply this as a post-lift flat SDR
+  /// luminance ceiling (`1.0` leaves luminance uncapped). When
+  /// `faceWhite > 1.0` (`ios27Dark`, ramping linearly from `0.60` at
+  /// `h <= 64 pt` to `0.35` at `h >= 104 pt`), shaders use it as the white-end
+  /// pre-lift scale factor in
+  /// `faceBlack + (faceWhite - faceBlack) * L * mix(1, faceMaxLuma, L)`.
   final double faceMaxLuma;
 
   /// Signed fill mix opacity: positive mixes toward white (`+alpha`), negative

@@ -163,8 +163,12 @@ uniform vec4 uNativeAberration;
 
 // Slots 54-57: uFace — CoreAnimation glassFace tone transform:
 //   x: faceBlack (lower luma anchor)
-//   y: faceWhite (upper luma anchor; uFace.y <= uFace.x disables the model)
-//   z: faceMaxLuma (SDR luminance cap; 1.0 = uncapped)
+//   y: faceWhite (upper luma anchor; uFace.y <= uFace.x disables the model;
+//      uFace.y > 1.0001 selects iOS 27 dark's extended-range per-pixel
+//      quadratic roll-off instead of the post-lift flat SDR ceiling)
+//   z: faceMaxLuma (SDR luminance cap for y <= 1.0001, or white-end pre-lift
+//      scale factor in targetL = x + (y - x) * L * mix(1.0, z, L) when
+//      y > 1.0001; 1.0 = uncapped / linear)
 //   w: faceFillAlpha (+alpha mixes white, -alpha mixes black)
 uniform vec4 uFace;
 
@@ -1229,18 +1233,36 @@ void main() {
         if (hairline < 0.999) {
             float faceL = clamp(backdropLuma, 0.0, 1.0);
             float mappedL = uFace.x + (uFace.y - uFace.x) * faceL;
-            vec3 faceRgb = clamp(
-                vec3(mappedL) + (refractColor.rgb - vec3(faceL)) * uFaceExtra.x,
-                0.0,
-                1.0);
-            // Apply SDR luminance ceiling (inputFaceColorMatrixMaxLumaSDR) to
-            // the face matrix BEFORE compositing faceFillColor (white a=0.20 in
-            // light mode). Applying it after the white fill would flat-clip all
-            // light backdrops with luma >= 0.83 to uniform 0.94, erasing faint
-            // dark text and scrolling card edges behind light glass.
-            float outL = dot(faceRgb, LUMA_WEIGHTS);
-            if (uFace.z > 0.001 && outL > uFace.z) {
-                faceRgb *= uFace.z / max(outL, 0.001);
+            vec3 liftedRgb = vec3(mappedL) + (refractColor.rgb - vec3(faceL)) * uFaceExtra.x;
+            vec3 faceRgb;
+            if (uFace.y > 1.0001) {
+                // Live iOS 27.0 dark UIGlassEffect(style: .regular) applies a
+                // per-pixel quadratic luminance roll-off in extended range
+                // before clamping to [0, 1], reusing uFace.z (0.60 at h <= 64
+                // pt ramping linearly to 0.35 at h >= 104 pt):
+                //   targetL = faceBlack + (faceWhite - faceBlack) * L * mix(1, maxLuma, L)
+                // Scaling unclamped above 1.0 preserves saturation on vivid
+                // hues whose lifted RGB briefly exceeds 1.0, and weighting by
+                // (uFace.y - uFace.x) dissolves continuously to identity as
+                // visibility/presence approaches 0.
+                vec3 posLifted = max(liftedRgb, vec3(0.0));
+                float targetL = uFace.x
+                    + (uFace.y - uFace.x) * faceL * mix(1.0, uFace.z, faceL);
+                faceRgb = clamp(
+                    posLifted * (targetL / max(mappedL, 0.001)),
+                    0.0,
+                    1.0);
+            } else {
+                faceRgb = clamp(liftedRgb, 0.0, 1.0);
+                // Apply SDR luminance ceiling (inputFaceColorMatrixMaxLumaSDR) to
+                // the face matrix BEFORE compositing faceFillColor (white a=0.20 in
+                // light mode). Applying it after the white fill would flat-clip all
+                // light backdrops with luma >= 0.83 to uniform 0.94, erasing faint
+                // dark text and scrolling card edges behind light glass.
+                float outL = dot(faceRgb, LUMA_WEIGHTS);
+                if (uFace.z > 0.001 && outL > uFace.z) {
+                    faceRgb *= uFace.z / max(outL, 0.001);
+                }
             }
             if (uFace.w > 0.001) {
                 faceRgb = mix(faceRgb, vec3(1.0), uFace.w);
