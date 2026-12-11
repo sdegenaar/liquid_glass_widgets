@@ -2,6 +2,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/widgets/interactive/scrollable_segment_content.dart';
 import 'package:liquid_glass_widgets/src/widgets/interactive/segmented_control_internal.dart';
 
 import '../../shared/test_helpers.dart';
@@ -83,7 +84,45 @@ void main() {
         for (final p in _selectedCopies(tester, 'Wed')) {
           expect(p.didExceedMaxLines, isFalse);
         }
+        // Hidden sizers are stateless and must not duplicate TabBarItem nodes.
+        expect(find.byType(TabBarItem, skipOffstage: false), findsNWidgets(4));
       });
     });
   }
+
+  testWidgets('skips hidden sizers when styles differ only in color',
+      (tester) async {
+    await tester.pumpWidget(
+      createTestApp(
+        child: Center(
+          child: SizedBox(
+            width: 320,
+            child: GlassSegmentedControl.scrollable(
+              segments: const [
+                GlassSegment(label: 'One', id: '1'),
+                GlassSegment(label: 'Two', id: '2'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: (_) {},
+              quality: GlassQuality.premium,
+              selectedTextStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFFFFFFF),
+              ),
+              unselectedTextStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFF888888),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(IndexedStack, skipOffstage: false), findsNothing);
+    expect(find.byType(TabBarItem, skipOffstage: false), findsNWidgets(2));
+  });
 }

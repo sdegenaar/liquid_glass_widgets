@@ -1633,15 +1633,26 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     required TextStyle selectedStyle,
     required TextStyle unselectedStyle,
   }) {
-    Widget sizer(TextStyle style) => TabBarItem(
-          tab: tab,
-          isSelected: false,
-          onTap: _noop,
-          onTapDown: _noop,
-          labelStyle: style,
-          iconColor: const Color(0x00000000),
-          iconSize: widget.iconSize,
+    if (tab.label == null ||
+        _stylesHaveSameMetrics(selectedStyle, unselectedStyle)) {
+      return cell;
+    }
+    // Use pure stateless content rather than full TabBarItem widgets so hidden
+    // sizers do not mount redundant GestureDetector, Semantics, or 200 ms
+    // AnimatedDefaultTextStyle state (and react on frame 0 to font/theme
+    // metric changes).
+    Widget sizer(TextStyle style) => Container(
           padding: widget.labelPadding,
+          alignment: Alignment.center,
+          child: DefaultTextStyle(
+            style: style,
+            child: _buildSegmentContent(
+              tab,
+              labelStyle: style,
+              iconColor: _transparent,
+              iconSize: widget.iconSize,
+            ),
+          ),
         );
     // The sizers sit in an IndexedStack that shows neither: it lays both out
     // and takes the larger size, but paints, hit-tests, focuses and reads
@@ -1663,7 +1674,13 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     );
   }
 
-  static void _noop() {}
+  static const Color _transparent = Color(0x00000000);
+
+  static bool _stylesHaveSameMetrics(TextStyle a, TextStyle b) {
+    if (a == b) return true;
+    if (a.foreground != null || b.foreground != null) return false;
+    return a.copyWith(color: _transparent) == b.copyWith(color: _transparent);
+  }
 
   /// Non-interactive visual copy of the scrollable segment strip used for both
   /// the inverse-clipped unselected layer (`paintDividers: true`) and the
@@ -1683,36 +1700,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       tabs.length,
       (index) {
         final tab = tabs[index];
-        Widget? iconWidget;
-        if (tab.icon != null) {
-          iconWidget = IconTheme(
-            data: IconThemeData(color: iconColor, size: widget.iconSize),
-            child: tab.icon!,
-          );
-        }
-        Widget? labelWidget;
-        if (tab.label != null) {
-          labelWidget = Text(
-            tab.label!,
-            style: labelStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          );
-        }
-        final Widget content;
-        if (iconWidget != null && labelWidget != null) {
-          content = Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              iconWidget,
-              const SizedBox(height: 4),
-              labelWidget,
-            ],
-          );
-        } else {
-          content = iconWidget ?? labelWidget ?? const SizedBox.shrink();
-        }
+        final content = _buildSegmentContent(
+          tab,
+          labelStyle: labelStyle,
+          iconColor: iconColor,
+          iconSize: widget.iconSize,
+        );
         Widget cell = Container(
           width: hasMeasuredWidths ? _tabWidths[index] : null,
           padding: widget.labelPadding,
@@ -1822,42 +1815,12 @@ class TabBarItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget? iconWidget;
-    if (tab.icon != null) {
-      iconWidget = IconTheme(
-        data: IconThemeData(color: iconColor, size: iconSize),
-        child: tab.icon!,
-      );
-    }
-
-    Widget? labelWidget;
-    if (tab.label != null) {
-      labelWidget = Text(
-        tab.label!,
-        style: labelStyle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      );
-    }
-
-    Widget content;
-    if (iconWidget != null && labelWidget != null) {
-      content = Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          iconWidget,
-          const SizedBox(height: 4),
-          labelWidget,
-        ],
-      );
-    } else if (iconWidget != null) {
-      content = iconWidget;
-    } else if (labelWidget != null) {
-      content = labelWidget;
-    } else {
-      content = const SizedBox.shrink();
-    }
+    final content = _buildSegmentContent(
+      tab,
+      labelStyle: labelStyle,
+      iconColor: iconColor,
+      iconSize: iconSize,
+    );
 
     // One node per segment, as GlassFocusRegion gives the fixed control: the
     // tap lives on the Semantics below rather than on the detector, and a
@@ -1891,4 +1854,40 @@ class TabBarItem extends StatelessWidget {
       ),
     );
   }
+}
+
+Widget _buildSegmentContent(
+  GlassSegment tab, {
+  required TextStyle labelStyle,
+  required Color iconColor,
+  required double iconSize,
+}) {
+  Widget? iconWidget;
+  if (tab.icon != null) {
+    iconWidget = IconTheme(
+      data: IconThemeData(color: iconColor, size: iconSize),
+      child: tab.icon!,
+    );
+  }
+  Widget? labelWidget;
+  if (tab.label != null) {
+    labelWidget = Text(
+      tab.label!,
+      style: labelStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+  }
+  if (iconWidget != null && labelWidget != null) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        iconWidget,
+        const SizedBox(height: 4),
+        labelWidget,
+      ],
+    );
+  }
+  return iconWidget ?? labelWidget ?? const SizedBox.shrink();
 }
