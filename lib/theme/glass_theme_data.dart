@@ -66,8 +66,8 @@ class GlassGlowColors {
   /// Defaults to `4.0` — softens the glow edge into a natural, liquid-glass
   /// specular halo. Set to `0` for a crisp hard edge.
   /// Values in the 4–16 range give progressively more diffuse softening.
-  /// Applied via [MaskFilter.blur] on the additive paint layer inside
-  /// [GlassGlowLayer]; guarded so no GPU work occurs when the value is 0.
+  /// Folded analytically into the additive radial gradient shader inside
+  /// [GlassGlowLayer] so no offscreen blur pass is allocated during presses.
   ///
   /// Passed directly to [GlassGlow.glowBlurRadius].
   final double glowBlurRadius;

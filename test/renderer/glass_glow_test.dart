@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/src/engine/glass_glow.dart';
@@ -490,8 +492,9 @@ void main() {
         );
 
         // Huge glowRadius (e.g. legacy glowRadius: 20 -> 900 pt circle) on a
-        // 45x45 clipped button with blurRadius: 16 must draw a bounded rect
-        // inflated by 3σ (48 pt -> [-48, -48, 93, 93]), never a 900 pt circle.
+        // 45x45 clipped button with blurRadius: 16 folds the blur analytically
+        // into the RadialGradient (zero MaskFilter.blur, zero 3σ inflation)
+        // and draws strictly the layout rect [0, 0, 45, 45].
         layerKey.currentState!.updateTouch(
           const Offset(22.5, 22.5),
           radius: 20.0,
@@ -501,11 +504,14 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
 
-        final expectedClipBounds =
-            const Rect.fromLTWH(0, 0, 45, 45).inflate(16.0 * 3.0);
+        const expectedClipBounds = Rect.fromLTWH(0, 0, 45, 45);
         expect(
           find.byType(GlassGlowLayer),
-          paints..rect(rect: expectedClipBounds),
+          paints
+            ..rect(
+              rect: expectedClipBounds,
+              hasMaskFilter: false,
+            ),
         );
 
         // Small glowRadius (0.3 -> 13.5 pt circle, smaller than clipBounds)
@@ -521,8 +527,192 @@ void main() {
 
         expect(
           find.byType(GlassGlowLayer),
-          paints..circle(),
+          paints..circle(hasMaskFilter: false),
         );
+
+        layerKey.currentState!.removeTouch();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'clipped GlassGlowLayer intersects partially overlapping glow with layout bounds on wide surfaces',
+      (tester) async {
+        final layerKey = GlobalKey<GlassGlowLayerState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 320,
+                height: 44,
+                child: GlassGlowLayer(
+                  key: layerKey,
+                  clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Pressed near the left edge: radius = 2.0 * 44 = 88 pt (plus 3*4 = 12
+        // analytical tail = 100 pt). Overflows top/bottom/left but stops at
+        // x = 130 (< 320), so the drawn rect must be clipped to [0, 0, <=150, 44]
+        // instead of emitting an oversized circle spanning y in [-78, 122].
+        layerKey.currentState!.updateTouch(
+          const Offset(30, 22),
+          radius: 2.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 4.0,
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byType(GlassGlowLayer),
+          paints
+            ..rect(
+              rect: const Rect.fromLTRB(0, 0, 130, 44),
+              hasMaskFilter: false,
+            ),
+        );
+
+        // Touch completely outside the surface + blur tail emits no draw.
+        layerKey.currentState!.updateTouch(
+          const Offset(500, 22),
+          radius: 0.5,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 0.0,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassGlowLayer), isNot(paints..rect()));
+        expect(find.byType(GlassGlowLayer), isNot(paints..circle()));
+
+        layerKey.currentState!.removeTouch();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    test(
+      'computeBlurredRadialGlowProfile matches direct 2D Gaussian convolution',
+      () {
+        double evalProfile(
+          ({List<double> stops, List<double> weights}) profile,
+          double t,
+        ) {
+          for (var i = 0; i < profile.stops.length - 1; i++) {
+            if (t <= profile.stops[i + 1]) {
+              final span = profile.stops[i + 1] - profile.stops[i];
+              final frac = span == 0 ? 0.0 : (t - profile.stops[i]) / span;
+              return profile.weights[i] +
+                  frac * (profile.weights[i + 1] - profile.weights[i]);
+            }
+          }
+          return 0.0;
+        }
+
+        // Verify monotonicity, normalized bounds, and zero clamp tail across
+        // typical button, tab bar, menu, and extreme blur ratios.
+        for (final k in [0.005, 0.057, 0.161, 0.227, 0.303, 0.5, 2.0, 10.0]) {
+          final p = computeBlurredRadialGlowProfile(k);
+          expect(p.stops.first, 0.0);
+          expect(p.stops.last, 1.0);
+          expect(p.weights.last, 0.0);
+          expect(p.stops.length, p.weights.length);
+          for (var i = 1; i < p.stops.length; i++) {
+            expect(p.stops[i], greaterThan(p.stops[i - 1]));
+            expect(p.weights[i], lessThanOrEqualTo(p.weights[i - 1] + 1e-6));
+          }
+        }
+
+        // Cross-check against direct 2D Cartesian quadrature for k = 0.25
+        // (close to GlassButton's native 16 / (1.6 * 44) ≈ 0.227).
+        const k = 0.25;
+        final rMax = 1.0 + 3.0 * k;
+        final profile = computeBlurredRadialGlowProfile(k);
+        const grid = 64;
+        const extent = 2.0;
+        const dx = (2.0 * extent) / grid;
+        const norm = 1.0 / (2.0 * math.pi * k * k);
+        for (final u in [0.0, 0.35, 0.7, 1.0, 1.3]) {
+          var expected = 0.0;
+          for (var ix = 0; ix < grid; ix++) {
+            final x = -extent + (ix + 0.5) * dx;
+            for (var iy = 0; iy < grid; iy++) {
+              final y = -extent + (iy + 0.5) * dx;
+              final r = math.sqrt(x * x + y * y);
+              if (r < 1.0) {
+                final d2 = (x - u) * (x - u) + y * y;
+                expected +=
+                    (1.0 - r) * math.exp(-0.5 * d2 / (k * k)) * norm * dx * dx;
+              }
+            }
+          }
+          final approx = evalProfile(profile, u / rMax);
+          expect(
+            approx,
+            closeTo(expected, 0.008),
+            reason: 'Mismatch at normalized radius u=$u for k=$k',
+          );
+        }
+      },
+    );
+
+    testWidgets(
+      'GlassGlowLayer handles non-finite and sub-10-bit blurRadius values without throwing',
+      (tester) async {
+        final layerKey = GlobalKey<GlassGlowLayerState>();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 44,
+                height: 44,
+                child: GlassGlowLayer(
+                  key: layerKey,
+                  clipper: const ShapeBorderClipper(shape: CircleBorder()),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        for (final blur in [double.infinity, double.nan]) {
+          layerKey.currentState!.updateTouch(
+            const Offset(22, 22),
+            radius: 1.6,
+            color: const Color(0x33FFFFFF),
+            blurRadius: blur,
+          );
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.takeException(), isNull);
+        }
+
+        // Massive finite blurRadius diffuses peak alpha well below 1/1024;
+        // paint() must skip drawing entirely instead of running quadrature.
+        layerKey.currentState!.updateTouch(
+          const Offset(22, 22),
+          radius: 1.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 1e6,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassGlowLayer), isNot(paints..rect()));
+        expect(find.byType(GlassGlowLayer), isNot(paints..circle()));
+
+        // Moderate-large blurRatio (k = 50 -> peak ≈ 6.7e-5 < 1/1024) also culls.
+        layerKey.currentState!.updateTouch(
+          const Offset(22, 22),
+          radius: 1.0,
+          color: const Color(0x33FFFFFF),
+          blurRadius: 2200.0,
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassGlowLayer), isNot(paints..rect()));
+        expect(find.byType(GlassGlowLayer), isNot(paints..circle()));
 
         layerKey.currentState!.removeTouch();
         await tester.pumpAndSettle();
