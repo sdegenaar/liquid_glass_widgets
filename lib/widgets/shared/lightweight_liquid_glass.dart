@@ -690,13 +690,7 @@ class _RenderLightweightGlass extends RenderProxyBox
       _cachedLightCos = math.cos(value.lightAngle);
       _cachedLightSin = -math.sin(value.lightAngle);
     }
-    final wasCompositing = alwaysNeedsCompositing;
     _settings = value;
-    // alwaysNeedsCompositing depends on effectiveBlur. If blur crosses zero
-    // the compositing bit must be re-evaluated by the framework.
-    if (wasCompositing != alwaysNeedsCompositing) {
-      markNeedsCompositingBitsUpdate();
-    }
     markNeedsPaint();
   }
 
@@ -712,13 +706,7 @@ class _RenderLightweightGlass extends RenderProxyBox
   bool get skipBlur => _skipBlur;
   set skipBlur(bool value) {
     if (_skipBlur == value) return;
-    final wasCompositing = alwaysNeedsCompositing;
     _skipBlur = value;
-    // alwaysNeedsCompositing depends on _skipBlur. Dirty the compositing bit
-    // so the framework re-evaluates when blur-skipping toggles.
-    if (wasCompositing != alwaysNeedsCompositing) {
-      markNeedsCompositingBitsUpdate();
-    }
     markNeedsPaint();
   }
 
@@ -865,19 +853,24 @@ class _RenderLightweightGlass extends RenderProxyBox
     return _cachedBlurFilter!;
   }
 
-  // Only force compositing when we actually push a BackdropFilterLayer
-  // (shader available AND blur > 0 AND not skipped by ancestor blur).
-  // In the fallback path (null shader or zero blur), we just draw a tinted
-  // rect — no compositing layer needed. Reduces layer tree depth on
-  // low-end devices where the framework overhead is the bottleneck.
+  // Force compositing whenever `_shader != null` because `_paintGlassContent`
+  // delegates to `TransformTrackingRenderObjectMixin.paint`, which pushes a
+  // `GeometryTransformTrackingLayer` even when `blur == 0` or `_skipBlur` is
+  // true. Returning `false` while pushing a layer causes ancestor `ClipOval` /
+  // `ClipRRect` / `ClipPath` render objects to apply a non-composited canvas
+  // clip that is silently discarded when `pushLayer` splits the PaintingContext,
+  // leaking unclipped square children outside circular/rounded glass bounds.
+  // When `_shader == null`, `TransformTrackingRenderObjectMixin.paint` sees
+  // `alwaysNeedsCompositing == false`, skips pushing any layer, and delegates
+  // straight to `RenderProxyBox.paint` so non-composited clips remain intact.
   @override
-  bool get alwaysNeedsCompositing =>
-      _shader != null && !_skipBlur && _settings.effectiveBlur > 0;
+  bool get alwaysNeedsCompositing => _shader != null;
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (child == null || _settings.visibility <= 0.0) {
       _backdropLayerHandle.layer = null;
+      layer = null;
       return;
     }
 
@@ -888,6 +881,10 @@ class _RenderLightweightGlass extends RenderProxyBox
           alpha: (0.15 * _settings.visibility).clamp(0.0, 1.0),
         );
       context.canvas.drawRect(offset & size, paint);
+      // TransformTrackingRenderObjectMixin.paint skips pushing its composited
+      // tracking layer while `alwaysNeedsCompositing` is false (_shader == null)
+      // so non-composited ancestor ClipOval / ClipRRect / ClipPath clips remain
+      // intact for the child.
       super.paint(context, offset);
       return;
     }

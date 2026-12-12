@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-- **Web CanvasKit `LiquidOval` circular clipping:** Routed `LiquidOval` clipping through `ClipOval` (and light-mode drop shadows through `ShapeDecoration(shape: OvalBorder())`) on Web (`kIsWeb`) in `AdaptiveGlass` and `LightweightLiquidGlass`, avoiding oversized `BorderRadius.circular(9999)` radii on CanvasKit while preserving the Flutter #177551 `ClipRRect` PlatformView workaround off-web.
+- **Web CanvasKit `LiquidOval` circular clipping:** Routed `LiquidOval` clipping through `ClipOval` (and light-mode drop shadows through `ShapeDecoration(shape: OvalBorder())`) on Web (`kIsWeb`) in `AdaptiveGlass` and `LightweightLiquidGlass`, avoiding oversized `BorderRadius.circular(9999)` radii on CanvasKit while preserving the Flutter #177551 `ClipRRect` PlatformView workaround off-web. Also fixed a compositing mismatch in `LightweightLiquidGlass` where zero-blur, ancestor-blurred, or shader-loading frames could drop shape clips around child content.
 
 # 1.28.0
 

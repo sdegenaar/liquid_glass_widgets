@@ -1,5 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/widgets/shared/oval_clip_policy.dart';
@@ -257,5 +260,121 @@ void main() {
       expect(find.byType(ClipOval), findsNothing);
       expect(find.byType(ClipRRect), findsWidgets);
     }
+  });
+
+  group(
+      'LightweightLiquidGlass child clip preservation across compositing states',
+      () {
+    tearDown(() {
+      debugOverrideWebOvalClip = null;
+      LightweightLiquidGlass.resetForTesting();
+    });
+
+    Future<List<int>> samplePixel(
+      WidgetTester tester,
+      GlobalKey key,
+      int x,
+      int y,
+    ) async {
+      late List<int> rgba;
+      await tester.runAsync(() async {
+        final boundary =
+            key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+        final image = await boundary.toImage(pixelRatio: 1.0);
+        final bytes =
+            await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        final width = image.width;
+        image.dispose();
+        final offset = (y * width + x) * 4;
+        rgba = [
+          bytes!.getUint8(offset),
+          bytes.getUint8(offset + 1),
+          bytes.getUint8(offset + 2),
+          bytes.getUint8(offset + 3),
+        ];
+      });
+      return rgba;
+    }
+
+    testWidgets(
+        'ClipOval clips solid child corners when shader is null and when blur == 0',
+        (tester) async {
+      debugOverrideWebOvalClip = true;
+      LightweightLiquidGlass.resetForTesting();
+
+      final key = GlobalKey();
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: ColoredBox(
+            color: const Color(0xFFFFFFFF),
+            child: Center(
+              child: RepaintBoundary(
+                key: key,
+                child: const ColoredBox(
+                  color: Color(0xFFFFFFFF),
+                  child: SizedBox(
+                    width: 100,
+                    height: 100,
+                    child: LightweightLiquidGlass(
+                      shape: LiquidOval(),
+                      settings: LiquidGlassSettings(blur: 0, thickness: 12),
+                      child: ColoredBox(color: Color(0xFFFF0000)),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // 1. Shader-unloaded fallback (_shader == null): corner outside inscribed
+      //    circle MUST remain pure white (not red square bleed).
+      final cornerFallback = await samplePixel(tester, key, 2, 2);
+      final centerFallback = await samplePixel(tester, key, 50, 50);
+      expect(
+        cornerFallback,
+        equals([255, 255, 255, 255]),
+        reason: 'Corner leaked outside ClipOval while shader was null',
+      );
+      expect(
+        centerFallback[0],
+        greaterThan(200),
+        reason: 'Center of oval should contain red child fill',
+      );
+      expect(
+        centerFallback[1],
+        lessThan(60),
+        reason: 'Center of oval should not be pure white',
+      );
+
+      // 2. Shader-loaded path with blur == 0: TransformTrackingRenderObjectMixin
+      //    pushes GeometryTransformTrackingLayer, so alwaysNeedsCompositing
+      //    MUST be true for ClipOval to emit a composited ClipPathLayer.
+      if (!kIsWeb) {
+        await tester.runAsync(LightweightLiquidGlass.preWarm);
+        await tester.pump();
+
+        final cornerZeroBlur = await samplePixel(tester, key, 2, 2);
+        final centerZeroBlur = await samplePixel(tester, key, 50, 50);
+        expect(
+          cornerZeroBlur,
+          equals([255, 255, 255, 255]),
+          reason:
+              'Corner leaked outside ClipOval when shader loaded with blur == 0',
+        );
+        expect(
+          centerZeroBlur[0],
+          greaterThan(200),
+          reason: 'Center of oval should contain red child fill with blur == 0',
+        );
+        expect(
+          centerZeroBlur[1],
+          lessThan(60),
+          reason: 'Center of oval should not be white with blur == 0',
+        );
+      }
+    });
   });
 }

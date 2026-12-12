@@ -277,21 +277,14 @@ final bool impellerAvailable = ui.ImageFilter.isShaderFilterSupported;
 - **Flutter `3.50+` Wasm builds (`flutter build web --wasm`):** All six
   fragment shaders enforce single-exit `void main()` (`v1.17.4`,
   `flutter/flutter#190809`) so `impellerc` compiles cleanly with zero warnings.
-- **Drop shadows:** `AdaptiveGlass` routes `kIsWeb` to the inverse-clipped
-  `DecoratedBox` `BoxShadow` fallback (the GPU cutout path is native-only).
-
-### Known Limitation: `LiquidOval` Circular Clipping (CanvasKit)
-
-**Status:** Active (tracked in [`ROADMAP.md`](./ROADMAP.md#platform-edge-cases)).
-
-`LiquidOval` uses `BorderRadius.circular(9999)` (`GlassDefaults.capsuleRadius`)
-to preserve iOS PlatformView `ClipRRect` forwarding (Flutter #177551). On
-CanvasKit Web, that oversized radius can break path clipping on `GlassGlow` and
-`DecoratedBox` shadows.
-
-**Workaround on Web:** Use `LiquidRoundedSuperellipse` / `LiquidRoundedRectangle`
-with an explicit finite `borderRadius` (e.g. half the widget's height) or
-`GlassQuality.minimal` where circular clip artifacts appear.
+- **Drop shadows & `LiquidOval` clipping:** `AdaptiveGlass` routes `kIsWeb` to
+  the inverse-clipped `DecoratedBox` `BoxShadow` fallback (the GPU cutout path
+  is native-only). On Web, `LiquidOval` renders with true `ClipOval` clipping
+  and `ShapeDecoration(shape: OvalBorder())` shadows across both
+  `GlassQuality.standard` (`LightweightLiquidGlass`) and `GlassQuality.minimal`
+  (avoiding CanvasKit's oversized `BorderRadius.circular(9999)` clip bug while
+  keeping the Flutter `#177551` `ClipRRect` forwarding path intact on native
+  platforms).
 
 ---
 
