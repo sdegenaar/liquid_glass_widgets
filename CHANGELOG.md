@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Web CanvasKit `LiquidOval` circular clipping:** Routed `LiquidOval` clipping through `ClipOval` (and light-mode drop shadows through `ShapeDecoration(shape: OvalBorder())`) on Web (`kIsWeb`) in `AdaptiveGlass` and `LightweightLiquidGlass`, avoiding oversized `BorderRadius.circular(9999)` radii on CanvasKit while preserving the Flutter #177551 `ClipRRect` PlatformView workaround off-web. Also fixed a compositing mismatch in `LightweightLiquidGlass` where zero-blur, ancestor-blurred, or shader-loading frames could drop shape clips around child content.
+
 # 1.28.0
 
 Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 27 dark glass's per-pixel quadratic luminance curve across all surface heights, eliminates offscreen press-glow blurs across interactive controls, and fixes scrollable segmented control label sizing and same-frame `GlassContentAwareContent` swaps.
