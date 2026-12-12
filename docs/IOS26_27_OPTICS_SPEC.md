@@ -68,14 +68,14 @@ The subsections below provide implementation briefs for the remaining items link
   - Spring show/hide (`ω ≈ 22.8 rad/s` open, `19.1 rad/s` close, `ζ = 0.85`), respecting `MediaQuery.disableAnimations`.
 - **Requirements:** Full RTL layout, keyboard navigation, semantics, and `premium` / `standard` / `minimal` quality tiers.
 
-### Arrowed GlassPopover
-- **Apple equivalent:** `UIPopoverPresentationController` (directional arrow presentation)
-- **Target files:** [`lib/widgets/overlays/glass_popover.dart`](../lib/widgets/overlays/glass_popover.dart), [`shaders/sdf.glsl`](../shaders/sdf.glsl), [`shaders/liquid_glass_geometry_blended.frag`](../shaders/liquid_glass_geometry_blended.frag).
-- **API shape:** Opt-in `showArrow: true` / `arrowEdge` (and/or `GlassPopover.arrow` / `showGlassPopover`), preserving the existing trigger-morphing `GlassPopover` as the `1.x` default for backwards compatibility.
-- **Geometry & Placement:**
-  - Auto-placement priority `above → below → right → left` with `10 pt` safe-area margin and arrow center pinned to the anchor center (clamped inside corner straight runs).
-  - Integral `13 pt` glass arrow (`2.713 pt` tip radius, `5.5:6` slope, `2.6 pt` smooth-union fillet) encoded directly into the cached geometry matte on `premium` (seamless single-path vector on `standard`/`minimal`) — avoiding disconnected `ClipPath` tails.
-  - Soft wide popover shadow calibrated to `_UIRoundedRectShadowView`.
+### Arrowed GlassPopover *(Shipped in `v1.29.0`)*
+- **Apple equivalent:** `UIPopoverPresentationController` (`_UIPopoverGlassBackground` / `GlassPopoverView`)
+- **Files:** [`lib/widgets/overlays/glass_popover.dart`](../lib/widgets/overlays/glass_popover.dart), [`lib/widgets/overlays/shared/glass_popover_internal.dart`](../lib/widgets/overlays/shared/glass_popover_internal.dart), [`lib/src/widgets/overlays/arrowed_popover_layout.dart`](../lib/src/widgets/overlays/arrowed_popover_layout.dart), [`lib/src/engine/liquid_shape.dart`](../lib/src/engine/liquid_shape.dart), [`lib/src/engine/render_liquid_glass_geometry.dart`](../lib/src/engine/render_liquid_glass_geometry.dart), [`lib/src/engine/liquid_glass_blend_group.dart`](../lib/src/engine/liquid_glass_blend_group.dart), [`shaders/sdf.glsl`](../shaders/sdf.glsl), [`shaders/liquid_glass_geometry_blended.frag`](../shaders/liquid_glass_geometry_blended.frag).
+- **API shape:** Opt-in `GlassPopover(showArrow: true, arrowEdge: ...)` with RTL-aware `GlassPopoverArrowEdge` (`top`, `bottom`, `leading`, `trailing`), preserving the existing trigger-morphing `GlassPopover` (`showArrow: false`) as the `1.x` default.
+- **Measured iOS 27.0 Calibration & Implementation:**
+  - Live iOS 27.0 iPhone 18 Pro simulator captures of non-adapting `UIPopoverPresentationController` confirmed: `32.0 pt` body corner radius (`RMSE = 0.43 pt`), `13.0 pt` arrow height (`0.0 pt` tip-to-anchor gap), `10.0 pt` safe-area margin, `5.5:6` flank slope, `2.713 pt` tip radius, `2.6 pt` concave root fillet, `gradientOvalization = 0` (`CASDFLayer` single integral glass surface), wide soft Light-mode shadow (`sigma = 16 pt` / `blurRadius = 27 pt`, `offset = (0, 8)`, `alpha ≈ 0.11` post-attenuation, `RMSE = 0.37 LSB`), and stationary visible trigger with arrow-tip-anchored scale (`0.01 ↔ 1.0`) + opacity springs (`stiffness = 331.90, damping = 29.15` open / `stiffness = 283.97, damping = 28.65` dismiss).
+  - `LiquidArrowedRoundedSuperellipse` encodes a 2-slot cached SDF (`RawShapeType.squircle` body + `RawShapeType.popoverArrow` rounded isosceles triangle `type = 4.0` in `shaders/sdf.glsl` using the existing 7-float `uShapeData` stride with zero extra uniforms, smooth-union `blend = 14.0 pt`, `0.091 pt` RMSE vs. live Retina silhouette) on `premium` with cached geometry-matte drop shadows, and a matching continuous single-contour vector `getOuterPath` on `standard`, `minimal`, and `platformViewBackdrop`.
+  - Auto-placement evaluates `above → below → right → left` inside safe bounds (falling back to the side with greatest available axis room) and clamps `arrowCenter` inside the body's straight run.
 
 ### Back-Button Long-Press Navigation History Menu *(Shipped)*
 - **Apple equivalent:** `UINavigationBar` back-button long-press history menu

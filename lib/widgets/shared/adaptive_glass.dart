@@ -547,6 +547,15 @@ class AdaptiveGlass extends StatelessWidget {
 
     final shadows = baseSettings.effectiveShadow;
     final borderRadius = _borderRadiusFromShape(shape);
+    final Decoration shadowDecoration = borderRadius != null
+        ? BoxDecoration(
+            borderRadius: borderRadius,
+            boxShadow: shadows,
+          )
+        : ShapeDecoration(
+            shape: shape,
+            shadows: shadows,
+          );
 
     return Stack(
       fit: StackFit.passthrough,
@@ -565,10 +574,7 @@ class AdaptiveGlass extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 clipper: _InverseShapeClipper(shape),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: borderRadius,
-                    boxShadow: shadows,
-                  ),
+                  decoration: shadowDecoration,
                 ),
               ),
             ),
@@ -655,8 +661,8 @@ class _InverseShapeClipper extends CustomClipper<Path> {
     final shapePath = shape.getOuterPath(rect);
 
     // Create an outer rect that encompasses the entire shadow blur radius
-    // 50px is plenty for our 12px max blur radius.
-    final outerRect = rect.inflate(50.0);
+    // (including wide 16pt-sigma popover shadows with 8pt offset).
+    final outerRect = rect.inflate(72.0);
 
     // Subtract the shape from the outer bounds, leaving a hole in the middle.
     // Uses the winding rule (evenOdd) to avoid buggy CPU boolean path operations on Impeller.

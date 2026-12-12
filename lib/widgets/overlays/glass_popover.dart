@@ -1,8 +1,11 @@
 import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/physics.dart';
 import 'package:flutter/scheduler.dart';
 import '../../src/utils/glass_localizations.dart';
+import '../../src/widgets/overlays/arrowed_popover_layout.dart';
 import '../../utils/glass_morph_controller.dart';
 import '../../utils/liquid_morph_physics.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
@@ -16,13 +19,52 @@ import '../shared/adaptive_liquid_glass_layer.dart';
 import 'glass_menu.dart' show GlassMenuAlignment;
 import '../../theme/glass_theme_helpers.dart';
 import '../../theme/glass_theme.dart';
+import '../../theme/glass_theme_data.dart';
+import '../../theme/glass_theme_settings.dart';
 import '../shared/glass_accessibility_scope.dart';
 import '../../src/widgets/overlays/overlay_escape_scope.dart';
 import '../../src/widgets/overlays/overlay_semantics_host.dart';
 
 part 'shared/glass_popover_internal.dart';
 
-/// A liquid glass popover that morphs from its trigger button.
+/// Which edge of an arrowed [GlassPopover] carries the directional glass
+/// pointer.
+///
+/// Mirrors SwiftUI's `.popover(arrowEdge:)` and UIKit's
+/// `UIPopoverArrowDirection`: the arrow protrudes from this edge of the popover
+/// toward the trigger, placing the popover on the opposite side of the trigger:
+///
+/// ```text
+///   GlassPopoverArrowEdge.bottom       GlassPopoverArrowEdge.top
+///   ┌──────────────────┐                  [ Trigger ]
+///   │   Popover body   │                       ▲
+///   └────────▼─────────┘               ┌───────┴─────────┐
+///        [ Trigger ]                   │  Popover body   │
+///                                      └─────────────────┘
+/// ```
+///
+/// [leading] and [trailing] resolve against the ambient [Directionality]
+/// (`left` / `right` in LTR, mirrored in RTL).
+enum GlassPopoverArrowEdge {
+  /// Arrow on the popover's top edge pointing up; popover sits below the
+  /// trigger.
+  top,
+
+  /// Arrow on the popover's bottom edge pointing down; popover sits above the
+  /// trigger.
+  bottom,
+
+  /// Arrow on the popover's leading edge (`left` in LTR, `right` in RTL);
+  /// popover sits on the trailing side of the trigger.
+  leading,
+
+  /// Arrow on the popover's trailing edge (`right` in LTR, `left` in RTL);
+  /// popover sits on the leading side of the trigger.
+  trailing,
+}
+
+/// A liquid glass popover that morphs from its trigger button or presents with
+/// an integral directional glass arrow (`showArrow: true`).
 ///
 /// [GlassPopover] implements the same iOS 26 liquid morph animation as
 /// [GlassMenu], but instead of presenting a list of menu items, it presents
@@ -106,10 +148,12 @@ class GlassPopover extends StatefulWidget {
     required this.contentBuilder,
     this.popoverWidth = 280,
     this.popoverHeight,
-    this.popoverBorderRadius = 24.0,
+    double? popoverBorderRadius,
     this.alignment,
+    this.showArrow = false,
+    this.arrowEdge,
     this.autoAdjustToScreen = true,
-    this.screenPadding = const EdgeInsets.all(12),
+    EdgeInsets? screenPadding,
     this.settings,
     this.quality,
     this.morphSpeed = MorphSpeed.normal,
@@ -134,8 +178,11 @@ class GlassPopover extends StatefulWidget {
     this.blurRampCurve = Curves.easeOut,
     this.semanticLabel,
     this.controller,
-  }) : assert(trigger != null || triggerBuilder != null,
-            'Either trigger or triggerBuilder must be provided');
+  })  : assert(trigger != null || triggerBuilder != null,
+            'Either trigger or triggerBuilder must be provided'),
+        popoverBorderRadius = popoverBorderRadius ?? (showArrow ? 32.0 : 24.0),
+        screenPadding = screenPadding ??
+            (showArrow ? const EdgeInsets.all(10) : const EdgeInsets.all(12));
 
   /// The widget that triggers the popover.
   ///
@@ -198,14 +245,44 @@ class GlassPopover extends StatefulWidget {
 
   /// Border radius of the expanded popover.
   ///
-  /// Defaults to 24.0.
+  /// Defaults to `24.0` for the trigger-morphing popover (`showArrow: false`)
+  /// and `32.0` when [showArrow] is `true` (matching live iOS 27
+  /// `UIPopoverPresentationController`).
   final double popoverBorderRadius;
 
   /// The alignment of the popover relative to the trigger.
   ///
-  /// If null or [GlassMenuAlignment.none], the popover auto-detects the best
-  /// alignment based on the trigger's screen position.
+  /// Used when [showArrow] is `false`. If null or [GlassMenuAlignment.none],
+  /// the popover auto-detects the best alignment based on the trigger's screen
+  /// position. When [showArrow] is `true`, placement is controlled by
+  /// [arrowEdge] instead.
   final GlassMenuAlignment? alignment;
+
+  /// Whether to present the popover in iOS 27 `UIPopoverPresentationController`
+  /// directional-arrow mode with an integral `13 pt` SDF-filleted glass
+  /// pointer.
+  ///
+  /// When `true`:
+  /// - The trigger remains visible while the popover scales and fades out of
+  ///   its arrow tip using iOS 27's calibrated popover springs.
+  /// - Auto-placement tries `above → below → right → left` when [arrowEdge] is
+  ///   `null`, pinning the arrow centre to the trigger centre (clamped inside
+  ///   the body's straight run).
+  /// - Defaults [popoverBorderRadius] to `32.0` and [screenPadding] to
+  ///   `EdgeInsets.all(10)`, with a soft wide popover shadow when no explicit
+  ///   `settings.shadow` is supplied.
+  ///
+  /// Defaults to `false` to preserve the existing trigger-morphing popover in
+  /// `1.x`.
+  final bool showArrow;
+
+  /// Preferred edge of the popover carrying the directional arrow when
+  /// [showArrow] is `true`.
+  ///
+  /// When `null` (the default), the popover automatically selects the best
+  /// placement in `above → below → right → left` priority order. Ignored when
+  /// [showArrow] is `false`.
+  final GlassPopoverArrowEdge? arrowEdge;
 
   /// Whether to automatically adjust the popover position to keep it on screen.
   ///
@@ -215,7 +292,9 @@ class GlassPopover extends StatefulWidget {
   /// Minimum distance between the popover and screen edges.
   ///
   /// Only applies when [autoAdjustToScreen] is true.
-  /// Defaults to `EdgeInsets.all(12)`.
+  /// Defaults to `EdgeInsets.all(12)` when [showArrow] is `false`, or
+  /// `EdgeInsets.all(10)` when [showArrow] is `true` (matching live iOS 27
+  /// popover safe-area layout margins).
   final EdgeInsets screenPadding;
 
   /// Custom glass settings for the popover container.

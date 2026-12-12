@@ -1824,6 +1824,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           }
         }
         radius = (shapeGeo.rawCornerRadius * totalScale).clamp(0.0, maxR);
+      case LiquidArrowedRoundedSuperellipse():
+        return null;
     }
     return RRect.fromRectAndRadius(rect, Radius.circular(radius));
   }

@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Arrowed `GlassPopover` (`showArrow` / `arrowEdge`):** Added opt-in directional arrow presentation to `GlassPopover` calibrated against live iOS 27 `UIPopoverPresentationController` via `showArrow: true`, `arrowEdge` (`GlassPopoverArrowEdge`: `top`, `bottom`, `leading`, `trailing`), and `LiquidArrowedRoundedSuperellipse`. Renders an integral `13 pt` SDF-filleted glass pointer on `GlassQuality.premium` (matching single-contour vector path on `standard` and `minimal`), auto-places in `above → below → right → left` priority order with a `10 pt` safe-area margin, scales and fades smoothly from the arrow tip while keeping the trigger visible, and applies a soft wide Light-mode popover shadow.
+
 # 1.28.0
 
 Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 27 dark glass's per-pixel quadratic luminance curve across all surface heights, eliminates offscreen press-glow blurs across interactive controls, and fixes scrollable segmented control label sizing and same-frame `GlassContentAwareContent` swaps.

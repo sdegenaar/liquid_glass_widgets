@@ -6,6 +6,12 @@ class _GlassPopoverState extends State<GlassPopover>
 
   late final GlassMorphController _morphController;
 
+  /// Drives the live-calibrated iOS 27 `UIPopoverPresentationController`
+  /// scale/opacity spring when [GlassPopover.showArrow] is `true`.
+  late final AnimationController _arrowController;
+  bool _arrowClosing = false;
+  ArrowedPopoverLayout? _arrowLayout;
+
   /// Ramps the backdrop blur from `0` → [GlassPopover.settings]'s blur over the
   /// opening morph, so the expensive full-strength [BackdropFilter] is not paid
   /// on the cheap early frames (see [GlassPopover.blurRampDuration]).
@@ -139,11 +145,18 @@ class _GlassPopoverState extends State<GlassPopover>
       vsync: this,
       speed: widget.morphSpeed,
     )..verticalOnlyRecoil = true;
+    _arrowController = AnimationController.unbounded(
+      vsync: this,
+      value: 0.0,
+    );
+    _arrowController.addStatusListener(_handleArrowAnimationStatus);
     _overlayListenable = Listenable.merge([
       _morphController.animation,
+      _arrowController,
       _blurRamp,
     ]);
     _morphController.addListener(() {
+      if (widget.showArrow) return;
       // Hide the overlay only once the closing morph — including the parallel
       // trigger recoil and wide-trigger splash (~550 ms) — has fully settled.
       if (_overlayController.isShowing &&
@@ -197,9 +210,69 @@ class _GlassPopoverState extends State<GlassPopover>
     widget.controller?._detach(this);
     _removeRouteListeners();
     _routes = const [];
+    _arrowController
+      ..removeStatusListener(_handleArrowAnimationStatus)
+      ..dispose();
     _blurRamp.dispose();
     _morphController.dispose();
     super.dispose();
+  }
+
+  SpringDescription _arrowSpring({required bool closing}) {
+    final double freq = switch (widget.morphSpeed) {
+      MorphSpeed.instant => 1.0,
+      MorphSpeed.fast => 1.35,
+      MorphSpeed.normal => 1.0,
+      MorphSpeed.slow => 0.75,
+    };
+    // Live iOS 27.0 UIPopoverPresentationController springs captured on
+    // iPhone 18 Pro simulator:
+    //   open:    mass=1.0, stiffness=331.90, damping=29.15 (ω₀≈18.22, ζ≈0.80)
+    //   dismiss: mass=1.0, stiffness=283.97, damping=28.65 (ω₀≈16.85, ζ≈0.85)
+    final double baseStiffness = closing ? 283.97 : 331.90;
+    final double baseDamping = closing ? 28.65 : 29.15;
+    return SpringDescription(
+      mass: 1.0,
+      stiffness: baseStiffness * freq * freq,
+      damping: baseDamping * freq,
+    );
+  }
+
+  void _handleArrowAnimationStatus(AnimationStatus status) {
+    if (!widget.showArrow || !_arrowClosing || !_overlayController.isShowing) {
+      return;
+    }
+    if (status == AnimationStatus.completed ||
+        status == AnimationStatus.dismissed) {
+      _finishArrowClose();
+    }
+  }
+
+  void _finishArrowClose() {
+    if (!mounted || !_overlayController.isShowing) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _arrowClosing && _overlayController.isShowing) {
+          _finishArrowClose();
+        }
+      });
+      return;
+    }
+    _overlayController.hide();
+    _arrowController.stop();
+    _arrowController.value = 0.0;
+    _arrowClosing = false;
+    _arrowLayout = null;
+    _blurRamp.value = 0.0;
+    _resetInterruptState();
+    setState(() {
+      _horizontalOffset = 0.0;
+      _verticalOffset = 0.0;
+      _measuredContentHeight = null;
+      _contentMeasured = false;
+      _cachedContent = null;
+    });
   }
 
   @override
@@ -277,7 +350,9 @@ class _GlassPopoverState extends State<GlassPopover>
   }
 
   void _dismissImmediately() {
-    if (!_overlayController.isShowing && _morphController.value == 0.0) {
+    if (!_overlayController.isShowing &&
+        _morphController.value == 0.0 &&
+        _arrowController.value == 0.0) {
       return;
     }
     // Never call hide(), reset(), or setState() synchronously during
@@ -291,11 +366,16 @@ class _GlassPopoverState extends State<GlassPopover>
       });
       return;
     }
-    final wasClosing = _morphController.isClosing;
+    final wasClosing =
+        widget.showArrow ? _arrowClosing : _morphController.isClosing;
     if (_overlayController.isShowing) {
       _overlayController.hide();
     }
     _morphController.reset();
+    _arrowController.stop();
+    _arrowController.value = 0.0;
+    _arrowClosing = false;
+    _arrowLayout = null;
     _blurRamp.stop();
     _blurRamp.value = 0.0;
     _resetInterruptState();
@@ -328,6 +408,28 @@ class _GlassPopoverState extends State<GlassPopover>
             oldWidget.popoverHeight != widget.popoverHeight)) {
       setState(() {
         _cachedContent = widget.contentBuilder(context, _closePopover);
+        if (_contentMeasured) {
+          _updatePositionAndClamping();
+        }
+      });
+    } else if (_overlayController.isShowing &&
+        _contentMeasured &&
+        (oldWidget.showArrow != widget.showArrow ||
+            oldWidget.arrowEdge != widget.arrowEdge ||
+            oldWidget.popoverBorderRadius != widget.popoverBorderRadius ||
+            oldWidget.screenPadding != widget.screenPadding ||
+            oldWidget.autoAdjustToScreen != widget.autoAdjustToScreen)) {
+      if (oldWidget.showArrow != widget.showArrow) {
+        if (widget.showArrow) {
+          _arrowClosing = _morphController.isClosing;
+          _arrowController.value = _morphController.value.clamp(0.0, 1.0);
+        } else {
+          _arrowController.stop();
+          _arrowClosing = false;
+        }
+      }
+      setState(() {
+        _updatePositionAndClamping();
       });
     }
     if (oldWidget.morphSpeed != widget.morphSpeed) {
@@ -385,8 +487,34 @@ class _GlassPopoverState extends State<GlassPopover>
           );
 
     return AnimatedBuilder(
-      animation: _morphController.animation,
+      animation:
+          widget.showArrow ? _arrowController : _morphController.animation,
       builder: (context, child) {
+        if (widget.showArrow) {
+          // Live iOS 27 UIPopoverPresentationController keeps the anchor
+          // trigger visible and stationary while the arrowed popover springs
+          // out of its arrow tip.
+          final isPopoverBlocking = _overlayController.isShowing &&
+              !_arrowClosing &&
+              _arrowController.value > 0.8;
+          return Stack(
+            clipBehavior: Clip.none,
+            children: [
+              isPopoverBlocking
+                  ? IgnorePointer(
+                      ignoring: true,
+                      child: child,
+                    )
+                  : child ?? const SizedBox.shrink(),
+              OverlayPortal(
+                controller: _overlayController,
+                overlayLocation: OverlayChildLocation.nearestOverlay,
+                overlayChildBuilder: _buildMorphingOverlay,
+              ),
+            ],
+          );
+        }
+
         final rawValue = _morphController.value;
         final clampedValue = rawValue.clamp(0.0, 1.0);
 
@@ -523,6 +651,16 @@ class _GlassPopoverState extends State<GlassPopover>
   // ---------------------------------------------------------------------------
 
   void _togglePopover() {
+    if (widget.showArrow) {
+      if (_overlayController.isShowing &&
+          !_arrowClosing &&
+          _arrowController.value > 0.1) {
+        _closePopover();
+      } else {
+        _openPopover();
+      }
+      return;
+    }
     if (_overlayController.isShowing &&
         !_morphController.isClosing &&
         _morphController.value > 0.1) {
@@ -596,7 +734,75 @@ class _GlassPopoverState extends State<GlassPopover>
     }
   }
 
+  void _startArrowOpen() {
+    final bool wasMidFlight =
+        _overlayController.isShowing && _arrowController.value > 0.005;
+    _arrowClosing = false;
+    if (_morphController.disableAnimations ||
+        widget.morphSpeed == MorphSpeed.instant) {
+      _arrowController.stop();
+      _arrowController.value = 1.0;
+    } else {
+      final simulation = SpringSimulation(
+        _arrowSpring(closing: false),
+        _arrowController.value,
+        1.0,
+        _arrowController.velocity,
+      );
+      _arrowController.animateWith(simulation);
+    }
+
+    if (_blurRampEnabled) {
+      _blurRamp.duration = widget.blurRampDuration;
+      if (wasMidFlight) {
+        _blurRamp.forward();
+      } else {
+        _blurRamp.forward(from: 0.0);
+      }
+    } else {
+      _blurRamp.value = 1.0;
+    }
+  }
+
   void _closePopover() {
+    if (widget.showArrow) {
+      if (!mounted || !_overlayController.isShowing || _arrowClosing) {
+        return;
+      }
+      if (!_contentMeasured) {
+        _overlayController.hide();
+        _arrowController.stop();
+        _arrowController.value = 0.0;
+        _arrowClosing = false;
+        _arrowLayout = null;
+        _blurRamp.stop();
+        _blurRamp.value = 0.0;
+        _resetInterruptState();
+        _horizontalOffset = 0.0;
+        _verticalOffset = 0.0;
+        _measuredContentHeight = null;
+        _cachedContent = null;
+        widget.onClose?.call();
+        setState(() {});
+        return;
+      }
+      _arrowClosing = true;
+      _blurRamp.stop();
+      widget.onClose?.call();
+      if (_morphController.disableAnimations ||
+          widget.morphSpeed == MorphSpeed.instant) {
+        _finishArrowClose();
+      } else {
+        final simulation = SpringSimulation(
+          _arrowSpring(closing: true),
+          _arrowController.value,
+          0.0,
+          _arrowController.velocity,
+        );
+        _arrowController.animateWith(simulation);
+      }
+      return;
+    }
     if (!mounted ||
         !_overlayController.isShowing ||
         _morphController.isClosing) {
@@ -653,8 +859,9 @@ class _GlassPopoverState extends State<GlassPopover>
   }
 
   void _openPopover() {
-    if (!mounted ||
-        (_overlayController.isShowing && !_morphController.isClosing)) {
+    final bool isClosing =
+        widget.showArrow ? _arrowClosing : _morphController.isClosing;
+    if (!mounted || (_overlayController.isShowing && !isClosing)) {
       return;
     }
     _updateRouteListener();
@@ -697,7 +904,11 @@ class _GlassPopoverState extends State<GlassPopover>
     });
 
     if (_contentMeasured) {
-      _startMorphOpen();
+      if (widget.showArrow) {
+        _startArrowOpen();
+      } else {
+        _startMorphOpen();
+      }
     }
     widget.onOpen?.call();
   }
@@ -720,7 +931,10 @@ class _GlassPopoverState extends State<GlassPopover>
     final insets = precomputedPadding ?? _viewInsets();
     final double safeTop = widget.screenPadding.top + insets.top;
     final double safeBottom = widget.screenPadding.bottom + insets.bottom;
-    return math.max(0.0, screenHeight - safeTop - safeBottom);
+    final double arrowReserve = widget.showArrow
+        ? LiquidArrowedRoundedSuperellipse.defaultArrowHeight
+        : 0.0;
+    return math.max(0.0, screenHeight - safeTop - safeBottom - arrowReserve);
   }
 
   /// Computes [EdgeInsets] from the platform view padding once so callers
@@ -783,6 +997,24 @@ class _GlassPopoverState extends State<GlassPopover>
     // Compute view insets once and share between max-height and clamping.
     final insets = _viewInsets();
     final popoverHeight = _effectivePopoverHeight(insets);
+
+    if (widget.showArrow) {
+      final textDirection =
+          Directionality.maybeOf(context) ?? TextDirection.ltr;
+      _arrowLayout = computeArrowedPopoverLayout(
+        anchorRect: position & _triggerSize!,
+        bodySize: Size(widget.popoverWidth, math.max(1.0, popoverHeight)),
+        screenSize: Size(screenWidth, screenHeight),
+        safeAreaInsets: insets + widget.screenPadding,
+        textDirection: textDirection,
+        preferredEdge: widget.arrowEdge,
+        autoAdjustToScreen: widget.autoAdjustToScreen,
+        cornerRadius: widget.popoverBorderRadius,
+      );
+      _horizontalOffset = 0.0;
+      _verticalOffset = 0.0;
+      return;
+    }
 
     // 1. Determine alignment (auto vs. manual)
     final stripAlignment = verticalBarPresentationAlignment(
@@ -1051,7 +1283,9 @@ class _GlassPopoverState extends State<GlassPopover>
                 if (!mounted ||
                     !_overlayController.isShowing ||
                     _contentMeasured ||
-                    _morphController.isClosing) {
+                    (widget.showArrow
+                        ? _arrowClosing
+                        : _morphController.isClosing)) {
                   return;
                 }
                 final renderBox = _contentKey.currentContext?.findRenderObject()
@@ -1062,7 +1296,11 @@ class _GlassPopoverState extends State<GlassPopover>
                     _contentMeasured = true;
                     _updatePositionAndClamping();
                   });
-                  _startMorphOpen();
+                  if (widget.showArrow) {
+                    _startArrowOpen();
+                  } else {
+                    _startMorphOpen();
+                  }
                 }
               });
               return SizedBox(
@@ -1074,6 +1312,10 @@ class _GlassPopoverState extends State<GlassPopover>
           ),
         ),
       );
+    }
+
+    if (widget.showArrow) {
+      return _buildArrowedOverlay(context);
     }
 
     // ── Values computed ONCE per overlay build ──────────────────────────────
@@ -1563,7 +1805,325 @@ class _GlassPopoverState extends State<GlassPopover>
       ),
     );
   }
+
+  // ---------------------------------------------------------------------------
+  // Arrowed popover overlay (iOS 27 UIPopoverPresentationController parity)
+  // ---------------------------------------------------------------------------
+
+  Widget _buildArrowedOverlay(BuildContext context) {
+    final layout = _arrowLayout;
+    if (layout == null) return const SizedBox.shrink();
+
+    final effectiveQuality = GlassThemeHelpers.resolveQuality(
+      context,
+      widgetQuality: widget.quality,
+      fallback: GlassThemeHelpers.nativeStyleQuality(context),
+    );
+
+    final baseSettings = GlassThemeHelpers.resolveSettings(
+      context,
+      explicit: widget.settings,
+      fallback: _kDefaultPopoverSettings,
+      isOverlayPlatter: true,
+      quality: effectiveQuality,
+    );
+
+    final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
+    final bool usesPremiumPipeline = effectiveQuality == GlassQuality.premium &&
+        !widget.platformViewBackdrop &&
+        !GlassAccessibilityData.of(context).reduceTransparency &&
+        ImageFilter.isShaderFilterSupported;
+
+    // Apply the live iOS 27 calibrated wide soft popover shadow unless the
+    // caller supplied an explicit shadow list, opted out via shadowElevation=0,
+    // or customized the theme's shadow away from the default surface baseline.
+    final themeShadow = GlassThemeData.of(context).settingsFor(context)?.shadow;
+    final bool isBaselineShadow = baseSettings.shadow == null ||
+        listEquals(baseSettings.shadow, GlassThemeSettings.ios27Light.shadow) ||
+        listEquals(baseSettings.shadow, GlassThemeSettings.ios26Light.shadow);
+    final bool hasCustomThemeShadow = themeShadow != null &&
+        !listEquals(themeShadow, GlassThemeSettings.ios27Light.shadow) &&
+        !listEquals(themeShadow, GlassThemeSettings.ios26Light.shadow);
+    final bool shouldApplyArrowShadow = !isDark &&
+        widget.settings?.shadow == null &&
+        (widget.settings == null || widget.settings!.shadowElevation > 0) &&
+        baseSettings.shadowElevation > 0 &&
+        isBaselineShadow &&
+        !hasCustomThemeShadow;
+    final effectiveSettings = shouldApplyArrowShadow
+        ? baseSettings.copyWith(
+            shadow: (usesPremiumPipeline && baseSettings.sizeAdaptive)
+                ? _kArrowPopoverShadowPremium
+                : _kArrowPopoverShadowDirect,
+          )
+        : baseSettings;
+
+    final bool usesLightweightGlass =
+        effectiveQuality != GlassQuality.minimal &&
+            !widget.platformViewBackdrop &&
+            !GlassAccessibilityData.of(context).reduceTransparency &&
+            !usesPremiumPipeline;
+
+    final overlayOrigin = _triggerGlobalPosition - _triggerOverlayPosition;
+    final double overlayLeft = layout.outerRect.left - overlayOrigin.dx;
+    final double overlayTop = layout.outerRect.top - overlayOrigin.dy;
+
+    final arrowedShape = LiquidArrowedRoundedSuperellipse(
+      borderRadius: widget.popoverBorderRadius,
+      arrowDirection: layout.arrowDirection,
+      arrowCenter: layout.arrowCenter,
+    );
+
+    final content =
+        _cachedContent ?? widget.contentBuilder(context, _closePopover);
+    final Widget bodyContent = widget.popoverHeight == null
+        ? NotificationListener<SizeChangedLayoutNotification>(
+            onNotification: (_) {
+              _scheduleRemeasure();
+              return true;
+            },
+            child: SizeChangedLayoutNotifier(
+              child: SizedBox(
+                key: _contentKey,
+                width: layout.bodyRect.width,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: layout.bodyRect.height,
+                  ),
+                  child: content,
+                ),
+              ),
+            ),
+          )
+        : SizedBox(
+            width: layout.bodyRect.width,
+            height: layout.bodyRect.height,
+            child: content,
+          );
+
+    final outerScope = GlassMaterializeScope.maybeOf(context);
+    final dir = layout.arrowDirection;
+
+    final overlay = AnimatedBuilder(
+      animation: _overlayListenable,
+      builder: (context, _) {
+        final rawT = _arrowController.value;
+        final visibility = rawT.clamp(0.0, 1.0);
+        final scale = lerpDouble(0.01, 1.0, rawT)!.clamp(0.02, 1.15);
+
+        final blurFactor = _blurFactor;
+        final rampedSettings = blurFactor >= 1.0
+            ? effectiveSettings
+            : effectiveSettings.copyWith(
+                blur: effectiveSettings.blur * blurFactor,
+                frost: effectiveSettings.frost * blurFactor,
+              );
+
+        final bool showBarrier = !_arrowClosing && visibility > 0.3;
+
+        Widget glassBody = GlassContainer(
+          useOwnLayer: true,
+          settings: rampedSettings,
+          quality: effectiveQuality,
+          platformViewBackdrop: widget.platformViewBackdrop,
+          allowElevation: false,
+          width: layout.outerRect.width,
+          height: layout.outerRect.height,
+          shape: arrowedShape,
+          clipBehavior: Clip.antiAlias,
+          glowIntensity: widget.glowIntensity,
+          child: GlassGlow(
+            enabled: widget.enableInteractionGlow,
+            glowOnTapOnly: widget.glowOnTapOnly,
+            glowColor: widget.glowColor ??
+                (isDark
+                    ? CupertinoColors.white
+                        .withValues(alpha: GlassDefaults.specularLightAlpha)
+                    : CupertinoColors.black
+                        .withValues(alpha: GlassDefaults.specularDarkAlpha)),
+            glowRadius: widget.glowRadius,
+            glowBlurRadius: 40,
+            clipper: ShapeBorderClipper(shape: arrowedShape),
+            child: Padding(
+              padding: layout.contentPadding,
+              child: bodyContent,
+            ),
+          ),
+        );
+
+        // On Standard quality (LightweightLiquidGlass), the shader draws its
+        // rim along the outer bounding rect rather than the recessed arrow edge
+        // and diagonal arrow flanks; add a subtle clipped contour hairline so
+        // the arrowed outline stays continuous across all quality tiers.
+        if (usesLightweightGlass && visibility > 0.01) {
+          glassBody = Stack(
+            fit: StackFit.passthrough,
+            children: [
+              glassBody,
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ClipPath(
+                    clipper: ShapeBorderClipper(shape: arrowedShape),
+                    child: CustomPaint(
+                      painter: _ArrowedContourRimPainter(
+                        shape: arrowedShape,
+                        isDark: isDark,
+                        opacity: visibility,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+
+        return Stack(
+          children: [
+            if (showBarrier && widget.barrierDismissible)
+              Positioned.fill(
+                child: BlockSemantics(
+                  child: Semantics(
+                    container: true,
+                    label: glassCupertinoLocalizationsOf(context)
+                        .modalBarrierDismissLabel,
+                    onDismiss: _closePopover,
+                    onTap: _closePopover,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      excludeFromSemantics: true,
+                      onTap: _closePopover,
+                      child: const ColoredBox(color: Color(0x00000000)),
+                    ),
+                  ),
+                ),
+              ),
+            if (showBarrier && !widget.barrierDismissible)
+              const Positioned.fill(
+                child: BlockSemantics(
+                  child: AbsorbPointer(),
+                ),
+              ),
+            Positioned(
+              left: overlayLeft,
+              top: overlayTop,
+              width: layout.outerRect.width,
+              height: layout.outerRect.height,
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                child: IgnorePointer(
+                  ignoring: visibility < 0.8 || _arrowClosing,
+                  child: Transform.scale(
+                    scale: scale,
+                    alignment: layout.arrowTipAlignment,
+                    child: GlassMaterializeScope(
+                      glassProgress:
+                          visibility * (outerScope?.glassProgress ?? 1.0),
+                      contentOpacity:
+                          visibility * (outerScope?.contentOpacity ?? 1.0),
+                      contentSigma: outerScope?.contentSigma ?? 0.0,
+                      child: LiquidStretch(
+                        stretch: widget.stretch,
+                        interactionScale: widget.interactionScale,
+                        resistance: widget.stretchResistance,
+                        axis: widget.stretchAxis,
+                        suppressInteractionOnChildren: false,
+                        anchorStretch: false,
+                        allowPositiveX: widget.allowPositiveX ??
+                            (dir != AxisDirection.right),
+                        allowNegativeX: widget.allowNegativeX ??
+                            (dir != AxisDirection.left),
+                        allowPositiveY: widget.allowPositiveY ??
+                            (dir != AxisDirection.down),
+                        allowNegativeY:
+                            widget.allowNegativeY ?? (dir != AxisDirection.up),
+                        child: glassBody,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    return OverlayEscapeScope(
+      active: !_arrowClosing,
+      onDismiss: widget.barrierDismissible ? _closePopover : null,
+      child: OverlaySemanticsHost(
+        child: Semantics(
+          textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+          child: GlassBackdropGroup(
+            enabled: false,
+            child: overlay,
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+/// Hairline rim overlay painted around [LiquidArrowedRoundedSuperellipse] on
+/// `GlassQuality.standard` so the recessed arrow edge and diagonal flanks
+/// share the same continuous perimeter highlight as `premium` and `minimal`.
+class _ArrowedContourRimPainter extends CustomPainter {
+  const _ArrowedContourRimPainter({
+    required this.shape,
+    required this.isDark,
+    required this.opacity,
+  });
+
+  final LiquidArrowedRoundedSuperellipse shape;
+  final bool isDark;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = shape.getOuterPath(Offset.zero & size);
+    final rimColor = isDark
+        ? Color.fromRGBO(255, 255, 255, 0.22 * opacity)
+        : Color.fromRGBO(0, 0, 0, 0.10 * opacity);
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..color = rimColor;
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_ArrowedContourRimPainter oldDelegate) =>
+      oldDelegate.shape != shape ||
+      oldDelegate.isDark != isDark ||
+      oldDelegate.opacity != opacity;
+}
+
+/// Soft wide popover shadow calibrated against live iOS 27.0
+/// `UIPopoverPresentationController` captures (`RMSE = 0.37 LSB`,
+/// `sigma = 16 pt`, `offset = (0, 8)`, `alpha ≈ 0.11` post-attenuation).
+///
+/// On `GlassQuality.premium` with `sizeAdaptive: true`, [LiquidGlassLayer]
+/// attenuates shadow alpha by `shadowOpacityScale` (`~0.57` at popover height),
+/// so [_kArrowPopoverShadowPremium] supplies the pre-attenuation alpha (`0.19`)
+/// while [_kArrowPopoverShadowDirect] supplies the direct `0.11` alpha for
+/// non-attenuated paths (`standard`, `minimal`, or `sizeAdaptive: false`).
+const List<BoxShadow> _kArrowPopoverShadowPremium = <BoxShadow>[
+  BoxShadow(
+    color: Color.fromRGBO(0, 0, 0, 0.19),
+    blurRadius: 27.0,
+    offset: Offset(0, 8),
+  ),
+];
+
+const List<BoxShadow> _kArrowPopoverShadowDirect = <BoxShadow>[
+  BoxShadow(
+    color: Color.fromRGBO(0, 0, 0, 0.11),
+    blurRadius: 27.0,
+    offset: Offset(0, 8),
+  ),
+];
 
 const LiquidGlassSettings _kDefaultPopoverSettings = LiquidGlassSettings(
   blur: 10,
