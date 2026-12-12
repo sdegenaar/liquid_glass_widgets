@@ -621,5 +621,167 @@ void main() {
         contains('visibilityPriority'),
       );
     });
+
+    testWidgets(
+      'caches TextPainter widths across route transition frames and re-measures on TextScaler change',
+      (tester) async {
+        final fromReg = GlassNavBarRegistration(
+          showsBackButton: false,
+          horizontalInset: 0,
+          leading: [
+            GlassBarItem.text(title: 'Cancel', onTap: () {}),
+          ],
+          actions: [
+            GlassBarItem.text(title: 'Edit', onTap: () {}),
+          ],
+        );
+        final toReg = GlassNavBarRegistration(
+          showsBackButton: true,
+          horizontalInset: 0,
+          actions: [
+            GlassBarItem.text(title: 'Save', onTap: () {}),
+            GlassBarItem.text(title: 'Done', onTap: () {}),
+          ],
+        );
+
+        debugHorizontalTextMeasureCount = 0;
+        await tester.pumpWidget(
+          buildHost(
+            barWidth: 360,
+            from: fromReg,
+            to: toReg,
+            progress: 0.1,
+            settled: false,
+          ),
+        );
+        expect(debugHorizontalTextMeasureCount, greaterThan(0));
+
+        // Reset counter after initial measurement; advancing transition frames
+        // must perform zero additional TextPainter.layout() calls.
+        debugHorizontalTextMeasureCount = 0;
+        for (final p in const [0.25, 0.5, 0.75, 0.9, 1.0]) {
+          await tester.pumpWidget(
+            buildHost(
+              barWidth: 360,
+              from: fromReg,
+              to: toReg,
+              progress: p,
+              settled: p == 1.0,
+            ),
+          );
+        }
+        expect(
+          debugHorizontalTextMeasureCount,
+          0,
+          reason: 'transition ticks must hit the text-width cache',
+        );
+
+        // Changing MediaQuery textScaler invalidates the cache key and
+        // re-measures cleanly.
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+            child: buildHost(
+              barWidth: 360,
+              from: fromReg,
+              to: toReg,
+              progress: 1.0,
+              settled: true,
+            ),
+          ),
+        );
+        expect(debugHorizontalTextMeasureCount, greaterThan(0));
+      },
+    );
+
+    testWidgets(
+      'rebuilding with non-const GlassBarItem.custom does not force child relayout when width is unchanged',
+      (tester) async {
+        var layoutCount = 0;
+        final childKey = GlobalKey();
+
+        Widget buildWithFreshCustom(int tick) => buildHost(
+              barWidth: 360,
+              to: GlassNavBarRegistration(
+                showsBackButton: true,
+                horizontalInset: 0,
+                actions: [
+                  GlassBarItem.custom(
+                    id: 'badge-$tick'.substring(0, 5), // stable 'badge' id
+                    label: 'Badge',
+                    onTap: () {},
+                    child: _LayoutCountBox(
+                      key: childKey,
+                      width: 80,
+                      onLayout: () => layoutCount++,
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+        await tester.pumpWidget(buildWithFreshCustom(0));
+        await tester.pump();
+        await tester.pump();
+        final settledCount = layoutCount;
+        expect(settledCount, greaterThan(0));
+
+        // Rebuilding 5 times with brand-new non-const GlassBarItem.custom
+        // instances must not call markNeedsLayout() on the custom child.
+        for (var i = 1; i <= 5; i++) {
+          await tester.pumpWidget(buildWithFreshCustom(i));
+        }
+        expect(
+          layoutCount,
+          settledCount,
+          reason: 'unchanged custom item must not force relayout on rebuild',
+        );
+      },
+    );
   });
+}
+
+class _LayoutCountBox extends SingleChildRenderObjectWidget {
+  const _LayoutCountBox({
+    super.key,
+    required this.width,
+    required this.onLayout,
+  });
+
+  final double width;
+  final VoidCallback onLayout;
+
+  @override
+  _RenderLayoutCountBox createRenderObject(BuildContext context) =>
+      _RenderLayoutCountBox(width: width, onLayout: onLayout);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLayoutCountBox renderObject,
+  ) {
+    renderObject
+      ..width = width
+      ..onLayout = onLayout;
+  }
+}
+
+class _RenderLayoutCountBox extends RenderBox {
+  _RenderLayoutCountBox({required double width, required this.onLayout})
+      : _width = width;
+
+  double _width;
+  set width(double value) {
+    if (_width == value) return;
+    _width = value;
+    markNeedsLayout();
+  }
+
+  VoidCallback onLayout;
+
+  @override
+  void performLayout() {
+    onLayout();
+    size = constraints.constrain(Size(_width, 32));
+  }
 }

@@ -687,16 +687,33 @@ class _PinnedHorizontalOverflowHost extends StatefulWidget {
       _PinnedHorizontalOverflowHostState();
 }
 
+/// Counts `TextPainter.layout()` calls performed while measuring horizontal
+/// pinned bar text items, exposed for hot-path regression tests.
+@visibleForTesting
+int debugHorizontalTextMeasureCount = 0;
+
 class _PinnedHorizontalOverflowHostState
     extends State<_PinnedHorizontalOverflowHost> {
   static const double _widthEpsilon = 0.5;
+  static const int _maxTextWidthCacheEntries = 64;
 
   final Map<Object, double> _measuredCustomWidths = <Object, double>{};
   final Map<Object, double> _pendingCustomWidths = <Object, double>{};
+  final Map<Object, double> _textWidthCache = <Object, double>{};
   Map<GlassBarCustomItem, Object> _customItemKeys =
       Map<GlassBarCustomItem, Object>.identity();
   Set<Object> _activeCustomKeys = const <Object>{};
   bool _updateScheduled = false;
+
+  static bool _registrationHasCustomItems(GlassNavBarRegistration r) {
+    for (final item in r.leading) {
+      if (item is GlassBarCustomItem) return true;
+    }
+    for (final item in r.actions) {
+      if (item is GlassBarCustomItem) return true;
+    }
+    return false;
+  }
 
   void _indexCustomItems(
     GlassNavBarRegistration registration,
@@ -767,19 +784,34 @@ class _PinnedHorizontalOverflowHostState
           resolveBarItemTextStyle(context, item, const Color(0xFF000000));
       final effectiveStyle =
           item.textStyle == null ? baseStyle : baseStyle.merge(item.textStyle);
-      final painter = TextPainter(
-        text: TextSpan(text: item.title, style: effectiveStyle),
-        maxLines: 1,
-        textDirection: widget.textDirection,
-        textScaler: textScaler,
-        locale: locale,
-      )..layout();
-      final width = math.max(
-        group.crossExtent,
-        painter.width.ceilToDouble() + 2.0 * kBarItemTextHorizontalPadding,
+      final cacheKey = (
+        item.title,
+        effectiveStyle,
+        widget.textDirection,
+        textScaler,
+        locale,
       );
-      painter.dispose();
-      return width;
+      var textWidth = _textWidthCache[cacheKey];
+      if (textWidth == null) {
+        final painter = TextPainter(
+          text: TextSpan(text: item.title, style: effectiveStyle),
+          maxLines: 1,
+          textDirection: widget.textDirection,
+          textScaler: textScaler,
+          locale: locale,
+        )..layout();
+        textWidth = painter.width.ceilToDouble();
+        painter.dispose();
+        debugHorizontalTextMeasureCount++;
+        if (_textWidthCache.length >= _maxTextWidthCacheEntries) {
+          _textWidthCache.clear();
+        }
+        _textWidthCache[cacheKey] = textWidth;
+      }
+      return math.max(
+        group.crossExtent,
+        textWidth + 2.0 * kBarItemTextHorizontalPadding,
+      );
     }
     if (item is GlassBarCustomItem) {
       final key = _customItemKeys[item];
@@ -792,17 +824,31 @@ class _PinnedHorizontalOverflowHostState
   @override
   Widget build(BuildContext context) {
     final state = widget.state;
-    final keyMap = Map<GlassBarCustomItem, Object>.identity();
-    final activeKeys = <Object>{};
-    // Index flowTo before flowFrom so the destination route wins if an unkeyed
-    // instance appears on both registrations.
-    _indexCustomItems(state.flowTo, keyMap, activeKeys);
-    if (!identical(state.flowFrom, state.flowTo)) {
-      _indexCustomItems(state.flowFrom, keyMap, activeKeys);
+    final hasCustom = _registrationHasCustomItems(state.flowTo) ||
+        (!identical(state.flowFrom, state.flowTo) &&
+            _registrationHasCustomItems(state.flowFrom));
+    if (hasCustom) {
+      final keyMap = Map<GlassBarCustomItem, Object>.identity();
+      final activeKeys = <Object>{};
+      // Index flowTo before flowFrom so the destination route wins if an unkeyed
+      // instance appears on both registrations.
+      _indexCustomItems(state.flowTo, keyMap, activeKeys);
+      if (!identical(state.flowFrom, state.flowTo)) {
+        _indexCustomItems(state.flowFrom, keyMap, activeKeys);
+      }
+      _customItemKeys = keyMap;
+      _activeCustomKeys = activeKeys;
+    } else {
+      if (_customItemKeys.isNotEmpty) {
+        _customItemKeys = Map<GlassBarCustomItem, Object>.identity();
+      }
+      if (_activeCustomKeys.isNotEmpty) {
+        _activeCustomKeys = const <Object>{};
+      }
     }
-    _customItemKeys = keyMap;
-    _activeCustomKeys = activeKeys;
-    if (_measuredCustomWidths.keys.any((key) => !activeKeys.contains(key))) {
+    if (_measuredCustomWidths.isNotEmpty &&
+        _measuredCustomWidths.keys
+            .any((key) => !_activeCustomKeys.contains(key))) {
       _scheduleFlush();
     }
 
@@ -949,8 +995,8 @@ class _MeasureCustomItemWidth extends SingleChildRenderObjectWidget {
     _RenderMeasureCustomItemWidth renderObject,
   ) {
     renderObject
-      ..item = item
-      ..onWidth = onWidth;
+      ..onWidth = onWidth
+      ..item = item;
   }
 }
 
@@ -965,8 +1011,14 @@ class _RenderMeasureCustomItemWidth extends RenderProxyBox {
   set item(GlassBarCustomItem value) {
     if (identical(_item, value)) return;
     _item = value;
-    _lastWidth = null;
-    markNeedsLayout();
+    // Do NOT call markNeedsLayout() just because a parent rebuilt a non-const
+    // GlassBarItem.custom wrapper: if our child's constraints or intrinsic size
+    // actually change, Flutter's layout pass will invoke performLayout().
+    // Re-report our already-known width so any new item identity is associated
+    // immediately (no-op in _reportCustomWidth when width is unchanged).
+    if (hasSize) {
+      _onWidth(value, size.width);
+    }
   }
 
   void Function(GlassBarCustomItem item, double width) _onWidth;
