@@ -523,9 +523,25 @@ class LiquidArrowedRoundedSuperellipse extends LiquidShape {
         side: side,
       );
 
+  /// Returns `this` so `ShapeBorderClipper` consumers (`LightweightLiquidGlass`,
+  /// `_ShapeClip`, `GlassQuality.minimal`, `platformViewBackdrop`) preserve the
+  /// integral arrow silhouette instead of clipping to a plain superellipse.
   @override
-  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
-      getOuterPath(rect.deflate(side.width), textDirection: textDirection);
+  OutlinedBorder toOutlinedBorder() => this;
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) {
+    final w = side.width;
+    if (w <= 0.0) {
+      return getOuterPath(rect, textDirection: textDirection);
+    }
+    final deflated = rect.deflate(w);
+    if (deflated.isEmpty) return Path();
+    return copyWith(
+      borderRadius: math.max(0.0, borderRadius - w),
+      arrowCenter: arrowCenter - w,
+    ).getOuterPath(deflated, textDirection: textDirection);
+  }
 
   @override
   Path getOuterPath(Rect rect, {TextDirection? textDirection}) {

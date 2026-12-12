@@ -1171,11 +1171,24 @@ class _SpecularRimPainter extends CustomPainter {
     // Draw strokes along deflated paths so the stroke outer edge coincides
     // with the shape boundary and stays strictly inside bounds. This eliminates
     // coincident-edge anti-aliasing conflict with _ShapeClip during scaling/transforms.
-    final path1 = shape.getOuterPath(
-      bounds.width > w1 * 2 && bounds.height > w1 * 2
-          ? bounds.deflate(w1 / 2)
-          : bounds,
-    );
+    Path insetPath(double strokeWidth) {
+      final inset = strokeWidth / 2;
+      if (bounds.width <= strokeWidth * 2 || bounds.height <= strokeWidth * 2) {
+        return shape.getOuterPath(bounds);
+      }
+      final deflated = bounds.deflate(inset);
+      if (shape case final LiquidArrowedRoundedSuperellipse arrowed) {
+        return arrowed
+            .copyWith(
+              borderRadius: math.max(0.0, arrowed.borderRadius - inset),
+              arrowCenter: arrowed.arrowCenter - inset,
+            )
+            .getOuterPath(deflated);
+      }
+      return shape.getOuterPath(deflated);
+    }
+
+    final path1 = insetPath(w1);
     canvas.drawPath(
       path1,
       Paint()
@@ -1186,11 +1199,7 @@ class _SpecularRimPainter extends CustomPainter {
         ..strokeWidth = w1,
     );
 
-    final path2 = shape.getOuterPath(
-      bounds.width > w2 * 2 && bounds.height > w2 * 2
-          ? bounds.deflate(w2 / 2)
-          : bounds,
-    );
+    final path2 = insetPath(w2);
     canvas.drawPath(
       path2,
       Paint()

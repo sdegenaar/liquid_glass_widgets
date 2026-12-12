@@ -851,6 +851,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   Rect _bakedShadowRect = Rect.zero;
   ui.Image? _bakedShadowGeometry;
   List<BoxShadow>? _bakedShadowList;
+  BoxShadow? _bakedShadowUnitSingle;
   Rect _bakedShadowBounds = Rect.zero;
   double _bakedShadowDpr = 0;
   double _bakedShadowOpacityScale = 1.0;
@@ -1907,12 +1908,30 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   ) =>
       _paintAnalyticalShadows(canvas, offset, rrect, shapePath);
 
+  /// Returns the sole non-transparent [BoxShadow] in [shadows], or `null` if
+  /// zero or multiple shadows have non-zero alpha.
+  BoxShadow? _singleVisibleShadow() {
+    BoxShadow? single;
+    for (final s in shadows) {
+      if (s.color.a <= 0) continue;
+      if (single != null) return null;
+      single = s;
+    }
+    return single;
+  }
+
   /// Draws [shadows] under the glass.
   ///
   /// While the geometry changes from frame to frame (a jelly squash, a morph)
   /// they are drawn live. Once the same geometry image is painted a second
   /// time they are drawn once into an image and that image is drawn from
   /// then on: same pixels, but no saveLayer and no blur per frame.
+  ///
+  /// For a single visible shadow (all standard iOS 26/27 surface and popover
+  /// presets), the shadow texture is baked once at unit alpha (`1.0`) and
+  /// modulated via [Paint.color] alpha on draw — eliminating per-frame
+  /// `toImageSync` texture re-bakes whenever `GlassMaterializeScope` or
+  /// `shadowOpacityScale` animates shadow opacity.
   void _paintShadows(
     Canvas canvas,
     Offset offset,
@@ -1923,37 +1942,84 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     final stable = identical(geometry, _lastShadowGeometry);
     _lastShadowGeometry = geometry;
     if (stable) {
-      if (!identical(_bakedShadowGeometry, geometry) ||
-          !listEquals(_bakedShadowList, shadows) ||
-          _bakedShadowBounds != bounds ||
-          _bakedShadowDpr != devicePixelRatio ||
-          _bakedShadowOpacityScale != shadowScale) {
-        _bakeShadows(geometry, bounds, shadowScale);
-      }
-      if (_bakedShadow case final baked?) {
-        canvas.drawImageRect(
-          baked,
-          Rect.fromLTWH(0, 0, baked.width.toDouble(), baked.height.toDouble()),
-          _bakedShadowRect.shift(offset),
-          _bakedShadowDrawPaint,
+      final single = _singleVisibleShadow();
+      if (single != null) {
+        final effectiveAlpha = (single.color.a * shadowScale).clamp(0.0, 1.0);
+        if (effectiveAlpha <= 0) return;
+        final unitShadow = BoxShadow(
+          color: single.color.withValues(alpha: 1.0),
+          offset: single.offset,
+          blurRadius: single.blurRadius,
+          spreadRadius: single.spreadRadius,
+          blurStyle: single.blurStyle,
         );
-        return;
+        if (!identical(_bakedShadowGeometry, geometry) ||
+            _bakedShadowUnitSingle != unitShadow ||
+            _bakedShadowBounds != bounds ||
+            _bakedShadowDpr != devicePixelRatio) {
+          _bakeShadows(
+            geometry,
+            bounds,
+            1.0,
+            overrideShadows: <BoxShadow>[unitShadow],
+            unitSingleKey: unitShadow,
+          );
+        }
+        if (_bakedShadow case final baked?) {
+          _bakedShadowModulatedPaint.color =
+              Color.fromRGBO(255, 255, 255, effectiveAlpha);
+          canvas.drawImageRect(
+            baked,
+            Rect.fromLTWH(
+                0, 0, baked.width.toDouble(), baked.height.toDouble()),
+            _bakedShadowRect.shift(offset),
+            _bakedShadowModulatedPaint,
+          );
+          return;
+        }
+      } else {
+        if (!identical(_bakedShadowGeometry, geometry) ||
+            _bakedShadowUnitSingle != null ||
+            !listEquals(_bakedShadowList, shadows) ||
+            _bakedShadowBounds != bounds ||
+            _bakedShadowDpr != devicePixelRatio ||
+            _bakedShadowOpacityScale != shadowScale) {
+          _bakeShadows(geometry, bounds, shadowScale);
+        }
+        if (_bakedShadow case final baked?) {
+          canvas.drawImageRect(
+            baked,
+            Rect.fromLTWH(
+                0, 0, baked.width.toDouble(), baked.height.toDouble()),
+            _bakedShadowRect.shift(offset),
+            _bakedShadowDrawPaint,
+          );
+          return;
+        }
       }
     }
     _drawShadows(canvas, bounds.shift(offset), geometry, shadowScale);
   }
 
-  void _bakeShadows(ui.Image geometry, Rect bounds, double shadowScale) {
+  void _bakeShadows(
+    ui.Image geometry,
+    Rect bounds,
+    double shadowScale, {
+    List<BoxShadow>? overrideShadows,
+    BoxShadow? unitSingleKey,
+  }) {
     _bakedShadow?.dispose();
     _bakedShadow = null;
     _bakedShadowGeometry = geometry;
-    _bakedShadowList = List.of(shadows);
+    _bakedShadowUnitSingle = unitSingleKey;
+    _bakedShadowList = unitSingleKey == null ? List.of(shadows) : null;
     _bakedShadowBounds = bounds;
     _bakedShadowDpr = devicePixelRatio;
     _bakedShadowOpacityScale = shadowScale;
 
+    final activeShadows = overrideShadows ?? shadows;
     Rect? area;
-    for (final shadow in shadows) {
+    for (final shadow in activeShadows) {
       if (shadow.color.a == 0) continue;
       final clip = _shadowClip(bounds, shadow);
       area = area == null ? clip : area.expandToInclude(clip);
@@ -1970,7 +2036,13 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     final canvas = Canvas(recorder)
       ..scale(dpr)
       ..translate(-rect.left, -rect.top);
-    _drawShadows(canvas, bounds, geometry, shadowScale);
+    _drawShadows(
+      canvas,
+      bounds,
+      geometry,
+      shadowScale,
+      overrideShadows: activeShadows,
+    );
     final picture = recorder.endRecording();
     _bakedShadow = picture.toImageSync(width, height);
     picture.dispose();
@@ -1994,6 +2066,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
 
   static final Paint _bakedShadowDrawPaint = Paint()
     ..filterQuality = FilterQuality.low;
+  static final Paint _bakedShadowModulatedPaint = Paint()
+    ..filterQuality = FilterQuality.low;
   static final Paint _shadowLayerPaint = Paint();
   static final Paint _shadowCutoutPaint = Paint()..blendMode = BlendMode.dstOut;
 
@@ -2008,10 +2082,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     Canvas canvas,
     Rect bounds,
     ui.Image geometry,
-    double shadowScale,
-  ) {
+    double shadowScale, {
+    List<BoxShadow>? overrideShadows,
+  }) {
+    final activeShadows = overrideShadows ?? shadows;
     Rect? area;
-    for (final shadow in shadows) {
+    for (final shadow in activeShadows) {
       if (shadow.color.a == 0) continue;
       final clip = _shadowClip(bounds, shadow);
       area = area == null ? clip : area.expandToInclude(clip);
@@ -2028,7 +2104,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     // Single saveLayer + single dstOut cutout for all shadows in this layer
     // (cuts live animating shadow passes from N saveLayers to 1).
     canvas.saveLayer(area, _shadowLayerPaint);
-    for (final shadow in shadows) {
+    for (final shadow in activeShadows) {
       if (shadow.color.a == 0) continue;
       final Color effectiveColor = shadowScale >= 0.999
           ? shadow.color

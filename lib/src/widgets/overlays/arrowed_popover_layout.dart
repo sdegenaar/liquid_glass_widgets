@@ -39,6 +39,27 @@ class ArrowedPopoverLayout {
 
   /// Padding that insets child content out of the arrow protrusion region.
   final EdgeInsets contentPadding;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ArrowedPopoverLayout &&
+          other.arrowDirection == arrowDirection &&
+          other.outerRect == outerRect &&
+          other.bodyRect == bodyRect &&
+          other.arrowCenter == arrowCenter &&
+          other.arrowTipAlignment == arrowTipAlignment &&
+          other.contentPadding == contentPadding);
+
+  @override
+  int get hashCode => Object.hash(
+        arrowDirection,
+        outerRect,
+        bodyRect,
+        arrowCenter,
+        arrowTipAlignment,
+        contentPadding,
+      );
 }
 
 /// Resolves a [GlassPopoverArrowEdge] to a physical [AxisDirection] given

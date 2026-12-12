@@ -540,5 +540,145 @@ void main() {
         expect(optOutContainer.settings?.shadowElevation, 0.0);
       },
     );
+
+    testWidgets(
+      'preserves integral arrow clip on standard and minimal quality tiers '
+      '(toOutlinedBorder regression) and applies calibrated iOS 27 frost + clipExpansion',
+      (tester) async {
+        // Direct shape contract: toOutlinedBorder() must keep the arrow cutout
+        // and getInnerPath() must stay horizontally centred on arrowCenter.
+        const shape = LiquidArrowedRoundedSuperellipse(
+          borderRadius: 32.0,
+          arrowDirection: AxisDirection.up,
+          arrowCenter: 120.0,
+        );
+        const rect = Rect.fromLTWH(0, 0, 240, 153);
+        expect(identical(shape.toOutlinedBorder(), shape), isTrue);
+        final borderPath = shape.toOutlinedBorder().getOuterPath(rect);
+        expect(borderPath.contains(const Offset(120, 4)), isTrue);
+        expect(borderPath.contains(const Offset(16, 4)), isFalse);
+        expect(borderPath.contains(const Offset(224, 4)), isFalse);
+
+        final innerPath = shape
+            .copyWith(side: const BorderSide(width: 2.0))
+            .getInnerPath(rect);
+        expect(innerPath.contains(const Offset(120, 6)), isTrue);
+        expect(innerPath.contains(const Offset(16, 6)), isFalse);
+
+        // Widget tree contract across standard & minimal: ClipPath clips with
+        // LiquidArrowedRoundedSuperellipse (never plain RoundedSuperellipseBorder),
+        // and default iOS 27 settings get frost=12 + clipExpansion=14.
+        for (final quality in const [
+          GlassQuality.standard,
+          GlassQuality.minimal,
+        ]) {
+          final controller = GlassPopoverController();
+          await tester.pumpWidget(
+            buildTestApp(
+              brightness: Brightness.light,
+              child: Center(
+                child: GlassPopover(
+                  showArrow: true,
+                  arrowEdge: GlassPopoverArrowEdge.top,
+                  controller: controller,
+                  quality: quality,
+                  popoverWidth: 240,
+                  popoverHeight: 140,
+                  trigger: const Text('Trigger'),
+                  contentBuilder: (_, __) => const Text('Body'),
+                ),
+              ),
+            ),
+          );
+          controller.open();
+          await tester.pumpAndSettle();
+
+          final container = tester.widget<GlassContainer>(
+            find.byWidgetPredicate(
+              (w) =>
+                  w is GlassContainer &&
+                  w.shape is LiquidArrowedRoundedSuperellipse,
+            ),
+          );
+          expect(container.settings?.frost, 12.0);
+          expect(container.clipExpansion, const EdgeInsets.all(14));
+
+          final arrowClips = find.byWidgetPredicate(
+            (w) =>
+                w is ClipPath &&
+                w.clipper is ShapeBorderClipper &&
+                (w.clipper! as ShapeBorderClipper).shape
+                    is LiquidArrowedRoundedSuperellipse,
+          );
+          expect(
+            arrowClips,
+            findsAtLeastNWidgets(1),
+            reason: '$quality must clip with LiquidArrowedRoundedSuperellipse',
+          );
+
+          controller.close();
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      're-anchors open arrowed popover when viewport metrics change',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(402, 874);
+        addTearDown(tester.view.reset);
+
+        final controller = GlassPopoverController();
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassTheme(
+              data: const GlassThemeData(brightness: Brightness.light),
+              child: Align(
+                alignment: Alignment.center,
+                child: GlassPopover(
+                  showArrow: true,
+                  controller: controller,
+                  popoverWidth: 220,
+                  popoverHeight: 120,
+                  trigger: const SizedBox(
+                    width: 80,
+                    height: 44,
+                    child: Center(child: Text('Anchor')),
+                  ),
+                  contentBuilder: (_, __) => const Text('ReanchorBody'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        controller.open();
+        await tester.pumpAndSettle();
+
+        final beforeRect = tester.getRect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          ),
+        );
+        expect(beforeRect.center.dx, closeTo(201.0, 1.0));
+
+        // Simulate device rotation / split-view resize to landscape.
+        tester.view.physicalSize = const Size(874, 402);
+        await tester.pump();
+        await tester.pumpAndSettle();
+
+        final afterRect = tester.getRect(
+          find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          ),
+        );
+        expect(afterRect.center.dx, closeTo(437.0, 1.0));
+      },
+    );
   });
 }
