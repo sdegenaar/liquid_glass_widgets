@@ -547,6 +547,15 @@ class AdaptiveGlass extends StatelessWidget {
 
     final shadows = baseSettings.effectiveShadow;
     final borderRadius = _borderRadiusFromShape(shape);
+    final Decoration shadowDecoration = borderRadius != null
+        ? BoxDecoration(
+            borderRadius: borderRadius,
+            boxShadow: shadows,
+          )
+        : ShapeDecoration(
+            shape: shape,
+            shadows: shadows,
+          );
 
     return Stack(
       fit: StackFit.passthrough,
@@ -565,10 +574,7 @@ class AdaptiveGlass extends StatelessWidget {
                 clipBehavior: Clip.antiAlias,
                 clipper: _InverseShapeClipper(shape),
                 child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: borderRadius,
-                    boxShadow: shadows,
-                  ),
+                  decoration: shadowDecoration,
                 ),
               ),
             ),
@@ -655,8 +661,8 @@ class _InverseShapeClipper extends CustomClipper<Path> {
     final shapePath = shape.getOuterPath(rect);
 
     // Create an outer rect that encompasses the entire shadow blur radius
-    // 50px is plenty for our 12px max blur radius.
-    final outerRect = rect.inflate(50.0);
+    // (including wide 16pt-sigma popover shadows with 8pt offset).
+    final outerRect = rect.inflate(72.0);
 
     // Subtract the shape from the outer bounds, leaving a hole in the middle.
     // Uses the winding rule (evenOdd) to avoid buggy CPU boolean path operations on Impeller.
@@ -1165,11 +1171,24 @@ class _SpecularRimPainter extends CustomPainter {
     // Draw strokes along deflated paths so the stroke outer edge coincides
     // with the shape boundary and stays strictly inside bounds. This eliminates
     // coincident-edge anti-aliasing conflict with _ShapeClip during scaling/transforms.
-    final path1 = shape.getOuterPath(
-      bounds.width > w1 * 2 && bounds.height > w1 * 2
-          ? bounds.deflate(w1 / 2)
-          : bounds,
-    );
+    Path insetPath(double strokeWidth) {
+      final inset = strokeWidth / 2;
+      if (bounds.width <= strokeWidth * 2 || bounds.height <= strokeWidth * 2) {
+        return shape.getOuterPath(bounds);
+      }
+      final deflated = bounds.deflate(inset);
+      if (shape case final LiquidArrowedRoundedSuperellipse arrowed) {
+        return arrowed
+            .copyWith(
+              borderRadius: math.max(0.0, arrowed.borderRadius - inset),
+              arrowCenter: arrowed.arrowCenter - inset,
+            )
+            .getOuterPath(deflated);
+      }
+      return shape.getOuterPath(deflated);
+    }
+
+    final path1 = insetPath(w1);
     canvas.drawPath(
       path1,
       Paint()
@@ -1180,11 +1199,7 @@ class _SpecularRimPainter extends CustomPainter {
         ..strokeWidth = w1,
     );
 
-    final path2 = shape.getOuterPath(
-      bounds.width > w2 * 2 && bounds.height > w2 * 2
-          ? bounds.deflate(w2 / 2)
-          : bounds,
-    );
+    final path2 = insetPath(w2);
     canvas.drawPath(
       path2,
       Paint()

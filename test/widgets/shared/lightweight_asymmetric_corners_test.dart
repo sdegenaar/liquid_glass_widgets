@@ -144,7 +144,8 @@ void main() {
         LiquidVerticalRoundedSuperellipse(:final topRadius) =>
           topRadius.isFinite && topRadius <= 0,
         LiquidRoundedRectangle(:final borderRadius) ||
-        LiquidRoundedSuperellipse(:final borderRadius) =>
+        LiquidRoundedSuperellipse(:final borderRadius) ||
+        LiquidArrowedRoundedSuperellipse(:final borderRadius) =>
           borderRadius.isFinite && borderRadius <= 0,
         LiquidOval() => false,
       };

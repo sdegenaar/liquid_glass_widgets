@@ -83,6 +83,7 @@ void main() {
     // sceneSDF() evaluations in the deep flat interior (where normal.xy == 0 and
     // rimDist == uThickness) and far exterior (> 2 px outside AA rim).
     bool unitGradBound = (numShapes == 1) && (uShapeData[0] != 2.0) &&
+                         (uShapeData[0] != 4.0) &&
                          (uShapeData[5] == uShapeData[6]);
     if (unitGradBound && uThickness > 0.0 && sd < -(uThickness + edgePad + smoothing)) {
         fragColor = encodeGeometryData(vec2(0.0), uThickness, uThickness, 1.0);

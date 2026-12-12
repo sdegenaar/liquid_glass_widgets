@@ -213,4 +213,74 @@ void main() {
     matte.dispose();
     analyticalLayer.dispose();
   });
+
+  test(
+      'single-shadow opacity animation reuses one unit-alpha baked texture '
+      'and matches live shadow pixels', () async {
+    final matte = _matte();
+    final layer = _layer(const <BoxShadow>[
+      BoxShadow(
+        color: Color.fromRGBO(0, 0, 0, 0.05),
+        blurRadius: 16,
+        offset: Offset(0, 8),
+      ),
+    ]);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    // Frame 1: live, Frame 2: bakes unit-alpha shadow texture once.
+    layer
+      ..debugPaintShadows(canvas, _offset, matte, _bounds)
+      ..debugPaintShadows(canvas, _offset, matte, _bounds);
+    final baked = layer.debugBakedShadow;
+    expect(baked, isNotNull);
+
+    // Simulate a 10-frame GlassMaterializeScope visibility fade (alpha ticks
+    // every frame while blurRadius/offset/RGB stay fixed): zero re-bakes.
+    for (var step = 1; step <= 10; step++) {
+      final alpha = 0.02 * step;
+      layer
+        ..shadows = <BoxShadow>[
+          BoxShadow(
+            color: Color.fromRGBO(0, 0, 0, alpha),
+            blurRadius: 16,
+            offset: const Offset(0, 8),
+          ),
+        ]
+        ..debugPaintShadows(canvas, _offset, matte, _bounds);
+      expect(
+        identical(layer.debugBakedShadow, baked),
+        isTrue,
+        reason: 'step $step must reuse the unit-alpha baked shadow texture',
+      );
+    }
+
+    // Verify rendered pixels at alpha = 0.14 match live _drawShadows within 1 LSB.
+    const testShadow = <BoxShadow>[
+      BoxShadow(
+        color: Color.fromRGBO(0, 0, 0, 0.14),
+        blurRadius: 16,
+        offset: Offset(0, 8),
+      ),
+    ];
+    final live = await _render((c) {
+      _layer(testShadow).debugPaintShadows(c, _offset, matte, _bounds);
+    });
+    layer.shadows = testShadow;
+    final bakedOut = await _render((c) {
+      layer.debugPaintShadows(c, _offset, matte, _bounds);
+    });
+    expect(identical(layer.debugBakedShadow, baked), isTrue);
+
+    var worst = 0;
+    for (var i = 0; i < live.length; i++) {
+      final d = (live[i] - bakedOut[i]).abs();
+      if (d > worst) worst = d;
+    }
+    expect(worst, lessThanOrEqualTo(1), reason: 'per channel out of 255');
+
+    recorder.endRecording().dispose();
+    matte.dispose();
+    layer.dispose();
+  });
 }

@@ -1109,6 +1109,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         isAsymmetric = true;
       case LiquidRoundedRectangle(:final borderRadius):
       case LiquidRoundedSuperellipse(:final borderRadius):
+      case LiquidArrowedRoundedSuperellipse(:final borderRadius):
         cornerRadius =
             GlassDefaults.safeRadius(borderRadius).clamp(0.0, maxRadius);
       case LiquidOval():
