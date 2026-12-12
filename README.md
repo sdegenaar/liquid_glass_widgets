@@ -255,7 +255,7 @@ GlassScaffold(
 )
 ```
 
-- **Pinned Navigation Chrome (`GlassNavigationShell` + `GlassAppBar.pinned`)**: Keeps bars pinned across route pushes with matching item morphs, bezel-clipped transitions, and iOS-style long-press back-button navigation history menus. See [`docs/GLASS_NAVIGATION_TRANSITION.md`](docs/GLASS_NAVIGATION_TRANSITION.md).
+- **Pinned Navigation Chrome (`GlassNavigationShell` + `GlassAppBar.pinned`)**: Keeps bars pinned across route pushes with matching item morphs, priority-based horizontal overflow (`GlassBarItem.visibilityPriority`), bezel-clipped transitions, and iOS-style long-press back-button navigation history menus. See [`docs/GLASS_NAVIGATION_TRANSITION.md`](docs/GLASS_NAVIGATION_TRANSITION.md).
 - **Content-Aware Brightness**: Enable `contentAwareBrightness: true` on `GlassScaffold` and `adaptiveBrightness: true` on `GlassTabBar.bottom` to flip bar foregrounds automatically over light and dark scrolling content.
 
 ---

@@ -106,6 +106,33 @@ enum GlassBarItemAxisBehavior {
   verticalPreferred,
 }
 
+/// Relative priority controlling which pinned navigation-bar items remain
+/// visible when horizontal space is constrained.
+///
+/// Mirrors UIKit's `UIBarButtonItem.VisibilityPriority` (`low`, `standard`,
+/// `high`) and SwiftUI's `ToolbarItemVisibilityPriority`. Items with lower
+/// priority collapse into the bar's trailing `•••` overflow menu before items
+/// with higher priority.
+///
+/// Within a single priority tier, items closest to the centre of the bar are
+/// evicted first from whichever cluster (leading or trailing) is currently
+/// wider, breaking ties in favour of the trailing cluster. The automatic back
+/// button is always preserved.
+enum GlassBarItemVisibilityPriority {
+  /// Collapsed first when horizontal bar space is constrained.
+  ///
+  /// Passive [GlassBarItem.custom] items (those without an `onTap` callback)
+  /// are omitted when they overflow at this priority because they cannot be
+  /// represented as menu actions.
+  low,
+
+  /// Default preservation priority for pinned bar items.
+  standard,
+
+  /// Preserved longest when horizontal bar space is constrained.
+  high,
+}
+
 /// A single item in a pinned navigation-bar cluster.
 ///
 /// Mirrors UIKit's `UIBarButtonItem`: items are declared as **data**, and the
@@ -152,6 +179,7 @@ sealed class GlassBarItem {
     GlassBarItemStyle style,
     Color? tintColor,
     GlassBarItemAxisBehavior axisBehavior,
+    GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarIconItem;
 
   /// A text button inside the pinned cluster, mirroring
@@ -192,6 +220,7 @@ sealed class GlassBarItem {
     Color? tintColor,
     TextStyle? textStyle,
     GlassBarItemAxisBehavior axisBehavior,
+    GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarTextItem;
 
   /// An arbitrary widget inside the pinned cluster.
@@ -223,6 +252,7 @@ sealed class GlassBarItem {
     GlassBarItemStyle style,
     Color? tintColor,
     GlassBarItemAxisBehavior axisBehavior,
+    GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarCustomItem;
 
   /// An icon that opens a [GlassMenu] pull-down, mirroring
@@ -253,6 +283,7 @@ sealed class GlassBarItem {
     Color? tintColor,
     GlassBarItemAxisBehavior axisBehavior,
     bool useRootOverlay,
+    GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarMenuItem;
 
   /// An icon whose tap presents a `GlassModalSheet` that morphs out of the
@@ -291,6 +322,7 @@ sealed class GlassBarItem {
     GlassBarItemStyle style,
     Color? tintColor,
     GlassBarItemAxisBehavior axisBehavior,
+    GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarSheetItem;
 
   /// Splits the shared glass background, mirroring SwiftUI's
@@ -319,6 +351,7 @@ sealed class GlassBarActionItem extends GlassBarItem {
     this.style = GlassBarItemStyle.plain,
     this.tintColor,
     this.axisBehavior = GlassBarItemAxisBehavior.automatic,
+    this.visibilityPriority = GlassBarItemVisibilityPriority.standard,
   })  : assert(
           style != GlassBarItemStyle.prominent ||
               background != GlassBarItemBackground.shared,
@@ -402,6 +435,16 @@ sealed class GlassBarActionItem extends GlassBarItem {
   /// [GlassNavigationShell] has resolved a strip.
   final GlassBarItemAxisBehavior axisBehavior;
 
+  /// Relative priority used when a horizontal pinned navigation bar runs out
+  /// of width and collapses items into its trailing `•••` overflow menu.
+  ///
+  /// Defaults to [GlassBarItemVisibilityPriority.standard]. Lower-priority
+  /// items overflow before higher-priority items. Passive [GlassBarItem.custom]
+  /// items (no `onTap` callback) are only dropped when set to
+  /// [GlassBarItemVisibilityPriority.low]; at [GlassBarItemVisibilityPriority.standard]
+  /// or [GlassBarItemVisibilityPriority.high] they remain in place.
+  final GlassBarItemVisibilityPriority visibilityPriority;
+
   /// Whether this item goes into the vertical strip where there is one.
   ///
   /// Resolves [GlassBarItemAxisBehavior.automatic] by kind: icons, menus and
@@ -441,6 +484,7 @@ final class GlassBarIconItem extends GlassBarActionItem {
     super.style,
     super.tintColor,
     super.axisBehavior,
+    super.visibilityPriority,
   });
 
   /// The icon widget, typically an [Icon].
@@ -468,6 +512,7 @@ final class GlassBarTextItem extends GlassBarActionItem {
     super.tintColor,
     this.textStyle,
     super.axisBehavior,
+    super.visibilityPriority,
   });
 
   /// The visible label displayed inside the bar capsule.
@@ -505,6 +550,7 @@ final class GlassBarCustomItem extends GlassBarActionItem {
     super.style,
     super.tintColor,
     super.axisBehavior,
+    super.visibilityPriority,
   }) : super(onTap: onTap ?? GlassBarActionItem._noOp);
 
   /// The widget rendered inside the cluster, measured at its intrinsic width.
@@ -533,6 +579,7 @@ final class GlassBarMenuItem extends GlassBarActionItem {
     super.tintColor,
     super.axisBehavior,
     this.useRootOverlay = false,
+    super.visibilityPriority,
   }) : super(onTap: GlassBarActionItem._noOp);
 
   /// The icon widget, typically an [Icon]. Conventionally an ellipsis.
@@ -582,6 +629,7 @@ final class GlassBarSheetItem extends GlassBarActionItem {
     super.style,
     super.tintColor,
     super.axisBehavior,
+    super.visibilityPriority,
   }) : super(onTap: GlassBarActionItem._noOp);
 
   /// The icon widget, typically an [Icon].
