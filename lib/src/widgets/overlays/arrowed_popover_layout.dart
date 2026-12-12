@@ -83,12 +83,22 @@ AxisDirection resolvePopoverArrowDirection(
 /// Computes the resting geometry of an arrowed `GlassPopover` relative to
 /// [anchorRect] within [screenSize] and [safeAreaInsets].
 ///
-/// When [preferredEdge] is `null`, candidates are evaluated strictly in
-/// `above → below → right → left` order (arrow on `down → up → left → right`
-/// edge of the popover). If no side fits completely inside the safe bounds, the
-/// side with the greatest primary-axis surplus is chosen (breaking ties in the
-/// same priority order) and the popover clamps into the safe area when
-/// [autoAdjustToScreen] is `true`.
+/// Placement order:
+/// - When [preferredEdge] is `null`, candidates are evaluated strictly in
+///   `above → below → right → left` order (arrow on `down → up → left → right`
+///   edge of the popover).
+/// - When [preferredEdge] is non-null and [autoAdjustToScreen] is `true`,
+///   [preferredEdge] is honored whenever it fits inside the safe bounds; if
+///   constrained (for example near a screen edge, after rotation, or when the
+///   keyboard opens), candidates fall back in `preferred → opposite →
+///   cross-axis` order so the popover never covers its trigger or collapses.
+/// - When [preferredEdge] is non-null and [autoAdjustToScreen] is `false`,
+///   [preferredEdge] is strictly locked with no flipping or screen clamping.
+///
+/// If no candidate side fits completely inside the safe bounds while
+/// [autoAdjustToScreen] is `true`, the side with the greatest primary-axis
+/// surplus is chosen (breaking ties in candidate order) and the popover clamps
+/// into the safe area.
 ArrowedPopoverLayout computeArrowedPopoverLayout({
   required Rect anchorRect,
   required Size bodySize,
@@ -115,50 +125,71 @@ ArrowedPopoverLayout computeArrowedPopoverLayout({
   final safeWidth = hasFiniteWidth ? safeRight - safeLeft : double.infinity;
   final safeHeight = hasFiniteHeight ? safeBottom - safeTop : double.infinity;
 
+  double surplusFor(AxisDirection candidate) => switch (candidate) {
+        AxisDirection.down => (hasFiniteHeight
+                ? anchorRect.top - arrowTipGap - safeTop
+                : double.infinity) -
+            (bodySize.height + arrowHeight),
+        AxisDirection.up => (hasFiniteHeight
+                ? safeBottom - (anchorRect.bottom + arrowTipGap)
+                : double.infinity) -
+            (bodySize.height + arrowHeight),
+        AxisDirection.left => (hasFiniteWidth
+                ? safeRight - (anchorRect.right + arrowTipGap)
+                : double.infinity) -
+            (bodySize.width + arrowHeight),
+        AxisDirection.right => (hasFiniteWidth
+                ? anchorRect.left - arrowTipGap - safeLeft
+                : double.infinity) -
+            (bodySize.width + arrowHeight),
+      };
+
   final AxisDirection direction;
-  if (preferredEdge != null) {
+  if (preferredEdge != null && !autoAdjustToScreen) {
     direction = resolvePopoverArrowDirection(preferredEdge, textDirection);
   } else {
-    // Auto-placement priority: above -> below -> right -> left.
-    final spaceAbove = hasFiniteHeight
-        ? anchorRect.top - arrowTipGap - safeTop
-        : double.infinity;
-    final spaceBelow = hasFiniteHeight
-        ? safeBottom - (anchorRect.bottom + arrowTipGap)
-        : double.infinity;
-    final spaceRight = hasFiniteWidth
-        ? safeRight - (anchorRect.right + arrowTipGap)
-        : double.infinity;
-    final spaceLeft = hasFiniteWidth
-        ? anchorRect.left - arrowTipGap - safeLeft
-        : double.infinity;
-
-    final needV = bodySize.height + arrowHeight;
-    final needH = bodySize.width + arrowHeight;
-
-    if (spaceAbove >= needV) {
-      direction = AxisDirection.down; // popover above anchor
-    } else if (spaceBelow >= needV) {
-      direction = AxisDirection.up; // popover below anchor
-    } else if (spaceRight >= needH) {
-      direction = AxisDirection.left; // popover right of anchor
-    } else if (spaceLeft >= needH) {
-      direction = AxisDirection.right; // popover left of anchor
-    } else {
-      final candidates = <(AxisDirection, double)>[
-        (AxisDirection.down, spaceAbove - needV),
-        (AxisDirection.up, spaceBelow - needV),
-        (AxisDirection.left, spaceRight - needH),
-        (AxisDirection.right, spaceLeft - needH),
+    // Default auto-placement priority: above -> below -> right -> left.
+    const defaultOrder = <AxisDirection>[
+      AxisDirection.down,
+      AxisDirection.up,
+      AxisDirection.left,
+      AxisDirection.right,
+    ];
+    final List<AxisDirection> order;
+    if (preferredEdge != null) {
+      final preferred =
+          resolvePopoverArrowDirection(preferredEdge, textDirection);
+      final opposite = flipAxisDirection(preferred);
+      order = <AxisDirection>[
+        preferred,
+        opposite,
+        for (final candidate in defaultOrder)
+          if (candidate != preferred && candidate != opposite) candidate,
       ];
-      var best = candidates.first;
-      for (var i = 1; i < candidates.length; i++) {
-        if (candidates[i].$2 > best.$2) {
-          best = candidates[i];
+    } else {
+      order = defaultOrder;
+    }
+
+    AxisDirection? fitting;
+    var best = order.first;
+    var bestSurplus = surplusFor(best);
+    if (bestSurplus >= 0.0) {
+      fitting = best;
+    } else {
+      for (var i = 1; i < order.length; i++) {
+        final candidate = order[i];
+        final surplus = surplusFor(candidate);
+        if (surplus >= 0.0) {
+          fitting = candidate;
+          break;
+        }
+        if (surplus > bestSurplus) {
+          best = candidate;
+          bestSurplus = surplus;
         }
       }
-      direction = best.$1;
     }
+    direction = fitting ?? best;
   }
 
   final isVertical =

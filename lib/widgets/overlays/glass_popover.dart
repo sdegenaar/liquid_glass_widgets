@@ -281,7 +281,13 @@ class GlassPopover extends StatefulWidget {
   /// [showArrow] is `true`.
   ///
   /// When `null` (the default), the popover automatically selects the best
-  /// placement in `above → below → right → left` priority order. Ignored when
+  /// placement in `above → below → right → left` priority order.
+  ///
+  /// When non-null and [autoAdjustToScreen] is `true`, this edge is honored
+  /// whenever it fits within safe bounds and automatically flips
+  /// (`preferred → opposite → cross-axis`) if constrained near a screen edge,
+  /// after rotation, or above a keyboard. Set [autoAdjustToScreen] to `false`
+  /// to strictly lock [arrowEdge] with no flipping or clamping. Ignored when
   /// [showArrow] is `false`.
   final GlassPopoverArrowEdge? arrowEdge;
 

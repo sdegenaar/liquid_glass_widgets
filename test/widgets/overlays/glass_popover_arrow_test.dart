@@ -141,6 +141,60 @@ void main() {
       expect(layout.outerRect.top, greaterThanOrEqualTo(10.0));
       expect(layout.outerRect.bottom, lessThanOrEqualTo(250.0));
     });
+
+    test(
+        'flips explicit preferredEdge in preferred -> opposite -> cross-axis order '
+        'when autoAdjustToScreen is true, and locks strictly when false', () {
+      // 1. preferredEdge = bottom (popover above) near top -> flips to up (below).
+      const topAnchor = Rect.fromLTWH(161, 80, 80, 44);
+      final flippedV = computeArrowedPopoverLayout(
+        anchorRect: topAnchor,
+        bodySize: bodySize,
+        screenSize: screenSize,
+        safeAreaInsets: safeInsets,
+        textDirection: TextDirection.ltr,
+        preferredEdge: GlassPopoverArrowEdge.bottom,
+      );
+      expect(flippedV.arrowDirection, AxisDirection.up);
+      expect(flippedV.outerRect.top, closeTo(topAnchor.bottom, 0.01));
+
+      // 2. preferredEdge = leading (popover right in LTR) near right edge -> flips to right (popover left).
+      const rightAnchor = Rect.fromLTWH(346, 415, 44, 44);
+      final flippedH = computeArrowedPopoverLayout(
+        anchorRect: rightAnchor,
+        bodySize: bodySize,
+        screenSize: screenSize,
+        safeAreaInsets: safeInsets,
+        textDirection: TextDirection.ltr,
+        preferredEdge: GlassPopoverArrowEdge.leading,
+      );
+      expect(flippedH.arrowDirection, AxisDirection.right);
+      expect(flippedH.outerRect.right, closeTo(rightAnchor.left, 0.01));
+
+      // 3. Both preferred (bottom) and opposite (top) blocked vertically -> falls back to cross-axis (left -> popover right).
+      final crossFallback = computeArrowedPopoverLayout(
+        anchorRect: const Rect.fromLTWH(16, 88, 44, 44),
+        bodySize: const Size(180, 140),
+        screenSize: const Size(500, 220),
+        safeAreaInsets: const EdgeInsets.all(10),
+        textDirection: TextDirection.ltr,
+        preferredEdge: GlassPopoverArrowEdge.bottom,
+      );
+      expect(crossFallback.arrowDirection, AxisDirection.left);
+
+      // 4. autoAdjustToScreen: false strictly locks preferredEdge without flipping or clamping.
+      final locked = computeArrowedPopoverLayout(
+        anchorRect: topAnchor,
+        bodySize: bodySize,
+        screenSize: screenSize,
+        safeAreaInsets: safeInsets,
+        textDirection: TextDirection.ltr,
+        preferredEdge: GlassPopoverArrowEdge.bottom,
+        autoAdjustToScreen: false,
+      );
+      expect(locked.arrowDirection, AxisDirection.down);
+      expect(locked.outerRect.bottom, closeTo(topAnchor.top, 0.01));
+    });
   });
 
   group('LiquidArrowedRoundedSuperellipse', () {
@@ -678,6 +732,100 @@ void main() {
           ),
         );
         expect(afterRect.center.dx, closeTo(437.0, 1.0));
+      },
+    );
+
+    testWidgets(
+      'auto-flips explicit arrowEdge away from screen edge without covering trigger, '
+      'and honors strict lock when autoAdjustToScreen is false',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(402, 874);
+        addTearDown(tester.view.reset);
+
+        // Trigger pinned near top edge with preferred arrowEdge: bottom (above).
+        final flipController = GlassPopoverController();
+        await tester.pumpWidget(
+          buildTestApp(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 76),
+                child: GlassPopover(
+                  showArrow: true,
+                  arrowEdge: GlassPopoverArrowEdge.bottom,
+                  controller: flipController,
+                  popoverWidth: 240,
+                  popoverHeight: 140,
+                  trigger: const SizedBox(
+                    width: 80,
+                    height: 44,
+                    child: Center(child: Text('TopAnchor')),
+                  ),
+                  contentBuilder: (_, __) => const Text('FlippedBody'),
+                ),
+              ),
+            ),
+          ),
+        );
+        flipController.open();
+        await tester.pumpAndSettle();
+
+        final flippedContainer = tester.widget<GlassContainer>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          ),
+        );
+        final flippedShape =
+            flippedContainer.shape as LiquidArrowedRoundedSuperellipse;
+        expect(flippedShape.arrowDirection, AxisDirection.up);
+        final triggerRect = tester.getRect(find.text('TopAnchor'));
+        final popoverRect = tester.getRect(find.byWidget(flippedContainer));
+        expect(popoverRect.top, greaterThanOrEqualTo(triggerRect.bottom - 15));
+        flipController.close();
+        await tester.pumpAndSettle();
+
+        // With autoAdjustToScreen: false, the explicit arrowEdge is strictly locked.
+        final lockController = GlassPopoverController();
+        await tester.pumpWidget(
+          buildTestApp(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(top: 76),
+                child: GlassPopover(
+                  showArrow: true,
+                  arrowEdge: GlassPopoverArrowEdge.bottom,
+                  autoAdjustToScreen: false,
+                  controller: lockController,
+                  popoverWidth: 240,
+                  popoverHeight: 140,
+                  trigger: const SizedBox(
+                    width: 80,
+                    height: 44,
+                    child: Center(child: Text('TopAnchor')),
+                  ),
+                  contentBuilder: (_, __) => const Text('LockedBody'),
+                ),
+              ),
+            ),
+          ),
+        );
+        lockController.open();
+        await tester.pumpAndSettle();
+
+        final lockedContainer = tester.widget<GlassContainer>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          ),
+        );
+        final lockedShape =
+            lockedContainer.shape as LiquidArrowedRoundedSuperellipse;
+        expect(lockedShape.arrowDirection, AxisDirection.down);
       },
     );
   });
