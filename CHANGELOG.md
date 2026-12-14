@@ -1,3 +1,9 @@
+# 1.30.0 (Unreleased)
+
+## Features
+
+- **`GlassPalettePicker` (`Picker(.palette)`) & `GlassColorWell` (`ColorPicker` / `UIColorWell`):** Added `GlassPalettePicker<T>` (`GlassPaletteOption.color`, `.icon`, `.custom`) for horizontal `54 pt` colour-swatch and icon rows inside `GlassMenu` and `GlassContextMenu` with iOS 27 selection plates, continuous slide-to-select scrubbing, and automatic `GlassSegmentedControl` fallback outside menus (`GlassPaletteStyle.automatic` / `.palette` / `.segmented`). Added `GlassColorWell`, a circular iOS 27 chromatic-ring swatch trigger (`28 pt` ring in a `44 pt` glass platter, adapting to `GlassSurfaceStyle.solid` inside grouped lists) with alpha checkerboard support and built-in arrowed `GlassPopover` pairing via `popoverBuilder`.
+
 # 1.29.0
 
 Adds directional arrowed `GlassPopover` presentation calibrated to live iOS 27 (`showArrow` / `arrowEdge`), priority-based horizontal overflow collapsing for pinned navigation bars (`GlassBarItem.visibilityPriority`), and fixes Web CanvasKit `LiquidOval` circular clipping and `LightweightLiquidGlass` shape clip preservation.
