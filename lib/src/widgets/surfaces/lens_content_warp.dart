@@ -64,20 +64,26 @@ class LensContentWarp extends StatefulWidget {
 
   /// Loads the shader program. Safe to call more than once.
   static Future<void> preWarm() {
-    if (_program != null) return Future.value();
-    return _loading ??= () async {
+    if (_program != null) return Future<void>.value();
+    if (_loading case final pending?) return pending;
+    final load = _load();
+    _loading = load;
+    load.whenComplete(() {
+      if (identical(_loading, load)) _loading = null;
+    });
+    return load;
+  }
+
+  static Future<void> _load() async {
+    try {
+      _program = await ui.FragmentProgram.fromAsset(_assetPath);
+    } catch (_) {
       try {
-        _program = await ui.FragmentProgram.fromAsset(_assetPath);
-      } catch (_) {
-        try {
-          _program = await ui.FragmentProgram.fromAsset(_testAssetPath);
-        } catch (e) {
-          debugPrint('[LensContentWarp] Pre-warm failed: $e');
-        }
-      } finally {
-        _loading = null;
+        _program = await ui.FragmentProgram.fromAsset(_testAssetPath);
+      } catch (e) {
+        debugPrint('[LensContentWarp] Pre-warm failed: $e');
       }
-    }();
+    }
   }
 
   /// Test hook overriding `ImageFilter.isShaderFilterSupported` for `GlassMenu`
@@ -109,7 +115,21 @@ class _LensContentWarpState extends State<LensContentWarp> {
   @override
   void initState() {
     super.initState();
-    if (!LensContentWarp.isReady && ui.ImageFilter.isShaderFilterSupported) {
+    _ensureShaderLoaded();
+  }
+
+  @override
+  void didUpdateWidget(covariant LensContentWarp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.optics.enabled && widget.optics.enabled) {
+      _ensureShaderLoaded();
+    }
+  }
+
+  void _ensureShaderLoaded() {
+    if (widget.optics.enabled &&
+        !LensContentWarp.isReady &&
+        ui.ImageFilter.isShaderFilterSupported) {
       LensContentWarp.preWarm().then((_) {
         if (mounted && LensContentWarp.isReady) setState(() {});
       });

@@ -23,10 +23,17 @@ import 'widgets/effects/progressive_blur.dart';
 ///
 /// ## Setup
 ///
+/// Every glass widget lazily compiles its fragment shaders on first mount with
+/// a calibrated fallback frame and zero subtree remounts, so basic apps can
+/// drop glass widgets straight into `runApp()` without calling [initialize].
+///
+/// For zero first-frame shader transition on iOS/macOS, call [initialize] in
+/// `main()` before `runApp()` to pre-warm shaders in parallel:
+///
 /// ```dart
 /// void main() async {
 ///   WidgetsFlutterBinding.ensureInitialized();
-///   await LiquidGlassWidgets.initialize(); // pre-warms shaders
+///   await LiquidGlassWidgets.initialize(); // optional startup pre-warm
 ///
 ///   runApp(LiquidGlassWidgets.wrap(
 ///     child: const MyApp(),
@@ -64,10 +71,15 @@ class LiquidGlassWidgets {
 
   // ── initialize() ───────────────────────────────────────────────────────────
 
-  /// Initializes platform-level resources for the Liquid Glass library.
+  /// Optionally pre-warms platform-level resources for the Liquid Glass library.
   ///
-  /// **Responsibility**: async platform / engine setup only. Call once in
-  /// `main()` before [runApp]. All behavioral configuration belongs in [wrap].
+  /// **Optional optimization**: every glass widget lazily compiles its shaders
+  /// on first mount (rendering a calibrated fallback frame with zero Element
+  /// subtree remounts until ready), so omitting [initialize] works cleanly out
+  /// of the box. Calling [initialize] once in `main()` before [runApp] avoids
+  /// that first-frame fallback transition on supported platforms and registers
+  /// the debug performance monitor. All behavioral configuration belongs in
+  /// [wrap].
   ///
   /// ```dart
   /// void main() async {

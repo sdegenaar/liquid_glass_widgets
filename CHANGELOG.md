@@ -1,3 +1,9 @@
+# 1.30.0 (Unreleased)
+
+## Features
+
+- **Zero-boilerplate lazy shader initialization:** Glass widgets now render cleanly on first mount even without calling `LiquidGlassWidgets.initialize()` in `main()`. While shaders compile asynchronously, surfaces display a calibrated translucent fallback and upgrade in place without remounting child widget subtrees or losing state. `LiquidGlassWidgets.initialize()` remains available as an optional startup pre-warm (preserving Android `GlassWarmUpMode.auto` deferral) to avoid the first-frame transition on iOS and macOS.
+
 # 1.29.0
 
 Adds directional arrowed `GlassPopover` presentation calibrated to live iOS 27 (`showArrow` / `arrowEdge`), priority-based horizontal overflow collapsing for pinned navigation bars (`GlassBarItem.visibilityPriority`), and fixes Web CanvasKit `LiquidOval` circular clipping and `LightweightLiquidGlass` shape clip preservation.

@@ -81,7 +81,7 @@ dependencies:
 
 ### 2. Initialize & Wrap
 
-Preload shaders in `main()` and wrap your app with `LiquidGlassWidgets.wrap()`:
+Glass widgets lazily compile their shaders on first mount out of the box, so you can drop them straight into any Flutter app. For zero first-frame shader transition on iOS/macOS, optionally pre-warm shaders in `main()` and wrap your app with `LiquidGlassWidgets.wrap()`:
 
 ```dart
 import 'package:flutter/cupertino.dart';
@@ -89,7 +89,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await LiquidGlassWidgets.initialize();
+  await LiquidGlassWidgets.initialize(); // optional startup pre-warm
   runApp(LiquidGlassWidgets.wrap(child: const MyApp()));
 }
 ```

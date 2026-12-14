@@ -272,7 +272,7 @@ class _LiquidGlassLayerState extends State<LiquidGlassLayer> {
           appliedMaterializeScope: appliedScope,
           child: InheritedGeometryRenderLink(
             link: _link,
-            child: ShaderBuilder(
+            child: NullableShaderBuilder(
               assetKey: ShaderKeys.liquidGlassRender,
               (context, shader, child) => _TouchSpecularBridge(
                 renderShader: shader,
@@ -325,7 +325,7 @@ class _TouchSpecularBridge extends StatefulWidget {
     this.pushBackActive = false,
   });
 
-  final FragmentShader renderShader;
+  final FragmentShader? renderShader;
   final BackdropKey? backdropKey;
   final LiquidGlassSettings settings;
   final List<BoxShadow> shadows;
@@ -432,7 +432,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     this.pushBackActive = false,
   });
 
-  final FragmentShader renderShader;
+  final FragmentShader? renderShader;
   final BackdropKey? backdropKey;
   final LiquidGlassSettings settings;
   final List<BoxShadow> shadows;
@@ -475,6 +475,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     RenderLiquidGlassLayer renderObject,
   ) {
     renderObject
+      ..renderShader = renderShader
       ..link = link
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
       ..settings = GlassFrostBudget.apply(context, settings)
@@ -870,6 +871,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   final _frostRowsOffsetHandle = LayerHandle<OffsetLayer>();
   final _frostRowsLayerHandle = LayerHandle<ClipPathLayer>();
   final _hoistedPass1Handle = LayerHandle<_HoistMemberLayer>();
+  final _loadingClipHandle = LayerHandle<ClipPathLayer>();
+  final _loadingBlurHandle = LayerHandle<BackdropFilterLayer>();
   bool _lastFrostUsedRows = false;
   bool _wasCulledOffscreen = false;
   bool _paintedInOpacityPass = false;
@@ -1125,6 +1128,182 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   Rect? get debugUniformsPassRect => _uniformsPassRect;
 
   @override
+  void releaseLoadingFallbackLayers() {
+    _loadingBlurHandle.layer?.filter = _zeroBlurFilter;
+    _loadingBlurHandle.layer = null;
+    _loadingClipHandle.layer = null;
+  }
+
+  @override
+  void paintLoadingFallback(
+    PaintingContext context,
+    Offset offset,
+    List<(RenderLiquidGlassGeometry, List<ShapeGeometry>, Path, Matrix4)>
+        shapes,
+    Rect boundingBox,
+  ) {
+    if (!attached) return;
+    _clearHoisted();
+    _releaseBackdropLayers();
+    _paintedInOpacityPass = false;
+
+    final unionPath = Path();
+    var hasNonFlatShape = false;
+    for (final (_, shapeList, path, transform) in shapes) {
+      unionPath.addPath(path, Offset.zero, matrix4: transform.storage);
+      for (final s in shapeList) {
+        if (s.shape.effectiveRadius > 0.0) {
+          hasNonFlatShape = true;
+        }
+      }
+    }
+
+    final vis = settings.visibility.clamp(0.0, 1.0);
+    if (shadows.isNotEmpty && vis > 0.01) {
+      Rect? area;
+      for (final s in shadows) {
+        if (s.color.a <= 0) continue;
+        final c = _shadowClip(boundingBox, s);
+        area = area == null ? c : area.expandToInclude(c);
+      }
+      if (area != null) {
+        area = area.expandToInclude(boundingBox.inflate(1.0));
+        final outside = Path()
+          ..fillType = PathFillType.evenOdd
+          ..addRect(area)
+          ..addPath(unionPath, Offset.zero);
+        final canvas = context.canvas;
+        canvas.save();
+        if (offset != Offset.zero) {
+          canvas.translate(offset.dx, offset.dy);
+        }
+        canvas.clipPath(outside);
+        for (final shadow in shadows) {
+          if (shadow.color.a <= 0) continue;
+          final color = vis >= 0.999
+              ? shadow.color
+              : shadow.color.withValues(
+                  alpha: (shadow.color.a * vis).clamp(0.0, 1.0),
+                );
+          final paint = Paint()..color = color;
+          if (shadow.blurSigma > 0) {
+            paint.maskFilter = MaskFilter.blur(
+              BlurStyle.normal,
+              shadow.blurSigma,
+            );
+          }
+          canvas.save();
+          canvas.translate(shadow.offset.dx, shadow.offset.dy);
+          canvas.drawPath(unionPath, paint);
+          canvas.restore();
+        }
+        canvas.restore();
+      }
+    }
+
+    void paintBodyAndContents(PaintingContext ctx, Offset off) {
+      if (vis > 0.0) {
+        final canvas = ctx.canvas;
+        canvas.save();
+        if (off != Offset.zero) {
+          canvas.translate(off.dx, off.dy);
+        }
+        canvas.clipPath(unionPath);
+
+        final baseColor = settings.effectiveGlassColor;
+        if (settings.bodyMode == GlassBodyMode.clear) {
+          if (baseColor.a > 0) {
+            canvas.drawPath(unionPath, Paint()..color = baseColor);
+          }
+        } else {
+          final frostFloor = settings.effectiveFrost > 0
+              ? (0.14 * settings.frostOpacity * vis)
+              : 0.0;
+          final fillAlpha = math
+              .max(baseColor.a, math.max(0.10 * vis, frostFloor))
+              .clamp(0.0, 0.85);
+          if (fillAlpha > 0) {
+            canvas.drawPath(
+              unionPath,
+              Paint()..color = baseColor.withValues(alpha: fillAlpha),
+            );
+          }
+        }
+
+        final whiten = (settings.whitenStrength * vis).clamp(0.0, 1.0);
+        if (whiten > 0.005) {
+          canvas.drawPath(
+            unionPath,
+            Paint()
+              ..color = Color.fromRGBO(
+                255,
+                255,
+                255,
+                (whiten * 0.45).clamp(0.0, 0.65),
+              ),
+          );
+        }
+
+        if (hasNonFlatShape && vis > 0.01) {
+          final luma = baseColor.r * 0.2126 +
+              baseColor.g * 0.7152 +
+              baseColor.b * 0.0722;
+          final rimAlpha = ((luma >= 0.5 ? 0.32 : 0.18) * vis).clamp(0.0, 0.45);
+          canvas.drawPath(
+            unionPath,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0
+              ..color = Color.fromRGBO(255, 255, 255, rimAlpha),
+          );
+        }
+
+        canvas.restore();
+      }
+
+      for (final (geometryRo, _, _, _) in shapes) {
+        if (!geometryRo.attached) continue;
+        geometryRo.paintShapeContents(this, ctx, off, insideGlass: true);
+      }
+      for (final (geometryRo, _, _, _) in shapes) {
+        if (!geometryRo.attached) continue;
+        geometryRo.paintShapeContents(this, ctx, off, insideGlass: false);
+      }
+    }
+
+    final double frostProxy =
+        settings.effectiveFrost * settings.frostOpacity.clamp(0.0, 1.0);
+    final double blurSigma = math.max(settings.effectiveBlur, frostProxy);
+    final bool inOpacityPass = hasEnclosingTranslucentOpacity(this);
+    if (!inOpacityPass && blurSigma > 0.05) {
+      if (_cachedBlur == null || _cachedBlurSigma != blurSigma) {
+        _cachedBlur = ImageFilter.blur(
+          tileMode: TileMode.mirror,
+          sigmaX: blurSigma,
+          sigmaY: blurSigma,
+        );
+        _cachedBlurSigma = blurSigma;
+      }
+      final blurLayer = (_loadingBlurHandle.layer ??= BackdropFilterLayer())
+        ..backdropKey = null
+        ..filter = _cachedBlur!;
+      _loadingClipHandle.layer = context.pushClipPath(
+        needsCompositing,
+        offset,
+        boundingBox,
+        unionPath,
+        (ctx, off) {
+          ctx.pushLayer(blurLayer, paintBodyAndContents, off);
+        },
+        oldLayer: _loadingClipHandle.layer,
+      );
+    } else {
+      releaseLoadingFallbackLayers();
+      paintBodyAndContents(context, offset);
+    }
+  }
+
+  @override
   void onCulledOffscreen() {
     _wasCulledOffscreen = true;
     _paintedInOpacityPass = false;
@@ -1133,6 +1312,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _group = null;
     _sharesBackdrop = false;
     _releaseBackdropLayers();
+    releaseLoadingFallbackLayers();
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _cachedShadowOutsideClip = null;
@@ -1167,6 +1347,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       return true;
     }
     if (debugPaintLiquidGlassGeometry ||
+        renderShader == null ||
         geometryImage == null ||
         captureImage != null) {
       return false;
@@ -2148,6 +2329,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _bakedShadowGeometry = null;
     _lastShadowGeometry = null;
     _releaseBackdropLayers();
+    releaseLoadingFallbackLayers();
     _wasCulledOffscreen = false;
     _paintedInOpacityPass = false;
     _uniformsTransform = null;

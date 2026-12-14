@@ -47,20 +47,42 @@ enum LiquidGlassGeometryState {
 /// [geometryShader].
 abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
   /// Creates a new [RenderLiquidGlassGeometry] with the given
-  /// [geometryShader].
+  /// [geometryShader] (which may be `null` while compiling lazily on first
+  /// mount).
   RenderLiquidGlassGeometry({
     required GeometryRenderLink renderLink,
-    required this.geometryShader,
+    required FragmentShader? geometryShader,
     required LiquidGlassSettings settings,
     required double devicePixelRatio,
   })  : _renderLink = renderLink,
+        _geometryShader = geometryShader,
         _settings = settings,
         _devicePixelRatio = devicePixelRatio {
-    updateShaderWithSettings(settings, devicePixelRatio);
+    if (_geometryShader != null) {
+      updateShaderWithSettings(settings, devicePixelRatio);
+    }
   }
 
-  /// The shader that generates the geometry matte.
-  final FragmentShader geometryShader;
+  FragmentShader? _geometryShader;
+
+  /// The shader that generates the geometry matte, or `null` while still
+  /// compiling lazily.
+  FragmentShader? get geometryShader => _geometryShader;
+
+  set geometryShader(FragmentShader? value) {
+    if (identical(_geometryShader, value)) return;
+    _geometryShader = value;
+    if (value != null) {
+      updateShaderWithSettings(settings, _devicePixelRatio);
+      markGeometryNeedsUpdate(force: true);
+    } else {
+      geometry?.dispose();
+      geometry = null;
+      geometryState = LiquidGlassGeometryState.needsUpdate;
+    }
+    _renderLink?.notifyGeometryChanged(this);
+    markNeedsPaint();
+  }
 
   LiquidGlassSettings? _settings;
 
@@ -77,7 +99,9 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     }
 
     _settings = value;
-    updateShaderWithSettings(value, _devicePixelRatio);
+    if (_geometryShader != null) {
+      updateShaderWithSettings(value, _devicePixelRatio);
+    }
     markNeedsPaint();
   }
 
@@ -91,7 +115,9 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     if (_devicePixelRatio == value) return;
     _devicePixelRatio = value;
     markGeometryNeedsUpdate(force: true);
-    updateShaderWithSettings(settings, value);
+    if (_geometryShader != null) {
+      updateShaderWithSettings(settings, value);
+    }
     markNeedsPaint();
   }
 
@@ -217,6 +243,12 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
 
   /// Should be called from within [paint] to maybe rebuild the [geometry].
   GeometryCache? maybeRebuildGeometry() {
+    if (_geometryShader == null) {
+      geometry?.dispose();
+      geometry = null;
+      geometryState = LiquidGlassGeometryState.needsUpdate;
+      return null;
+    }
     if (geometryState == LiquidGlassGeometryState.updated &&
         geometry != null &&
         isGeometryCacheValid) {
@@ -289,10 +321,11 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
       return recorder.endRecording();
     }
 
+    final shader = _geometryShader!;
     final width = (bounds.width * devicePixelRatio).ceil();
     final height = (bounds.height * devicePixelRatio).ceil();
 
-    geometryShader.setFloatUniforms((value) {
+    shader.setFloatUniforms((value) {
       value
         ..setFloat(width.toDouble())
         ..setFloat(height.toDouble());
@@ -302,7 +335,7 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
 
     final recorder = PictureRecorder();
     final canvas = Canvas(recorder);
-    final paint = Paint()..shader = geometryShader;
+    final paint = Paint()..shader = shader;
 
     final leftPixel = (geometryBounds.left * devicePixelRatio).roundToDouble();
     final topPixel = (geometryBounds.top * devicePixelRatio).roundToDouble();

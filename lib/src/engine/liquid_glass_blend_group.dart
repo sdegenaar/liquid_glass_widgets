@@ -95,7 +95,7 @@ class _LiquidGlassBlendGroupState extends State<LiquidGlassBlendGroup> {
 
     return _InheritedLiquidGlassBlendGroup(
       link: _geometryLink,
-      child: ShaderBuilder(
+      child: NullableShaderBuilder(
         (context, shader, child) {
           final renderLink = InheritedGeometryRenderLink.of(context);
 
@@ -170,7 +170,7 @@ class _RawLiquidGlassBlendGroup extends SingleChildRenderObjectWidget {
   });
 
   final double blend;
-  final FragmentShader shader;
+  final FragmentShader? shader;
   final GeometryRenderLink renderLink;
   final GlassGroupLink link;
   final LiquidGlassSettings settings;
@@ -194,6 +194,7 @@ class _RawLiquidGlassBlendGroup extends SingleChildRenderObjectWidget {
   ) {
     renderObject
       ..renderLink = renderLink
+      ..geometryShader = shader
       ..blend = blend
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
       ..settings = settings
@@ -379,6 +380,8 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     LiquidGlassSettings settings,
     double devicePixelRatio,
   ) {
+    final shader = geometryShader;
+    if (shader == null) return;
     // The baseline visual thickness was tuned on a 3x Retina display.
     // To maintain this exact logical thickness on all screens, we multiply by (DPR / 3.0).
     // This scales the physical rim width so it always occupies the same logical space.
@@ -386,7 +389,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     final effectiveThickness =
         resolveEffectiveGlassThickness(settings, _lastShortestSide);
 
-    geometryShader.setFloatUniforms(initialIndex: 2, (value) {
+    shader.setFloatUniforms(initialIndex: 2, (value) {
       value.setFloats([
         settings.effectiveRefractiveIndex,
         settings.effectiveChromaticAberration,
@@ -398,7 +401,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     //   0.0 = classic smooth edge (1.5 * uDpr ramp)
     //   1.0 = frosted native platter edge
     //   2.0 = clear native lens edge (wider AA ramp for jelly-scaled indicators)
-    geometryShader.setFloatUniforms(
+    shader.setFloatUniforms(
       initialIndex: 8 + LiquidGlassBlendGroup.maxShapesPerLayer * 7,
       (value) => value.setFloat(
         settings.frost > 0
@@ -416,6 +419,8 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
   void updateGeometryShaderShapes(
     List<ShapeGeometry> shapes,
   ) {
+    final shader = geometryShader;
+    if (shader == null) return;
     var totalSlots = 0;
     for (final shape in shapes) {
       final raw = shape.shape;
@@ -442,13 +447,13 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     if (maxShortest != _lastShortestSide) {
       _lastShortestSide = maxShortest;
       final scale = devicePixelRatio / 3.0;
-      geometryShader.setFloat(
+      shader.setFloat(
         4,
         resolveEffectiveGlassThickness(settings, _lastShortestSide) * scale,
       );
     }
 
-    geometryShader.setFloatUniforms(initialIndex: 6, (value) {
+    shader.setFloatUniforms(initialIndex: 6, (value) {
       value.setFloat(totalSlots.toDouble());
       value.setFloat(devicePixelRatio);
       for (final shape in shapes) {

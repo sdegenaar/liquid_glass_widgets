@@ -51,7 +51,7 @@ Placing refractive glass widgets inside another refractive glass container is an
 
 ## 2. App Lifecycle & Initialization
 
-In `main.dart`, always initialize the shader pipeline before `runApp()`, and wrap the application with `LiquidGlassWidgets.wrap()`.
+Every glass widget lazily compiles its shaders on first mount with a calibrated fallback frame and zero child subtree remounts, so apps work even without calling `LiquidGlassWidgets.initialize()`. In production apps, calling `await LiquidGlassWidgets.initialize()` before `runApp()` is still recommended to pre-warm shaders in parallel (avoiding any first-frame transition on iOS/macOS while keeping `GlassWarmUpMode.auto`'s Android GLES deferral intact) and wrapping with `LiquidGlassWidgets.wrap()` configures theme, adaptive quality, and Material brightness bridging.
 
 ```dart
 import 'package:flutter/cupertino.dart';
