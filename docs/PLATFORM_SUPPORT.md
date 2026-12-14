@@ -1,6 +1,6 @@
 # Platform Support
 
-> Last updated: 2026-11-30 · Tracks `v1.23+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
+> Last updated: 2026-12-14 · Tracks `v1.29+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
 
 This document describes the rendering behaviour, shader pipeline, known
 limitations, and developer guidance for every platform targeted by
@@ -412,7 +412,7 @@ Configured via `LiquidGlassSettings(platformViewMode: PlatformViewGlassMode.pass
 | `GlassSurfaceStyle.solid` (zero shader) | ✅ All modes | ✅ All modes |
 | `GlassGlow` touch specular | ✅ Widget + shader (`uTouchPosition`) | ⚠️ Shader-based (`glowIntensity`) |
 | Drop shadow (light mode) | GPU cutout (native) / inverse-clipped `BoxShadow` (Windows) | Inverse-clipped `BoxShadow` |
-| `LiquidOval` clipping | ✅ `ClipRRect` PlatformView forwarding | ⚠️ CanvasKit Web `circular(9999)` clip bug |
+| `LiquidOval` clipping | ✅ `ClipRRect` PlatformView forwarding | ✅ `ClipOval` + `OvalBorder` shadow on Web (`v1.29.0+`) |
 
 ---
 
@@ -423,7 +423,7 @@ Configured via `LiquidGlassSettings(platformViewMode: PlatformViewGlassMode.pass
 | **iOS** | iOS 26 & iOS 27 Simulator + physical iPhones | ✅ Validated | N/A | Primary calibration baseline (`v1.21+`) |
 | **Android** | Impeller (Vulkan / GLES) & Skia fallback | ✅ Validated | ✅ Validated | Conservative `GlassAdaptiveScope` warm-up |
 | **macOS** | Apple Silicon (Impeller Metal) | ✅ Validated | — | Full keyboard, focus ring & VoiceOver support |
-| **Web** | Chrome (CanvasKit & Wasm) | N/A | ✅ Shader CI + `standard`/`minimal` | Single-exit Wasm shaders verified (`v1.17.4+`); `LiquidOval` clip caveat |
+| **Web** | Chrome (CanvasKit & Wasm) | N/A | ✅ Shader CI + `standard`/`minimal` | Single-exit Wasm shaders (`v1.17.4+`) & `ClipOval` circular clipping (`v1.29.0+`) verified in Chrome CanvasKit |
 | **Windows** | Skia/ANGLE & `impellerc` HLSL/FXC CI | ⚠️ Static-capped to `standard` in `GlassAdaptiveScope` | ✅ Shader CI + `standard`/`minimal` | Single-exit HLSL/FXC verified (`v1.17.4+`) |
 | **Linux** | Skia & `impellerc` SPIR-V CI | ⚠️ Static-capped to `standard` in `GlassAdaptiveScope` | ✅ Shader CI + `standard`/`minimal` | No Linux-specific rendering bugs tracked |
 
