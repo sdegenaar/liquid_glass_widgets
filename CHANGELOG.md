@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **Pinned navigation bar `visibilityPriority` and horizontal overflow (#244):** Added `GlassBarItemVisibilityPriority` (`low`, `standard`, `high`) to `GlassBarItem` (`icon`, `text`, `custom`, `menu`, `sheet`), defaulting to `standard`. When horizontal pinned clusters exceed the available bar width in `GlassNavPinnedHost`, lower-priority items collapse into a single trailing `•••` overflow menu (preserving the automatic back button and reading order), while passive `GlassBarItem.custom` entries without `onTap` stay in place unless marked `low` and still trigger the at-rest debug overlap report when unresolvable.
+
 # 1.28.0
 
 Adds `GlassButtonStyle.clear` and native `GlassButtonSize` presets, matches iOS 27 dark glass's per-pixel quadratic luminance curve across all surface heights, eliminates offscreen press-glow blurs across interactive controls, and fixes scrollable segmented control label sizing and same-frame `GlassContentAwareContent` swaps.
