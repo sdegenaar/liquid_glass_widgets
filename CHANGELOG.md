@@ -1,8 +1,12 @@
 # Unreleased
 
+## Features
+
+- **Pinned navigation bar `visibilityPriority` and horizontal overflow (#244, #643):** Added `GlassBarItemVisibilityPriority` (`low`, `standard`, `high`) to `GlassBarItem` (`icon`, `text`, `custom`, `menu`, `sheet`), defaulting to `standard`. When horizontal pinned clusters exceed the available bar width in `GlassNavPinnedHost`, lower-priority items collapse into a single trailing `•••` overflow menu (preserving the automatic back button and reading order), while passive `GlassBarItem.custom` entries without `onTap` stay in place unless marked `low` and still trigger the at-rest debug overlap report when unresolvable.
+
 ## Bug Fixes
 
-- **Web CanvasKit `LiquidOval` circular clipping:** Routed `LiquidOval` clipping through `ClipOval` (and light-mode drop shadows through `ShapeDecoration(shape: OvalBorder())`) on Web (`kIsWeb`) in `AdaptiveGlass` and `LightweightLiquidGlass`, avoiding oversized `BorderRadius.circular(9999)` radii on CanvasKit while preserving the Flutter #177551 `ClipRRect` PlatformView workaround off-web. Also fixed a compositing mismatch in `LightweightLiquidGlass` where zero-blur, ancestor-blurred, or shader-loading frames could drop shape clips around child content.
+- **Web CanvasKit `LiquidOval` circular clipping (#644):** Routed `LiquidOval` clipping through `ClipOval` (and light-mode drop shadows through `ShapeDecoration(shape: OvalBorder())`) on Web (`kIsWeb`) in `AdaptiveGlass` and `LightweightLiquidGlass`, avoiding oversized `BorderRadius.circular(9999)` radii on CanvasKit while preserving the Flutter #177551 `ClipRRect` PlatformView workaround off-web. Also fixed a compositing mismatch in `LightweightLiquidGlass` where zero-blur, ancestor-blurred, or shader-loading frames could drop shape clips around child content.
 
 # 1.28.0
 
