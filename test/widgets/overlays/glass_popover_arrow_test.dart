@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/liquid_glass_self_scale_scope.dart';
 import 'package:liquid_glass_widgets/src/widgets/overlays/arrowed_popover_layout.dart';
 
 void main() {
@@ -301,6 +302,7 @@ void main() {
       expect(morphing.arrowEdge, isNull);
       expect(morphing.popoverBorderRadius, 24.0);
       expect(morphing.screenPadding, const EdgeInsets.all(12));
+      expect(morphing.blurRampDuration, const Duration(milliseconds: 260));
 
       final arrowed = GlassPopover(
         showArrow: true,
@@ -312,6 +314,15 @@ void main() {
       expect(arrowed.arrowEdge, GlassPopoverArrowEdge.top);
       expect(arrowed.popoverBorderRadius, 32.0);
       expect(arrowed.screenPadding, const EdgeInsets.all(10));
+      expect(arrowed.blurRampDuration, Duration.zero);
+
+      final customRamp = GlassPopover(
+        showArrow: true,
+        blurRampDuration: const Duration(milliseconds: 180),
+        trigger: const Text('Open'),
+        contentBuilder: (_, __) => const SizedBox.shrink(),
+      );
+      expect(customRamp.blurRampDuration, const Duration(milliseconds: 180));
     });
 
     testWidgets(
@@ -826,6 +837,65 @@ void main() {
         final lockedShape =
             lockedContainer.shape as LiquidArrowedRoundedSuperellipse;
         expect(lockedShape.arrowDirection, AxisDirection.down);
+      },
+    );
+
+    testWidgets(
+      'emits LiquidGlassSelfScaleScope(selfScaled: true) while scaling on open and dismiss, and false at rest',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(402, 874);
+        addTearDown(tester.view.reset);
+
+        final controller = GlassPopoverController();
+        await tester.pumpWidget(
+          buildTestApp(
+            child: Center(
+              child: GlassPopover(
+                showArrow: true,
+                controller: controller,
+                popoverWidth: 240,
+                popoverHeight: 140,
+                trigger: const SizedBox(
+                  width: 80,
+                  height: 44,
+                  child: Center(child: Text('Anchor')),
+                ),
+                contentBuilder: (_, __) => const Text('AnimBody'),
+              ),
+            ),
+          ),
+        );
+
+        bool readSelfScaled() {
+          final containerFinder = find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          );
+          final ctx = tester.element(containerFinder);
+          return LiquidGlassSelfScaleScope.of(ctx);
+        }
+
+        // Open: mid-flight scale < freezeScaleThreshold must set selfScaled=true.
+        controller.open();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(readSelfScaled(), isTrue);
+
+        // At rest (scale >= freezeScaleThreshold): selfScaled returns to false.
+        await tester.pumpAndSettle();
+        expect(readSelfScaled(), isFalse);
+
+        // Dismiss: mid-flight scale-down must immediately set selfScaled=true
+        // so RenderLiquidGlassLayer never freezes its shader UVs at full size.
+        controller.close();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(readSelfScaled(), isTrue);
+
+        await tester.pumpAndSettle();
+        expect(find.text('AnimBody'), findsNothing);
       },
     );
   });

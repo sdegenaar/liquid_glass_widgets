@@ -1995,7 +1995,7 @@ class _GlassPopoverState extends State<GlassPopover>
       builder: (context, child) {
         final rawT = _arrowController.value;
         final visibility = rawT.clamp(0.0, 1.0);
-        final scale = lerpDouble(0.01, 1.0, rawT)!.clamp(0.02, 1.15);
+        final scale = lerpDouble(0.01, 1.0, rawT)!.clamp(0.01, 1.15);
 
         final blurFactor = _blurFactor;
         final rampedSettings = blurFactor >= 1.0
@@ -2086,31 +2086,38 @@ class _GlassPopoverState extends State<GlassPopover>
                 explicitChildNodes: true,
                 child: IgnorePointer(
                   ignoring: visibility < 0.8 || _arrowClosing,
-                  child: Transform.scale(
-                    scale: scale,
-                    alignment: layout.arrowTipAlignment,
-                    child: GlassMaterializeScope(
-                      glassProgress:
-                          visibility * (outerScope?.glassProgress ?? 1.0),
-                      contentOpacity:
-                          visibility * (outerScope?.contentOpacity ?? 1.0),
-                      contentSigma: outerScope?.contentSigma ?? 0.0,
-                      child: LiquidStretch(
-                        stretch: widget.stretch,
-                        interactionScale: widget.interactionScale,
-                        resistance: widget.stretchResistance,
-                        axis: widget.stretchAxis,
-                        suppressInteractionOnChildren: false,
-                        anchorStretch: false,
-                        allowPositiveX: widget.allowPositiveX ??
-                            (dir != AxisDirection.right),
-                        allowNegativeX: widget.allowNegativeX ??
-                            (dir != AxisDirection.left),
-                        allowPositiveY: widget.allowPositiveY ??
-                            (dir != AxisDirection.down),
-                        allowNegativeY:
-                            widget.allowNegativeY ?? (dir != AxisDirection.up),
-                        child: glassBody,
+                  child: LiquidGlassSelfScaleScope(
+                    // The backdrop holds still while the popover scales out of
+                    // and back into its arrow tip, so exempt this scale-down
+                    // from RenderLiquidGlassLayer's push-back UV freeze.
+                    selfScaled: LiquidGlassSelfScaleScope.of(context) ||
+                        scale < LiquidGlassSelfScaleScope.freezeScaleThreshold,
+                    child: Transform.scale(
+                      scale: scale,
+                      alignment: layout.arrowTipAlignment,
+                      child: GlassMaterializeScope(
+                        glassProgress:
+                            visibility * (outerScope?.glassProgress ?? 1.0),
+                        contentOpacity:
+                            visibility * (outerScope?.contentOpacity ?? 1.0),
+                        contentSigma: outerScope?.contentSigma ?? 0.0,
+                        child: LiquidStretch(
+                          stretch: widget.stretch,
+                          interactionScale: widget.interactionScale,
+                          resistance: widget.stretchResistance,
+                          axis: widget.stretchAxis,
+                          suppressInteractionOnChildren: false,
+                          anchorStretch: false,
+                          allowPositiveX: widget.allowPositiveX ??
+                              (dir != AxisDirection.right),
+                          allowNegativeX: widget.allowNegativeX ??
+                              (dir != AxisDirection.left),
+                          allowPositiveY: widget.allowPositiveY ??
+                              (dir != AxisDirection.down),
+                          allowNegativeY: widget.allowNegativeY ??
+                              (dir != AxisDirection.up),
+                          child: glassBody,
+                        ),
                       ),
                     ),
                   ),

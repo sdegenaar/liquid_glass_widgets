@@ -175,7 +175,7 @@ class GlassPopover extends StatefulWidget {
     this.onClose,
     this.onOpen,
     this.barrierDismissible = true,
-    this.blurRampDuration = const Duration(milliseconds: 260),
+    Duration? blurRampDuration,
     this.blurRampCurve = Curves.easeOut,
     this.semanticLabel,
     this.controller,
@@ -183,7 +183,9 @@ class GlassPopover extends StatefulWidget {
             'Either trigger or triggerBuilder must be provided'),
         popoverBorderRadius = popoverBorderRadius ?? (showArrow ? 32.0 : 24.0),
         screenPadding = screenPadding ??
-            (showArrow ? const EdgeInsets.all(10) : const EdgeInsets.all(12));
+            (showArrow ? const EdgeInsets.all(10) : const EdgeInsets.all(12)),
+        blurRampDuration = blurRampDuration ??
+            (showArrow ? Duration.zero : const Duration(milliseconds: 260));
 
   /// The widget that triggers the popover.
   ///
@@ -420,11 +422,14 @@ class GlassPopover extends StatefulWidget {
   /// delay) the transition is never visible as an on/off switch — the blur
   /// simply blooms in with the glass.
   ///
-  /// Defaults to `Duration(milliseconds: 260)` — about the window the liquid
-  /// morph itself settles in. Set to [Duration.zero] to disable the ramp and
-  /// render the blur at full strength from the first frame (the behaviour
-  /// prior to `0.21.7`). The ramp is also skipped automatically when the
-  /// platform "reduce motion" accessibility setting is active.
+  /// Defaults to `Duration(milliseconds: 260)` when [showArrow] is `false` —
+  /// about the window the liquid morph itself settles in — and [Duration.zero]
+  /// when [showArrow] is `true` so arrowed popovers match native iOS 27
+  /// SwiftUI/UIKit full-frost scale-and-fade presentation from frame 1 (pass an
+  /// explicit non-zero duration to opt into a blur ramp on arrowed popovers).
+  /// Set to [Duration.zero] to disable the ramp on non-arrowed popovers as
+  /// well. The ramp is also skipped automatically when the platform "reduce
+  /// motion" accessibility setting is active.
   final Duration blurRampDuration;
 
   /// The easing curve the blur ramp follows from `0` → full strength over
