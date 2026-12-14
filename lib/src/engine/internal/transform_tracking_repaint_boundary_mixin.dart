@@ -65,8 +65,12 @@ mixin TransformTrackingRenderObjectMixin on RenderProxyBox {
   @mustCallSuper
   @override
   void paint(PaintingContext context, ui.Offset offset) {
-    setUpLayer(offset);
-    context.pushLayer(layer!, (context, offset) {}, offset);
+    if (alwaysNeedsCompositing) {
+      setUpLayer(offset);
+      context.pushLayer(layer!, (context, offset) {}, offset);
+    } else {
+      layer = null;
+    }
     super.paint(context, offset);
   }
 

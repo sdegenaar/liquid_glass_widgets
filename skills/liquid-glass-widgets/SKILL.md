@@ -539,6 +539,8 @@ GlassAppBar.pinned(
 ```
 
 > **Note:** `GlassBarItemStyle.prominent` works on all five action constructors (`.icon`, `.text`, `.custom`, `.menu`, `.sheet`). Pass `tintColor` to override `CupertinoTheme.of(context).primaryColor`; `background` defaults to `GlassBarItemBackground.separate` when prominent (combining `prominent` with `shared` asserts in debug mode). Without `GlassNavigationShell`, `GlassAppBar.pinned` falls back gracefully — items render inside the bar in-route, so all screens work either way.
+>
+> **Horizontal overflow:** When pinned leading and trailing clusters exceed the available bar width on compact screens or with wide titles, `GlassAppBar.pinned` automatically collapses lower-priority items into an ellipsis (`•••`) `GlassMenu` while preserving the automatic back button. Set `visibilityPriority:` (`GlassBarItemVisibilityPriority.low`, `.standard` default, or `.high`) on `GlassBarItem` constructors to control eviction order; passive `GlassBarItem.custom` items (without `onTap`) are omitted on overflow only at `low` priority.
 
 > **iPhone Duo:** Under the shell, pinned bars, `GlassTabBar.bottom` / `.searchable`, `GlassToolbar` and `GlassLargeTitle` move into the vertical bar strip on their own; pass a large title's controller to its `GlassAppBar.pinned`, which draws the title there. A `GlassAppBar.pinned` inside a `GlassModalSheet` follows the sheet, whose `placement` mirrors `presentationPlacement(_:)`. `GlassBarItem.text` and `GlassBarItem.custom` stay in the horizontal row by default; pass `axisBehavior: GlassBarItemAxisBehavior.verticalPreferred` for items that should go into the 48pt strip, and read `GlassVerticalBar.maybeOf(context)` to fit a bar the package does not draw.
 

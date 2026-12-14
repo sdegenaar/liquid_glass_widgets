@@ -145,10 +145,11 @@ Ideas under consideration. None committed.
 
 ### Platform Edge Cases
 
-- [ ] **CanvasKit Web circular clipping** — `LiquidOval` relies on
-  `ClipRRect(borderRadius: 9999)` to work around an iOS PlatformView compositing
-  bug (Flutter #177551). On Web (CanvasKit) this massive radius breaks path clipping.
-  Needs `ClipOval` / `BoxShape.circle` on Web, or an upstream engine fix.
+- [x] **CanvasKit Web circular clipping** — `LiquidOval` now clips via `ClipOval`
+  (and casts light-mode drop shadows via `ShapeDecoration(shape: OvalBorder())`)
+  on `kIsWeb`, avoiding oversized `circular(9999)` radii on CanvasKit while
+  preserving the `ClipRRect(borderRadius: 9999)` Flutter #177551 iOS
+  PlatformView workaround off-web.
 - [ ] **`platformViewBackdrop` quality cliff** — when `platformViewBackdrop: true`,
   rendering is capped at `_FrostedFallback` regardless of requested quality tier.
   The `platformViewBackdrop` dartdoc explains this, but the long-term fix is upstream:
