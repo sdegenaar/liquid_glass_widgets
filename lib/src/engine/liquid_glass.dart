@@ -160,7 +160,9 @@ class LiquidGlass extends StatelessWidget {
         captureImage: _captureImage,
         captureOriginInScreenSpace: _captureOriginInScreenSpace,
         child: LiquidGlassBlendGroup(
-          blend: 0,
+          blend: shape is LiquidArrowedRoundedSuperellipse
+              ? (shape as LiquidArrowedRoundedSuperellipse).sdfBlendRadius
+              : 0,
           child: Builder(
             builder: _buildContent,
           ),
@@ -176,7 +178,9 @@ class LiquidGlass extends StatelessWidget {
       // For now we create our own blend group until we support non-blended
       // geometry generation
       return LiquidGlassBlendGroup(
-        blend: 0,
+        blend: shape is LiquidArrowedRoundedSuperellipse
+            ? (shape as LiquidArrowedRoundedSuperellipse).sdfBlendRadius
+            : 0,
         child: Builder(
           builder: (context) => _buildContent(
             context,

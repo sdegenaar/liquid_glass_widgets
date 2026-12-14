@@ -2,6 +2,7 @@
 
 ## Features
 
+- **Arrowed `GlassPopover` (`showArrow` / `arrowEdge`, #645):** Added opt-in directional arrow presentation to `GlassPopover` calibrated against live iOS 27 `UIPopoverPresentationController` via `showArrow: true`, `arrowEdge` (`GlassPopoverArrowEdge`: `top`, `bottom`, `leading`, `trailing`), and `LiquidArrowedRoundedSuperellipse`. Renders an integral `13 pt` SDF-filleted glass pointer on `GlassQuality.premium` (matching single-contour vector path on `standard` and `minimal`), auto-places in `above → below → right → left` priority order with a `10 pt` safe-area margin (auto-flipping constrained edges under `autoAdjustToScreen: true`), scales and fades smoothly from the arrow tip while keeping the trigger visible, and applies a soft wide Light-mode popover shadow.
 - **Pinned navigation bar `visibilityPriority` and horizontal overflow (#244, #643):** Added `GlassBarItemVisibilityPriority` (`low`, `standard`, `high`) to `GlassBarItem` (`icon`, `text`, `custom`, `menu`, `sheet`), defaulting to `standard`. When horizontal pinned clusters exceed the available bar width in `GlassNavPinnedHost`, lower-priority items collapse into a single trailing `•••` overflow menu (preserving the automatic back button and reading order), while passive `GlassBarItem.custom` entries without `onTap` stay in place unless marked `low` and still trigger the at-rest debug overlap report when unresolvable.
 
 ## Bug Fixes

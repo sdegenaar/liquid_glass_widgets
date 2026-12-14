@@ -728,6 +728,115 @@ class _OverlaysPageState extends State<OverlaysPage> {
                         ),
                       ),
 
+                      SizedBox(height: 24),
+
+                      // ── Directional Arrowed Popover (iOS 27) ──
+                      Text(
+                        'Arrowed Popover (iOS 27)',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: CupertinoColors.label
+                              .resolveFrom(context)
+                              .withValues(alpha: 0.5),
+                        ),
+                      ),
+                      SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          GlassPopover(
+                            showArrow: true,
+                            popoverWidth: 240,
+                            triggerBuilder: (context, toggle) => GlassButton(
+                              icon: Icon(CupertinoIcons.arrow_up_down),
+                              onTap: toggle,
+                              label: 'Auto Arrow',
+                              useOwnLayer: true,
+                            ),
+                            contentBuilder: (context, close) => Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        CupertinoIcons.sparkles,
+                                        color: CupertinoColors.systemBlue
+                                            .resolveFrom(context),
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'iOS 27 Arrowed Popover',
+                                        style: TextStyle(
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w600,
+                                          color: CupertinoColors.label
+                                              .resolveFrom(context),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Continuous single-shape refractive glass '
+                                    'with automatic edge selection and flip.',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.35,
+                                      color: CupertinoColors.secondaryLabel
+                                          .resolveFrom(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          GlassPopover(
+                            showArrow: true,
+                            arrowEdge: GlassPopoverArrowEdge.trailing,
+                            popoverWidth: 210,
+                            triggerBuilder: (context, toggle) => GlassButton(
+                              icon: Icon(CupertinoIcons.arrow_left_right),
+                              onTap: toggle,
+                              label: 'Side Arrow',
+                              useOwnLayer: true,
+                            ),
+                            contentBuilder: (context, close) => Padding(
+                              padding: const EdgeInsets.all(18),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Directional Edge',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                      color: CupertinoColors.label
+                                          .resolveFrom(context),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Prefers the requested edge and flips '
+                                    'cleanly when near a screen boundary.',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.35,
+                                      color: CupertinoColors.secondaryLabel
+                                          .resolveFrom(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+
                       SizedBox(height: 40),
 
                       // ── Confirmation Dialog (.confirmationDialog) ────

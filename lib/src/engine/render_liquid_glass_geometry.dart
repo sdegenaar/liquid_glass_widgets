@@ -521,7 +521,8 @@ enum RawShapeType {
   // none(0), unused in CPU code
   squircle(1),
   ellipse(2),
-  roundedRectangle(3);
+  roundedRectangle(3),
+  popoverArrow(4);
 
   const RawShapeType(this.shaderIndex);
 
@@ -538,6 +539,8 @@ enum RawShapeType {
       case LiquidVerticalRoundedRectangle():
         return RawShapeType.roundedRectangle;
       case LiquidVerticalRoundedSuperellipse():
+        return RawShapeType.squircle;
+      case LiquidArrowedRoundedSuperellipse():
         return RawShapeType.squircle;
     }
   }
@@ -570,6 +573,8 @@ class ShapeGeometry {
         return 0;
       case LiquidVerticalRoundedSuperellipse():
         return GlassDefaults.safeRadius(shape.topRadius);
+      case LiquidArrowedRoundedSuperellipse():
+        return GlassDefaults.safeRadius(shape.borderRadius);
     }
   }
 
@@ -592,6 +597,8 @@ class ShapeGeometry {
         return 0;
       case LiquidVerticalRoundedSuperellipse():
         return GlassDefaults.safeRadius(shape.bottomRadius);
+      case LiquidArrowedRoundedSuperellipse():
+        return GlassDefaults.safeRadius(shape.borderRadius);
     }
   }
 
