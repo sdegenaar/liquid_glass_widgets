@@ -6,8 +6,8 @@ optimisation for the open transition — it does not change the resting
 appearance of the popover.
 
 - **Added in:** `0.21.7`
-- **Default:** on (`blurRampDuration: Duration(milliseconds: 260)`)
-- **Opt out:** `blurRampDuration: Duration.zero`
+- **Default:** on for trigger-morphing popovers (`showArrow: false`, `blurRampDuration: Duration(milliseconds: 260)`); off (`Duration.zero`) for directional arrowed popovers (`showArrow: true`) to match native iOS 27 full-frost scale-and-fade presentation
+- **Opt out / override:** pass `blurRampDuration: Duration.zero` (or any explicit `Duration`)
 
 ## The problem
 
