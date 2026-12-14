@@ -1,3 +1,9 @@
+# Unreleased
+
+## Features
+
+- **`GlassTip` & `GlassTip.inline` (TipKit parity, context #516):** Added `GlassTip` (`GlassTipAction`, `GlassTipController`, `GlassTipBackgroundInteraction`) calibrated to live iOS 27 TipKit. Popover tips mount in the root overlay (`useRootOverlay: true`) atop the arrowed glass engine (`LiquidArrowedRoundedSuperellipse` / `GlassPopoverArrowEdge`) with non-blocking hit-through background interaction, live scroll/metrics re-anchoring, `50 pt` capsule actions, and a `44 × 44 pt` circular dismiss button; `GlassTip.inline` renders an embedded `TipView` card with optional directional arrow and automatic `InheritedGlassSurfaceStyle` support.
+
 # 1.29.0
 
 Adds directional arrowed `GlassPopover` presentation calibrated to live iOS 27 (`showArrow` / `arrowEdge`), priority-based horizontal overflow collapsing for pinned navigation bars (`GlassBarItem.visibilityPriority`), and fixes Web CanvasKit `LiquidOval` circular clipping and `LightweightLiquidGlass` shape clip preservation.
