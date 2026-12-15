@@ -674,3 +674,22 @@ class ShapeGeometry {
         shapeBounds,
       );
 }
+
+/// Whether a resting layer rasterizes each shape's geometry matte on its own
+/// before compositing it, instead of replaying the shape's recorded picture
+/// into the layer's matte.
+///
+/// A matte is data, not colour: RG hold the surface normal, B the distance
+/// from the rim and A the coverage. Measured with Impeller on macOS, the
+/// replayed geometry pass came back with errors of one to three steps out of
+/// 255 in B and G that repeat every four pixels. The render pass turns B into
+/// the hairline outline and the rim light, where one step is a visible change
+/// in grey, so the outline came out dashed. Rasterized on its own, in the same
+/// format, the values arrive intact.
+///
+/// Limited to Impeller on macOS, where the error was measured. Elsewhere the
+/// picture is replayed as before.
+bool get rasterizeGeometryMattesSeparately =>
+    !kIsWeb &&
+    defaultTargetPlatform == TargetPlatform.macOS &&
+    ImageFilter.isShaderFilterSupported;
