@@ -558,13 +558,21 @@ void main() {
         ),
       );
 
-      // Tab to first focusable option and press Enter.
+      // Tab to first focusable option, ArrowRight to second, ArrowLeft back,
+      // and press Enter.
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pump();
+      expect(selections, [const Color(0xFF000000)]);
 
-      expect(selections, [const Color(0x80FF3B30)]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      expect(selections, [const Color(0xFF000000), const Color(0x80FF3B30)]);
     });
   });
 }

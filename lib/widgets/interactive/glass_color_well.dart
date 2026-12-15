@@ -19,9 +19,10 @@ import '../shared/glass_solid_surface.dart';
 ///
 /// Renders the calibrated iOS 27 chromatic rainbow ring (`28 × 28 pt` visual
 /// diameter with `3 pt` conic spectrum stroke, `2 pt` neutral gap, and `18 pt`
-/// inner colour swatch with optional alpha checkerboard backing), optionally
-/// housed in a circular Liquid Glass platter (`44 × 44 pt` default) for
-/// toolbars and floating controls.
+/// inner colour swatch that composites translucent colours smoothly over the
+/// surface, matching native `UIColorWell`), optionally housed in a circular
+/// Liquid Glass platter (`44 × 44 pt` default) for toolbars and floating
+/// controls.
 ///
 /// Automatically adapts to [InheritedGlassSurfaceStyle]:
 /// - Under [GlassSurfaceStyle.glass] (default standalone / toolbar): wraps the
@@ -71,6 +72,7 @@ class GlassColorWell extends StatefulWidget {
     this.popoverHeight,
     this.autoAdjustToScreen = true,
     this.supportsAlpha = true,
+    this.showAlphaCheckerboard = false,
     this.size = 28.0,
     this.platterSize = 44.0,
     this.showGlassPlatter,
@@ -115,9 +117,19 @@ class GlassColorWell extends StatefulWidget {
   /// within the safe viewport. Defaults to `true`.
   final bool autoAdjustToScreen;
 
-  /// Whether translucent colours (`color.a < 1.0`) render over a subtle
-  /// checkerboard backing inside the inner colour disc. Defaults to `true`.
+  /// Whether translucent colours (`color.a < 1.0`) preserve their alpha inside
+  /// the inner swatch disc and semantics value. Defaults to `true`.
+  ///
+  /// When `false`, the inner swatch renders fully opaque.
   final bool supportsAlpha;
+
+  /// Whether translucent colours (`supportsAlpha && color.a < 1.0`) render over
+  /// a micro-checkerboard backing inside the `18 pt` swatch dot.
+  ///
+  /// Defaults to `false` to match native iOS 27 `UIColorWell`, which composites
+  /// translucent colours smoothly over the underlying glass/surface without a
+  /// checkerboard inside the compact trigger dot.
+  final bool showAlphaCheckerboard;
 
   /// Visual diameter of the chromatic colour well ring in logical pixels.
   ///
@@ -206,6 +218,7 @@ class _GlassColorWellState extends State<GlassColorWell> {
       painter: _ColorWellRingPainter(
         color: widget.color,
         supportsAlpha: widget.supportsAlpha,
+        showAlphaCheckerboard: widget.showAlphaCheckerboard,
         isDark: isDark,
       ),
     );
@@ -338,11 +351,13 @@ class _ColorWellRingPainter extends CustomPainter {
   const _ColorWellRingPainter({
     required this.color,
     required this.supportsAlpha,
+    required this.showAlphaCheckerboard,
     required this.isDark,
   });
 
   final Color color;
   final bool supportsAlpha;
+  final bool showAlphaCheckerboard;
   final bool isDark;
 
   // Measured live iOS 27.0 UIColorWell spectrum orientation:
@@ -394,14 +409,20 @@ class _ColorWellRingPainter extends CustomPainter {
       ..shader = _kSpectrumGradient.createShader(outerRect);
     canvas.drawCircle(center, ringRadius, ringPaint);
 
-    // 2. Inner swatch disc (with optional alpha checkerboard).
+    // 2. Inner swatch disc. Native iOS 27 UIColorWell composites translucent
+    // colours smoothly over the underlying surface/glass (no checkerboard in
+    // the 18 pt dot unless showAlphaCheckerboard is explicitly enabled).
     final innerRect = Rect.fromCircle(center: center, radius: innerRadius);
     if (supportsAlpha && color.a < 0.995) {
-      canvas.save();
-      canvas.clipPath(Path()..addOval(innerRect));
-      _paintAlphaCheckerboard(canvas, innerRect, isDark: isDark);
-      canvas.drawCircle(center, innerRadius, Paint()..color = color);
-      canvas.restore();
+      if (showAlphaCheckerboard) {
+        canvas.save();
+        canvas.clipPath(Path()..addOval(innerRect));
+        _paintAlphaCheckerboard(canvas, innerRect, isDark: isDark);
+        canvas.drawCircle(center, innerRadius, Paint()..color = color);
+        canvas.restore();
+      } else {
+        canvas.drawCircle(center, innerRadius, Paint()..color = color);
+      }
     } else {
       canvas.drawCircle(
         center,
@@ -456,5 +477,6 @@ class _ColorWellRingPainter extends CustomPainter {
   bool shouldRepaint(covariant _ColorWellRingPainter oldDelegate) =>
       color != oldDelegate.color ||
       supportsAlpha != oldDelegate.supportsAlpha ||
+      showAlphaCheckerboard != oldDelegate.showAlphaCheckerboard ||
       isDark != oldDelegate.isDark;
 }

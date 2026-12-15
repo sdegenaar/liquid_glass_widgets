@@ -208,6 +208,7 @@ void main() {
                     child: GlassColorWell(
                       color: const Color(0x80FF2D55),
                       supportsAlpha: true,
+                      showAlphaCheckerboard: brightness == Brightness.dark,
                       quality: quality,
                       semanticLabel: 'Stroke color',
                       onPressed: () {},

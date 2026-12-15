@@ -291,6 +291,7 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
   GlassMenuScope? _menuScope;
   GlassMenuGlideRegistry? _registeredRegistry;
   late List<GlobalKey> _cellKeys;
+  late List<FocusNode> _cellFocusNodes;
   int? _hoveredIndex;
   int? _pressedIndex;
 
@@ -300,6 +301,10 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
     _cellKeys = List<GlobalKey>.generate(
       widget.options.length,
       (_) => GlobalKey(),
+    );
+    _cellFocusNodes = List<FocusNode>.generate(
+      widget.options.length,
+      (_) => FocusNode(),
     );
   }
 
@@ -311,6 +316,18 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
         widget.options.length,
         (_) => GlobalKey(),
       );
+      final oldLen = _cellFocusNodes.length;
+      final newLen = widget.options.length;
+      if (newLen > oldLen) {
+        _cellFocusNodes.addAll(
+          List<FocusNode>.generate(newLen - oldLen, (_) => FocusNode()),
+        );
+      } else if (newLen < oldLen) {
+        for (var i = newLen; i < oldLen; i++) {
+          _cellFocusNodes[i].dispose();
+        }
+        _cellFocusNodes.removeRange(newLen, oldLen);
+      }
       if (_hoveredIndex != null && _hoveredIndex! >= widget.options.length) {
         _hoveredIndex = null;
       }
@@ -337,7 +354,25 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
   void dispose() {
     _registeredRegistry?.unregister(this);
     _registeredRegistry = null;
+    for (final node in _cellFocusNodes) {
+      node.dispose();
+    }
     super.dispose();
+  }
+
+  void _moveFocus(int fromIndex, int delta) {
+    final count = widget.options.length;
+    if (count == 0) return;
+    final dir =
+        Directionality.of(context) == TextDirection.rtl ? -delta : delta;
+    for (var step = 1; step <= count; step++) {
+      final candidate = (fromIndex + dir * step) % count;
+      final normalized = candidate < 0 ? candidate + count : candidate;
+      if (_isInteractiveOption(normalized)) {
+        _cellFocusNodes[normalized].requestFocus();
+        return;
+      }
+    }
   }
 
   bool get _isEnabled => widget.onChanged != null;
@@ -613,9 +648,9 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
 
     final Color plateColor;
     if (isHovered || isPressed) {
-      plateColor = isDark ? const Color(0x2EFFFFFF) : const Color(0x1C000000);
+      plateColor = isDark ? const Color(0x24FFFFFF) : const Color(0x1C000000);
     } else if (isSelected) {
-      plateColor = isDark ? const Color(0x24FFFFFF) : const Color(0x14000000);
+      plateColor = isDark ? const Color(0x1AFFFFFF) : const Color(0x14000000);
     } else {
       plateColor = const Color(0x00000000);
     }
@@ -657,48 +692,62 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
 
     return KeyedSubtree(
       key: _cellKeys[index],
-      child: GlassFocusRegion(
-        enabled: enabled,
-        isButton: true,
-        tracksSelection: true,
-        isSelected: isSelected,
-        semanticLabel: option.semanticLabel,
-        shape: const LiquidRoundedSuperellipse(borderRadius: _kPlateRadius),
-        onKeyboardActivate: enabled ? () => _selectIndex(index) : null,
-        semanticOnTap: enabled ? () => _selectIndex(index) : null,
-        child: MouseRegion(
-          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-          onEnter:
-              enabled ? (_) => setState(() => _hoveredIndex = index) : null,
-          onExit: (_) {
-            if (_hoveredIndex == index) {
-              setState(() => _hoveredIndex = null);
-            }
-          },
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTapDown:
-                enabled ? (_) => setState(() => _pressedIndex = index) : null,
-            onTapUp: enabled
-                ? (_) {
-                    if (_pressedIndex == index) {
-                      setState(() => _pressedIndex = null);
-                    }
-                  }
-                : null,
-            onTapCancel: () {
-              if (_pressedIndex == index) {
-                setState(() => _pressedIndex = null);
+      child: CallbackShortcuts(
+        bindings: enabled
+            ? <ShortcutActivator, VoidCallback>{
+                const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                    _moveFocus(index, 1),
+                const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                    _moveFocus(index, -1),
+              }
+            : const <ShortcutActivator, VoidCallback>{},
+        child: GlassFocusRegion(
+          focusNode: _cellFocusNodes[index],
+          enabled: enabled,
+          isButton: true,
+          tracksSelection: true,
+          isSelected: isSelected,
+          semanticLabel: option.semanticLabel,
+          shape: const LiquidRoundedSuperellipse(borderRadius: _kPlateRadius),
+          onKeyboardActivate: enabled ? () => _selectIndex(index) : null,
+          semanticOnTap: enabled ? () => _selectIndex(index) : null,
+          child: MouseRegion(
+            cursor:
+                enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+            onEnter:
+                enabled ? (_) => setState(() => _hoveredIndex = index) : null,
+            onExit: (_) {
+              if (_hoveredIndex == index) {
+                setState(() => _hoveredIndex = null);
               }
             },
-            onTap: enabled
-                ? () {
-                    if (_registeredRegistry?.pointerUpHandled ?? false) return;
-                    _registeredRegistry?.markTapHandled();
-                    _selectIndex(index);
-                  }
-                : null,
-            child: cellContent,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown:
+                  enabled ? (_) => setState(() => _pressedIndex = index) : null,
+              onTapUp: enabled
+                  ? (_) {
+                      if (_pressedIndex == index) {
+                        setState(() => _pressedIndex = null);
+                      }
+                    }
+                  : null,
+              onTapCancel: () {
+                if (_pressedIndex == index) {
+                  setState(() => _pressedIndex = null);
+                }
+              },
+              onTap: enabled
+                  ? () {
+                      if (_registeredRegistry?.pointerUpHandled ?? false) {
+                        return;
+                      }
+                      _registeredRegistry?.markTapHandled();
+                      _selectIndex(index);
+                    }
+                  : null,
+              child: cellContent,
+            ),
           ),
         ),
       ),

@@ -37,8 +37,11 @@ class _PaletteParityScreen extends StatefulWidget {
   State<_PaletteParityScreen> createState() => _PaletteParityScreenState();
 }
 
+const _kQaMode = String.fromEnvironment('QA_MODE', defaultValue: 'menu');
+
 class _PaletteParityScreenState extends State<_PaletteParityScreen> {
   final _menuController = GlassMenuController();
+  final _popoverController = GlassPopoverController();
   Color _selectedColor = CupertinoColors.systemOrange;
   String _selectedAlignment = 'left';
 
@@ -98,7 +101,12 @@ class _PaletteParityScreenState extends State<_PaletteParityScreen> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       Future<void>.delayed(const Duration(milliseconds: 350), () {
-        if (mounted) _menuController.open();
+        if (!mounted) return;
+        if (_kQaMode == 'popover') {
+          _popoverController.open();
+        } else {
+          _menuController.open();
+        }
       });
     });
   }
@@ -184,17 +192,49 @@ class _PaletteParityScreenState extends State<_PaletteParityScreen> {
                         const Spacer(),
                         GlassColorWell(
                           color: _selectedColor,
+                          popoverController: _popoverController,
+                          arrowEdge: GlassPopoverArrowEdge.top,
+                          popoverWidth: 260,
                           popoverBuilder: (context, close) => Padding(
-                            padding: const EdgeInsets.all(12),
+                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
                             child: GlassPalettePicker<Color>(
                               title: 'Accent Color',
                               style: GlassPaletteStyle.palette,
+                              wrap: true,
+                              crossAxisCount: 5,
                               value: _selectedColor,
                               onChanged: (c) {
                                 setState(() => _selectedColor = c);
                                 close();
                               },
-                              options: _colors,
+                              options: const [
+                                ..._colors,
+                                GlassPaletteOption.color(
+                                  value: CupertinoColors.systemTeal,
+                                  color: CupertinoColors.systemTeal,
+                                  semanticLabel: 'Teal',
+                                ),
+                                GlassPaletteOption.color(
+                                  value: CupertinoColors.systemIndigo,
+                                  color: CupertinoColors.systemIndigo,
+                                  semanticLabel: 'Indigo',
+                                ),
+                                GlassPaletteOption.color(
+                                  value: CupertinoColors.systemPurple,
+                                  color: CupertinoColors.systemPurple,
+                                  semanticLabel: 'Purple',
+                                ),
+                                GlassPaletteOption.color(
+                                  value: CupertinoColors.systemPink,
+                                  color: CupertinoColors.systemPink,
+                                  semanticLabel: 'Pink',
+                                ),
+                                GlassPaletteOption.color(
+                                  value: CupertinoColors.white,
+                                  color: CupertinoColors.white,
+                                  semanticLabel: 'White',
+                                ),
+                              ],
                             ),
                           ),
                         ),
