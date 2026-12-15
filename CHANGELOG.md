@@ -1,5 +1,10 @@
 # Unreleased
 
+## Features
+
+- **`GlassTip` & `GlassTip.inline` (TipKit parity, context #516):** Added `GlassTip` (`GlassTipAction`, `GlassTipController`, `GlassTipBackgroundInteraction`) calibrated to live iOS 27 TipKit. Popover tips mount in the root overlay (`useRootOverlay: true`) atop the arrowed glass engine (`LiquidArrowedRoundedSuperellipse` / `GlassPopoverArrowEdge`) with non-blocking hit-through background interaction, live scroll/metrics re-anchoring, `50 pt` capsule actions, and a `44 × 44 pt` circular dismiss button; `GlassTip.inline` renders an embedded `TipView` card with optional directional arrow and automatic `InheritedGlassSurfaceStyle` support.
+- **`GlassPalettePicker` (`Picker(.palette)`) & `GlassColorWell` (`ColorPicker` / `UIColorWell`):** Added `GlassPalettePicker<T>` (`GlassPaletteOption.color`, `.icon`, `.custom`) for horizontal `54 pt` colour-swatch and icon rows inside `GlassMenu` and `GlassContextMenu` with iOS 27 selection plates, continuous slide-to-select scrubbing, and automatic `GlassSegmentedControl` fallback outside menus (`GlassPaletteStyle.automatic` / `.palette` / `.segmented`). Added `GlassColorWell`, a circular iOS 27 chromatic-ring swatch trigger (`28 pt` ring in a `44 pt` glass platter, adapting to `GlassSurfaceStyle.solid` inside grouped lists) with alpha checkerboard support and built-in arrowed `GlassPopover` pairing via `popoverBuilder`.
+
 ## Performance & Bug Fixes
 
 - **Premium geometry shader size & Standard on-demand compositing (#650):** Unified the blended SDF geometry shader onto a single compile-time-bounded loop and 5-tap gradient loop across Metal, Vulkan, OpenGL ES, and SkSL, reducing the compiled Metal geometry shader by `33.5×` (`2.29 MB` → `67 KB`, `37,107` → `1,433` lines) and extending deep-interior / far-exterior early-outs to multi-shape `GlassMenu` / `GlassModalSheet` morphs with zero visual change. Restored on-demand compositing for zero-blur and ancestor-blurred `LightweightLiquidGlass` surfaces (while preserving shape clip integrity from #644) and removed redundant per-frame transform tracking when no external `backgroundKey` is used.
