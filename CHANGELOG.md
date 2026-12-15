@@ -1,3 +1,9 @@
+# Unreleased
+
+## Performance & Bug Fixes
+
+- **High-refresh-rate (90 / 120 / 144 Hz) matte scaling & adaptive quality budgets (#650):** Scaled the animating geometry-matte pixel budget inversely with `View.display.refreshRate` above `60 Hz` (e.g. `512 × 1024` px at `120 Hz`) so fast `GlassMenu` / `GlassModalSheet` morphs maintain constant per-second GPU pixel throughput with zero optical phase lag before settling to crisp native DPR at rest. Added `adaptToDisplayRefreshRate` (default `true`) to `GlassAdaptiveScope` and `GlassAdaptiveScopeConfig` to auto-align default frame budgets, warm-up thresholds, and wall-clock evaluation windows to `90 / 120 / 144 Hz` displays (reacting live to display changes), plus `GlassPerformanceMonitor.configureForRefreshRate()`.
+
 # 1.29.0
 
 Adds directional arrowed `GlassPopover` presentation calibrated to live iOS 27 (`showArrow` / `arrowEdge`), priority-based horizontal overflow collapsing for pinned navigation bars (`GlassBarItem.visibilityPriority`), and fixes Web CanvasKit `LiquidOval` circular clipping and `LightweightLiquidGlass` shape clip preservation.

@@ -315,6 +315,7 @@ class LiquidGlassWidgets {
         maxQuality: config.maxQuality,
         initialQuality: config.initialQuality,
         targetFrameMs: config.targetFrameMs,
+        adaptToDisplayRefreshRate: config.adaptToDisplayRefreshRate,
         allowStepUp: config.allowStepUp,
         warmupPremiumThresholdMs: config.warmupPremiumThresholdMs,
         warmupStandardThresholdMs: config.warmupStandardThresholdMs,

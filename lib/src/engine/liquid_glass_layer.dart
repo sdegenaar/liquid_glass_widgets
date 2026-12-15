@@ -450,10 +450,19 @@ class _RawShapes extends SingleChildRenderObjectWidget {
   /// `responsive_framework`) never freezes UV coordinates.
   final bool pushBackActive;
 
+  static double _resolveDisplayRefreshRate(BuildContext context) {
+    final hz = View.maybeOf(context)?.display.refreshRate;
+    if (hz != null && hz.isFinite && hz > 0.0) {
+      return hz;
+    }
+    return 60.0;
+  }
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return RenderLiquidGlassLayer(
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      displayRefreshRate: _resolveDisplayRefreshRate(context),
       renderShader: renderShader,
       backdropKey: backdropKey,
       settings: GlassFrostBudget.apply(context, settings),
@@ -477,6 +486,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     renderObject
       ..link = link
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
+      ..displayRefreshRate = _resolveDisplayRefreshRate(context)
       ..settings = GlassFrostBudget.apply(context, settings)
       ..shadows = shadows
       ..backdropKey = backdropKey
@@ -495,6 +505,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   RenderLiquidGlassLayer({
     required super.renderShader,
     required super.devicePixelRatio,
+    super.displayRefreshRate,
     required super.settings,
     required this.shadows,
     required super.link,
