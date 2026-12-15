@@ -104,7 +104,7 @@ class ProgressiveBlur extends StatefulWidget {
 
   // ── Shader program: compiled once, process-wide ───────────────────────────
   static ui.FragmentProgram? _program;
-  static Future<ui.FragmentProgram>? _loading;
+  static Future<void>? _loading;
 
   /// Whether the progressive blur shader program is currently cached.
   @visibleForTesting
@@ -121,19 +121,28 @@ class ProgressiveBlur extends StatefulWidget {
   /// call repeatedly (compiled once). Call from `main()` after the binding is
   /// initialized. Never throws — on failure the widget falls back to a uniform
   /// blur.
-  static Future<void> preload() async {
-    if (_program != null) return;
+  static Future<void> preload() {
+    if (_program != null) return Future<void>.value();
+    if (_loading case final pending?) return pending;
+    final load = _load();
+    _loading = load;
+    load.whenComplete(() {
+      if (identical(_loading, load)) _loading = null;
+    });
+    return load;
+  }
+
+  static Future<void> _load() async {
     // Package-qualified asset path (this shader ships with the package); the
     // bare path is the fallback for unit tests where the package prefix may not
     // resolve.
     const path = 'packages/liquid_glass_widgets/shaders/progressive_blur.frag';
     const testPath = 'shaders/progressive_blur.frag';
     try {
-      _program = await (_loading ??= _loadProgram(path, testPath));
+      _program = await _loadProgram(path, testPath);
     } catch (e) {
       // Graceful degradation: the widget falls back to a uniform blur. (Also the
       // path taken in unit tests, where compiled shaders aren't bundled.)
-      _loading = null;
       debugPrint(
         'progressive_blur.frag load failed, using uniform-blur fallback: $e',
       );
@@ -163,11 +172,14 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   @override
   void initState() {
     super.initState();
+    if (!ui.ImageFilter.isShaderFilterSupported) return;
     _makeShaders();
     if (_hShader == null) {
       // Not pre-compiled yet — load, then rebuild with the shaders.
       ProgressiveBlur.preload().then((_) {
-        if (mounted) setState(_makeShaders);
+        if (mounted && ProgressiveBlur._program != null) {
+          setState(_makeShaders);
+        }
       });
     }
   }

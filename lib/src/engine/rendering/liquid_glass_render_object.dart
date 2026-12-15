@@ -305,14 +305,15 @@ bool hasEnclosingTranslucentOpacity(RenderObject node) => _walkEnclosingPass(
 abstract class LiquidGlassRenderObject extends RenderProxyBox {
   LiquidGlassRenderObject({
     required GeometryRenderLink link,
-    this.renderShader,
+    FragmentShader? renderShader,
     required LiquidGlassSettings settings,
     required double devicePixelRatio,
     double displayRefreshRate = 60.0,
     BackdropKey? backdropKey,
     ui.Image? captureImage,
     Offset captureOriginInScreenSpace = Offset.zero,
-  })  : _settings = settings,
+  })  : _renderShader = renderShader,
+        _settings = settings,
         _devicePixelRatio = devicePixelRatio,
         _displayRefreshRate =
             displayRefreshRate.isFinite && displayRefreshRate > 0.0
@@ -327,7 +328,21 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           -sin(settings.lightAngle),
         );
 
-  final FragmentShader? renderShader;
+  FragmentShader? _renderShader;
+
+  /// The render fragment shader, or `null` while still compiling lazily on
+  /// first mount.
+  FragmentShader? get renderShader => _renderShader;
+
+  set renderShader(FragmentShader? value) {
+    if (identical(_renderShader, value)) return;
+    final wasCompositing = alwaysNeedsCompositing;
+    _renderShader = value;
+    if (wasCompositing != alwaysNeedsCompositing) {
+      markNeedsCompositingBitsUpdate();
+    }
+    markNeedsPaint();
+  }
 
   /// Whether Pass-1b frost is active on the current paint/composite pass.
   ///
@@ -1093,6 +1108,33 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   // MARK: Painting
 
+  /// Paints a calibrated shader-free fallback while [renderShader] or any
+  /// descendant [RenderLiquidGlassGeometry.geometryShader] is still compiling
+  /// lazily on first mount, keeping child content visible with zero Element
+  /// subtree remounts.
+  @protected
+  void paintLoadingFallback(
+    PaintingContext context,
+    Offset offset,
+    List<(RenderLiquidGlassGeometry, List<ShapeGeometry>, Path, Matrix4)>
+        shapes,
+    Rect boundingBox,
+  ) {
+    for (final (geometryRo, _, _, _) in shapes) {
+      if (!geometryRo.attached) continue;
+      geometryRo.paintShapeContents(this, context, offset, insideGlass: true);
+    }
+    for (final (geometryRo, _, _, _) in shapes) {
+      if (!geometryRo.attached) continue;
+      geometryRo.paintShapeContents(this, context, offset, insideGlass: false);
+    }
+  }
+
+  /// Called by [paint] on entering the full shader path so subclasses can
+  /// release any transient layers allocated by [paintLoadingFallback].
+  @protected
+  void releaseLoadingFallbackLayers() {}
+
   @override
   @nonVirtual
   void paint(PaintingContext context, Offset offset) {
@@ -1100,6 +1142,51 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // widget removal during isolate shutdown), skip all GPU operations to
     // prevent use-after-free on Mali GPU Vulkan resources.
     if (!attached) return;
+
+    // Lazy shader initialization path: while either the render shader or any
+    // blend group's geometry shader is still compiling asynchronously, skip
+    // GPU matte allocation and paint a calibrated shader-free fallback so the
+    // surface and all children are visible from frame 0 with zero remounts.
+    var allShadersReady = renderShader != null;
+    if (allShadersReady) {
+      for (final geometryRo in link.shapes) {
+        if (geometryRo.attached && geometryRo.geometryShader == null) {
+          allShadersReady = false;
+          break;
+        }
+      }
+    }
+    if (!allShadersReady) {
+      _clearGeometryImage();
+      final fallbackShapes =
+          <(RenderLiquidGlassGeometry, List<ShapeGeometry>, Path, Matrix4)>[];
+      Rect? fallbackBounds;
+      for (final geometryRo in link.shapes) {
+        if (!geometryRo.attached) continue;
+        final (layerBounds, shapeList, _) = geometryRo.gatherShapeData();
+        if (shapeList.isEmpty || layerBounds.isEmpty || !layerBounds.isFinite) {
+          continue;
+        }
+        final transform = geometryRo.getTransformTo(this);
+        final path = geometryRo.getPath(shapeList);
+        fallbackShapes.add((geometryRo, shapeList, path, transform));
+        final geoBounds = MatrixUtils.transformRect(transform, layerBounds);
+        fallbackBounds = fallbackBounds == null
+            ? geoBounds
+            : fallbackBounds.expandToInclude(geoBounds);
+      }
+      if (fallbackBounds != null &&
+          !fallbackBounds.isEmpty &&
+          fallbackBounds.isFinite) {
+        backdropPassClipRectLocal = null;
+        _paintBounds = fallbackBounds;
+        paintLoadingFallback(context, offset, fallbackShapes, fallbackBounds);
+      }
+      super.paint(context, offset);
+      return;
+    }
+
+    releaseLoadingFallbackLayers();
 
     _shapesWithGeometry.clear();
 

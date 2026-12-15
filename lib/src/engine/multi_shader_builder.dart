@@ -20,10 +20,26 @@ typedef MultiShaderBuilderCallback = Widget Function(
   Widget? child,
 );
 
+/// A callback used by [NullableMultiShaderBuilder] that always runs from frame
+/// 0, receiving `null` for any shader that is still compiling asynchronously.
+typedef NullableMultiShaderBuilderCallback = Widget Function(
+  BuildContext context,
+  List<ui.FragmentShader?> shaders,
+  Widget? child,
+);
+
 /// A callback used by [ShaderBuilder].
 typedef ShaderBuilderCallback = Widget Function(
   BuildContext context,
   ui.FragmentShader shader,
+  Widget? child,
+);
+
+/// A callback used by [NullableShaderBuilder] that always runs from frame 0,
+/// receiving `null` while the shader is still compiling asynchronously.
+typedef NullableShaderBuilderCallback = Widget Function(
+  BuildContext context,
+  ui.FragmentShader? shader,
   Widget? child,
 );
 
@@ -56,6 +72,41 @@ class ShaderBuilder extends StatelessWidget {
   }
 }
 
+/// Like [ShaderBuilder], but always invokes [builder] from the very first frame
+/// — passing `null` while the shader compiles asynchronously and rebuilding
+/// in-place with the compiled [ui.FragmentShader] once ready.
+///
+/// Keeping the same widget wrapper mounted across `null → ready` guarantees
+/// zero child subtree remounts (preserving `State`, focus, scroll positions,
+/// and animation controllers during lazy shader initialization).
+class NullableShaderBuilder extends StatelessWidget {
+  /// Create a new [NullableShaderBuilder].
+  const NullableShaderBuilder(
+    this.builder, {
+    required this.assetKey,
+    super.key,
+    this.child,
+  });
+
+  /// The asset key used to lookup the shader.
+  final String assetKey;
+
+  /// The child widget to pass through to the [builder], optional.
+  final Widget? child;
+
+  /// The builder that receives the nullable [ui.FragmentShader].
+  final NullableShaderBuilderCallback builder;
+
+  @override
+  Widget build(BuildContext context) {
+    return NullableMultiShaderBuilder(
+      (context, shaders, child) => builder(context, shaders.first, child),
+      assetKeys: [assetKey],
+      child: child,
+    );
+  }
+}
+
 /// A widget that loads and caches [ui.FragmentProgram]s based on asset keys.
 ///
 /// Usage of this widget avoids the need for a user authored stateful widget
@@ -66,24 +117,6 @@ class ShaderBuilder extends StatelessWidget {
 ///
 /// If the shaders are not yet loaded, the provided child widget or a [SizedBox]
 /// is returned instead of invoking the builder callback.
-///
-/// Example: providing access to [ui.FragmentShader] instances.
-///
-/// ```dart
-/// Widget build(BuildContext context) {
-///  return ShaderBuilder(
-///    builder: (BuildContext context, List<ui.FragmentShader> shaders, Widget?
-/// child) {
-///      return WidgetThatUsesFragmentShaders(
-///        shaders: shaders,
-///        child: child,
-///      );
-///    },
-///    assetKeys: ['shader1.frag', 'shader2.frag'],
-///    child: Text('Hello, Shaders'),
-///  );
-/// }
-/// ```
 class MultiShaderBuilder extends StatefulWidget {
   /// Create a new [MultiShaderBuilder].
   const MultiShaderBuilder(
@@ -111,12 +144,13 @@ class MultiShaderBuilder extends StatefulWidget {
   ///
   /// When this future has completed, any newly created [MultiShaderBuilder]s
   /// that reference this asset will be guaranteed to immediately have access to
-  /// the shader.
+  /// the shader. Concurrent calls for the same [assetKey] share one in-flight
+  /// load.
   static Future<void> precacheShader(String assetKey) {
-    if (_MultiShaderBuilderState._shaderCache.containsKey(assetKey)) {
+    if (_ShaderCache.programs.containsKey(assetKey)) {
       return Future<void>.value();
     }
-    return _MultiShaderBuilderState._loadOrJoin(assetKey);
+    return _ShaderCache.loadOrJoin(assetKey);
   }
 
   /// Precache multiple [ui.FragmentProgram]s based on their [assetKeys].
@@ -130,46 +164,100 @@ class MultiShaderBuilder extends StatefulWidget {
     );
   }
 
+  /// Returns `true` if the [ui.FragmentProgram] for [assetKey] is already
+  /// compiled and cached.
+  static bool isCached(String assetKey) =>
+      _ShaderCache.programs.containsKey(assetKey);
+
   /// Returns the cached [ui.FragmentProgram] for [assetKey], or `null` if it
   /// has not been precached yet.
-  ///
-  /// This is an internal accessor used by the pipeline warm-up path in
-  /// [LiquidGlassWidgets.initialize] to reuse already-compiled program objects
-  /// rather than loading them a second time from the asset bundle.
-  ///
-  /// Must only be called after [precacheShaders] has completed for the
-  /// requested [assetKey].
   // ignore: library_private_types_in_public_api
   static ui.FragmentProgram? cachedProgram(String assetKey) =>
-      _MultiShaderBuilderState._shaderCache[assetKey];
+      _ShaderCache.programs[assetKey];
 
-  /// Clears cached [ui.FragmentProgram] instances for testing.
+  /// Returns the currently in-flight load future for [assetKey], if any.
+  @visibleForTesting
+  static Future<ui.FragmentProgram?>? debugInFlightForTesting(
+    String assetKey,
+  ) =>
+      _ShaderCache.inFlight[assetKey];
+
+  /// Optional test loader override replacing [ui.FragmentProgram.fromAsset].
+  /// Always reset in `tearDown` via [resetForTesting].
+  @visibleForTesting
+  static Future<ui.FragmentProgram> Function(String assetKey)?
+      debugAssetLoaderForTesting;
+
+  /// Clears cached [ui.FragmentProgram] instances and test hooks.
   @visibleForTesting
   static void resetForTesting() {
-    _MultiShaderBuilderState._shaderCache.clear();
-    _MultiShaderBuilderState._inFlight.clear();
+    _ShaderCache.programs.clear();
+    _ShaderCache.inFlight.clear();
+    debugAssetLoaderForTesting = null;
   }
 }
 
-class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
-  final Map<String, ui.FragmentProgram> _programs = {};
-  final Map<String, ui.FragmentShader> _shaders = {};
+/// Like [MultiShaderBuilder], but always calls [builder] from frame 0 (passing
+/// `null` entries for shaders that have not finished compiling yet) so the
+/// child widget subtree never remounts when lazy shader compilation completes.
+class NullableMultiShaderBuilder extends StatefulWidget {
+  /// Create a new [NullableMultiShaderBuilder].
+  const NullableMultiShaderBuilder(
+    this.builder, {
+    required this.assetKeys,
+    super.key,
+    this.child,
+  });
 
-  static final Map<String, ui.FragmentProgram> _shaderCache =
+  /// The asset keys used to lookup shaders.
+  final List<String> assetKeys;
+
+  /// The child widget to pass through to the [builder], optional.
+  final Widget? child;
+
+  /// The builder that receives nullable [ui.FragmentShader]s.
+  final NullableMultiShaderBuilderCallback builder;
+
+  @override
+  State<NullableMultiShaderBuilder> createState() =>
+      _NullableMultiShaderBuilderState();
+}
+
+const String _kPackagePrefix = 'packages/liquid_glass_widgets/';
+
+abstract final class _ShaderCache {
+  static final Map<String, ui.FragmentProgram> programs =
       <String, ui.FragmentProgram>{};
-  static final Map<String, Future<ui.FragmentProgram?>> _inFlight =
+  static final Map<String, Future<ui.FragmentProgram?>> inFlight =
       <String, Future<ui.FragmentProgram?>>{};
 
-  static Future<ui.FragmentProgram?> _loadOrJoin(String assetKey) {
-    final cached = _shaderCache[assetKey];
+  static Future<ui.FragmentProgram> _loadProgramAsset(String assetKey) async {
+    final override = MultiShaderBuilder.debugAssetLoaderForTesting;
+    if (override != null) {
+      return override(assetKey);
+    }
+    try {
+      return await ui.FragmentProgram.fromAsset(assetKey);
+    } catch (_) {
+      if (assetKey.startsWith(_kPackagePrefix)) {
+        return ui.FragmentProgram.fromAsset(
+          assetKey.substring(_kPackagePrefix.length),
+        );
+      }
+      rethrow;
+    }
+  }
+
+  static Future<ui.FragmentProgram?> loadOrJoin(String assetKey) {
+    final cached = programs[assetKey];
     if (cached != null) return Future<ui.FragmentProgram?>.value(cached);
-    final pending = _inFlight[assetKey];
+    final pending = inFlight[assetKey];
     if (pending != null) return pending;
 
     late final Future<ui.FragmentProgram?> load;
-    load = ui.FragmentProgram.fromAsset(assetKey).then<ui.FragmentProgram?>(
+    load = _loadProgramAsset(assetKey).then<ui.FragmentProgram?>(
       (ui.FragmentProgram program) {
-        _shaderCache[assetKey] = program;
+        programs[assetKey] = program;
         return program;
       },
       onError: (Object error, StackTrace stackTrace) {
@@ -179,28 +267,25 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
         return null;
       },
     ).whenComplete(() {
-      if (identical(_inFlight[assetKey], load)) {
-        _inFlight.remove(assetKey);
+      if (identical(inFlight[assetKey], load)) {
+        inFlight.remove(assetKey);
       }
     });
-    _inFlight[assetKey] = load;
+    inFlight[assetKey] = load;
     return load;
   }
+}
+
+mixin _ShaderLoaderStateMixin<T extends StatefulWidget> on State<T> {
+  final Map<String, ui.FragmentProgram> _programs = {};
+  final Map<String, ui.FragmentShader> _shaders = {};
+
+  List<String> get _assetKeys;
 
   @override
   void initState() {
     super.initState();
-    _loadShaders(widget.assetKeys);
-  }
-
-  @override
-  void didUpdateWidget(covariant MultiShaderBuilder oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Compare by content: ShaderBuilder passes a new list on every build, and
-    // reloading would hand out a new FragmentShader on every rebuild.
-    if (!listEquals(oldWidget.assetKeys, widget.assetKeys)) {
-      _loadShaders(widget.assetKeys);
-    }
+    _loadShaders(_assetKeys);
   }
 
   @override
@@ -213,6 +298,14 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
     _shaders.clear();
     _programs.clear();
     super.dispose();
+  }
+
+  void _syncAssetKeys(List<String> oldKeys, List<String> newKeys) {
+    // Compare by content: ShaderBuilder passes a new list on every build, and
+    // reloading would hand out a new FragmentShader on every rebuild.
+    if (!listEquals(oldKeys, newKeys)) {
+      _loadShaders(newKeys);
+    }
   }
 
   void _loadShaders(List<String> assetKeys) {
@@ -230,18 +323,17 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
     _programs.clear();
     _shaders.clear();
 
-    // Check which shaders are already cached
     final uncachedKeys = <String>[];
     for (final assetKey in assetKeys) {
-      if (_shaderCache.containsKey(assetKey)) {
-        _programs[assetKey] = _shaderCache[assetKey]!;
-        _shaders[assetKey] = _programs[assetKey]!.fragmentShader();
+      final cached = _ShaderCache.programs[assetKey];
+      if (cached != null) {
+        _programs[assetKey] = cached;
+        _shaders[assetKey] = cached.fragmentShader();
       } else {
         uncachedKeys.add(assetKey);
       }
     }
 
-    // If all shaders are cached, we're done
     if (uncachedKeys.isEmpty) {
       return;
     }
@@ -250,12 +342,12 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
     // so multiple surfaces mounting on frame 1 share one asset read and one
     // CacheRuntimeStage task.
     for (final assetKey in uncachedKeys) {
-      _loadOrJoin(assetKey).then((ui.FragmentProgram? program) {
+      _ShaderCache.loadOrJoin(assetKey).then((ui.FragmentProgram? program) {
         if (program == null) return;
         // A load that overlapped another for the same key (the keys changed
         // and changed back) must not replace a shader already handed out.
         if (!mounted ||
-            !widget.assetKeys.contains(assetKey) ||
+            !_assetKeys.contains(assetKey) ||
             _shaders.containsKey(assetKey)) {
           return;
         }
@@ -266,21 +358,47 @@ class _MultiShaderBuilderState extends State<MultiShaderBuilder> {
       });
     }
   }
+}
+
+class _MultiShaderBuilderState extends State<MultiShaderBuilder>
+    with _ShaderLoaderStateMixin<MultiShaderBuilder> {
+  @override
+  List<String> get _assetKeys => widget.assetKeys;
+
+  @override
+  void didUpdateWidget(covariant MultiShaderBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncAssetKeys(oldWidget.assetKeys, widget.assetKeys);
+  }
 
   @override
   Widget build(BuildContext context) {
-    // Check if all shaders requested by the current widget are loaded.
-    // Checking key presence rather than map length prevents crashes if stale
-    // shaders finished loading after assetKeys changed.
     final allLoaded =
         widget.assetKeys.every((key) => _shaders.containsKey(key));
     if (!allLoaded) {
       return widget.child ?? const SizedBox.shrink();
     }
 
-    // Build shader list in the same order as assetKeys
     final shaders = widget.assetKeys.map((key) => _shaders[key]!).toList();
+    return widget.builder(context, shaders, widget.child);
+  }
+}
 
+class _NullableMultiShaderBuilderState extends State<NullableMultiShaderBuilder>
+    with _ShaderLoaderStateMixin<NullableMultiShaderBuilder> {
+  @override
+  List<String> get _assetKeys => widget.assetKeys;
+
+  @override
+  void didUpdateWidget(covariant NullableMultiShaderBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncAssetKeys(oldWidget.assetKeys, widget.assetKeys);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final shaders =
+        widget.assetKeys.map((key) => _shaders[key]).toList(growable: false);
     return widget.builder(context, shaders, widget.child);
   }
 }

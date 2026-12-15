@@ -226,7 +226,19 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
   @override
   void initState() {
     super.initState();
-    _initShader();
+    // Synchronous fast path when the program is already cached: bind web shader
+    // directly in initState without scheduling a microtask or calling setState()
+    // inside initState().
+    if (kIsWeb && LightweightLiquidGlass._cachedProgram != null) {
+      _webShader = LightweightLiquidGlass._cachedProgram!.fragmentShader();
+      if (!_loggedCreation) {
+        debugPrint(
+            '[LightweightGlass] ✓ Created web shader for ${widget.shape.runtimeType}');
+        _loggedCreation = true;
+      }
+    } else if (LightweightLiquidGlass._cachedProgram == null) {
+      _initShader();
+    }
     if (widget.backgroundKey != null) {
       _ensureCaptureLifecycle();
       // Defer ticker start until after first frame so the RepaintBoundary is laid out.
@@ -429,30 +441,30 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
     // Ensure program is loaded
     if (LightweightLiquidGlass._cachedProgram == null) {
       await LightweightLiquidGlass.preWarm();
-      // A surface built before the program loaded paints the shader-less
-      // fallback (a flat wash of glassColor at 15%). Nothing else rebuilds a
-      // resting surface, so rebuild it now to hand it the shared shader;
-      // otherwise it keeps the fallback until an unrelated rebuild.
-      if (!kIsWeb &&
-          mounted &&
-          !_isDisposed &&
-          LightweightLiquidGlass._sharedShader != null) {
+      if (!mounted || _isDisposed) return;
+      // A surface built before the program loaded paints the calibrated
+      // shader-free fallback. Nothing else rebuilds a resting surface, so
+      // rebuild it now to hand it the shared shader.
+      if (!kIsWeb && LightweightLiquidGlass._sharedShader != null) {
         setState(() {});
+        return;
       }
     }
 
-    // On web, create a per-widget shader instance
-    if (kIsWeb && LightweightLiquidGlass._cachedProgram != null) {
-      if (mounted) {
-        setState(() {
-          _webShader = LightweightLiquidGlass._cachedProgram!.fragmentShader();
-          if (!_loggedCreation) {
-            debugPrint(
-                '[LightweightGlass] ✓ Created web shader for ${widget.shape.runtimeType}');
-            _loggedCreation = true;
-          }
-        });
-      }
+    // On web, create a per-widget shader instance once loaded.
+    if (kIsWeb &&
+        LightweightLiquidGlass._cachedProgram != null &&
+        _webShader == null &&
+        mounted &&
+        !_isDisposed) {
+      setState(() {
+        _webShader = LightweightLiquidGlass._cachedProgram!.fragmentShader();
+        if (!_loggedCreation) {
+          debugPrint(
+              '[LightweightGlass] ✓ Created web shader for ${widget.shape.runtimeType}');
+          _loggedCreation = true;
+        }
+      });
     }
   }
 
@@ -905,11 +917,55 @@ class _RenderLightweightGlass extends RenderProxyBox
 
     if (_shader == null) {
       _backdropLayerHandle.layer = null;
-      final paint = Paint()
-        ..color = _settings.glassColor.withValues(
-          alpha: (0.15 * _settings.visibility).clamp(0.0, 1.0),
+      // Calibrated Canvas-only glass fallback while the shader compiles on
+      // first mount: zero pushLayer calls so alwaysNeedsCompositing remains
+      // false and non-composited ancestor clips stay intact for the child.
+      final canvas = context.canvas;
+      final rect = offset & size;
+      final double vis = _settings.visibility.clamp(0.0, 1.0);
+      final baseColor = _settings.effectiveGlassColor;
+      if (_settings.bodyMode == GlassBodyMode.clear) {
+        if (baseColor.a > 0) {
+          canvas.drawRect(rect, Paint()..color = baseColor);
+        }
+      } else {
+        final double frostFloor = _settings.effectiveFrost > 0
+            ? (0.16 * _settings.frostOpacity * vis)
+            : 0.0;
+        final double fillAlpha = math
+            .max(baseColor.a, math.max(0.15 * vis, frostFloor))
+            .clamp(0.0, 0.85);
+        if (fillAlpha > 0) {
+          canvas.drawRect(
+            rect,
+            Paint()..color = baseColor.withValues(alpha: fillAlpha),
+          );
+        }
+      }
+      final double whiten = (_settings.whitenStrength * vis).clamp(0.0, 1.0);
+      if (whiten > 0.005) {
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..color = Color.fromRGBO(
+              255,
+              255,
+              255,
+              (whiten * 0.45).clamp(0.0, 0.65),
+            ),
         );
-      context.canvas.drawRect(offset & size, paint);
+      }
+      if (_shape.effectiveRadius > 0.0 && vis > 0.01) {
+        final double rimAlpha =
+            ((_backdropLuma >= 0.5 ? 0.30 : 0.18) * vis).clamp(0.0, 0.45);
+        canvas.drawPath(
+          _shape.getOuterPath(rect),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.0
+            ..color = Color.fromRGBO(255, 255, 255, rimAlpha),
+        );
+      }
       // TransformTrackingRenderObjectMixin.paint skips pushing its composited
       // tracking layer while `needsTransformTracking` is false (_shader == null)
       // so non-composited ancestor ClipOval / ClipRRect / ClipPath clips remain
