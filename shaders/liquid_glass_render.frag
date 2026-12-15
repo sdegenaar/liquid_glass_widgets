@@ -35,6 +35,7 @@ precision highp float; // mediump causes colour banding (10-bit mantissa on mobi
 #include <flutter/runtime_effect.glsl>
 #include "displacement_encoding.glsl"
 #include "gles_compat.glsl"
+#include "hairline.glsl"
 #include "render.glsl"
 
 // Slot 0-1:  uSize           — physical-pixel size of the backdrop capture
@@ -841,7 +842,16 @@ void main() {
     float clearAcross = max(1.0 - rimLitness * rimLitness, 0.0);
     float hairline = 0.0;
     if (uRimConfig.x > 0.001 || (isClearIndicator && uRimConfig.y > 0.001)) {
-        hairline = 1.0 - smoothstep(0.75 * dprScale, 2.0 * dprScale, rimDist);
+        // A line 1.375 px wide at 3x (it used to ramp out over 0.75..2.0 px
+        // there), box-filtered so that at 2x and 1x it stays continuous
+        // instead of breaking into dots (see hairline.glsl). The pixel's
+        // depth inside the silhouette is the matte's rim distance. Where that
+        // is 0 the pixel centre sits on or outside the edge, and its depth is
+        // read from the matte's coverage instead: some such pixels arrive
+        // almost fully covered, and taking them as half covered put a full
+        // line on them while their neighbours got none.
+        float hairInside = rimDist > 0.0 ? rimDist : geometryData.a - 0.5;
+        hairline = hairlineCoverage(hairInside, 1.375 * dprScale);
         // rimDist saturates at uThickness on the flat face, which on thin
         // glass is inside the line's width: keep the line off the face.
         hairline *= 1.0 - step(0.999, normalizedHeight);
