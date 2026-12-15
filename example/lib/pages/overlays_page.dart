@@ -13,6 +13,9 @@ class OverlaysPage extends StatefulWidget {
 
 class _OverlaysPageState extends State<OverlaysPage> {
   String _lastMenuSelection = 'None';
+  bool _showPopoverTip = false;
+  bool _showInlineTip = true;
+  int _hitThroughTapCount = 0;
 
   // ── Sheet methods ──────────────────────────────────────────────────────
 
@@ -836,6 +839,92 @@ class _OverlaysPageState extends State<OverlaysPage> {
                           ),
                         ],
                       ),
+
+                      SizedBox(height: 40),
+
+                      // ── GlassTip (TipKit .popoverTip + TipView) ──────
+                      const _SectionTitle(title: 'GlassTip (TipKit)'),
+                      const SizedBox(height: 4),
+                      const _QualityLabel(
+                        label: 'Popover tip (hit-through) & inline TipView',
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          GlassTip(
+                            isVisible: _showPopoverTip,
+                            arrowEdge: GlassPopoverArrowEdge.bottom,
+                            icon: const Icon(CupertinoIcons.star_fill),
+                            title: 'Tap to Favorite',
+                            message: 'Keep your most used items pinned at '
+                                'the top for quick access.',
+                            actions: [
+                              GlassTipAction(
+                                label: 'Customize',
+                                onPressed: () => GlassToast.show(
+                                  context,
+                                  message: 'Customize tapped',
+                                ),
+                              ),
+                              GlassTipAction(
+                                label: 'Learn More',
+                                isPrimary: true,
+                                onPressed: () => GlassToast.show(
+                                  context,
+                                  message: 'Learn More tapped',
+                                ),
+                              ),
+                            ],
+                            onDismiss: () =>
+                                setState(() => _showPopoverTip = false),
+                            child: GlassButton(
+                              icon: const Icon(CupertinoIcons.star_fill),
+                              label: _showPopoverTip ? 'Hide Tip' : 'Show Tip',
+                              useOwnLayer: true,
+                              onTap: () => setState(
+                                () => _showPopoverTip = !_showPopoverTip,
+                              ),
+                            ),
+                          ),
+                          GlassButton(
+                            icon: const Icon(CupertinoIcons.hand_draw),
+                            label: 'Taps: $_hitThroughTapCount',
+                            useOwnLayer: true,
+                            onTap: () => setState(
+                              () => _hitThroughTapCount++,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      if (_showInlineTip)
+                        GlassTip.inline(
+                          icon: const Icon(CupertinoIcons.tag_fill),
+                          title: 'Organize with Tags',
+                          message: 'Group related items together using '
+                              'color tags in the toolbar.',
+                          actions: [
+                            GlassTipAction(
+                              label: 'Add Tag',
+                              onPressed: () => GlassToast.show(
+                                context,
+                                message: 'Tag added',
+                              ),
+                            ),
+                          ],
+                          onDismiss: () =>
+                              setState(() => _showInlineTip = false),
+                        )
+                      else
+                        Center(
+                          child: GlassButton(
+                            icon: const Icon(CupertinoIcons.refresh),
+                            label: 'Reset Inline Tip',
+                            useOwnLayer: true,
+                            onTap: () => setState(() => _showInlineTip = true),
+                          ),
+                        ),
 
                       SizedBox(height: 40),
 

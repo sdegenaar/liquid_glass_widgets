@@ -147,6 +147,7 @@ export 'widgets/overlays/glass_modal_sheet.dart'
         ScrollControllerProvider; // access scroll controller from sheet content
 export 'widgets/overlays/glass_toast.dart';
 export 'widgets/overlays/glass_popover.dart';
+export 'widgets/overlays/glass_tip.dart';
 // Widgets - Effects
 export 'widgets/effects/glass_materialize.dart';
 export 'widgets/effects/progressive_blur.dart' hide RenderProgressiveBlur;
