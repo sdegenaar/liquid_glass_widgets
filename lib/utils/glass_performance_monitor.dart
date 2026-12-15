@@ -46,9 +46,24 @@ class GlassPerformanceMonitor {
   /// Raster duration budget per frame. Frames that exceed this value count
   /// toward [sustainedFrameThreshold].
   ///
-  /// Defaults to 16 ms (60 fps budget). On 120 Hz ProMotion displays you
-  /// may wish to lower this to `Duration(microseconds: 8333)`.
+  /// Defaults to 16 ms (60 fps budget). On 120 / 144 Hz displays, call
+  /// [configureForRefreshRate] (e.g. `configureForRefreshRate(120)`) to align
+  /// both [rasterBudget] and [sustainedFrameThreshold] with the display rate.
   static Duration rasterBudget = const Duration(milliseconds: 16);
+
+  /// Configures [rasterBudget] and [sustainedFrameThreshold] for a display
+  /// running at [refreshRateHz] (e.g. `60`, `90`, `120`, `144`), keeping the
+  /// sustained warning window at approximately one second of frames.
+  ///
+  /// Non-finite or non-positive values fall back to `60 Hz` (`16667 µs` / `60`
+  /// frames); values are clamped to `[30, 240]` Hz.
+  static void configureForRefreshRate(double refreshRateHz) {
+    final hz = refreshRateHz.isFinite && refreshRateHz > 0.0
+        ? refreshRateHz.clamp(30.0, 240.0)
+        : 60.0;
+    rasterBudget = Duration(microseconds: (1000000 / hz).round());
+    sustainedFrameThreshold = hz.round();
+  }
 
   // ── Internal state ─────────────────────────────────────────────────────────
 
@@ -177,13 +192,20 @@ class GlassPerformanceMonitor {
     _warningEmitted = true;
     final ms = (avgRaster.inMicroseconds / 1000).toStringAsFixed(1);
 
+    final budgetMsText = rasterBudget.inMicroseconds % 1000 == 0
+        ? '${rasterBudget.inMilliseconds} ms'
+        : '${(rasterBudget.inMicroseconds / 1000).toStringAsFixed(1)} ms';
+    final budgetFps = rasterBudget.inMicroseconds > 0
+        ? (1000000 / rasterBudget.inMicroseconds).round().toString()
+        : 'N/A';
+
     FlutterError.reportError(
       FlutterErrorDetails(
         exception:
             Exception('GlassQuality.premium performance budget exceeded'),
         library: 'liquid_glass_widgets',
         context: ErrorDescription(
-          'sustained raster frames > ${rasterBudget.inMilliseconds} ms '
+          'sustained raster frames > $budgetMsText '
           'while $_premiumCount premium glass surface(s) are active',
         ),
         informationCollector: () => [
@@ -193,8 +215,7 @@ class GlassPerformanceMonitor {
             'GlassQuality.premium is sustaining raster frames over budget.\n'
             '\n'
             '  Measured raster duration  : $ms ms\n'
-            '  Budget                    : ${rasterBudget.inMilliseconds} ms '
-            '(${rasterBudget.inMilliseconds > 0 ? (1000 / rasterBudget.inMilliseconds).round() : 'N/A'} fps)\n'
+            '  Budget                    : $budgetMsText ($budgetFps fps)\n'
             '  Active premium surfaces   : $_premiumCount\n'
             '  Consecutive over-budget   : $_consecutiveOverBudget frames\n'
             '\n'

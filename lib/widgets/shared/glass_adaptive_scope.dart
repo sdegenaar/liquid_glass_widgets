@@ -78,6 +78,8 @@
 // ```
 // ---------------------------------------------------------------------------
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
@@ -299,6 +301,7 @@ class GlassAdaptiveScopeConfig {
     this.maxQuality = GlassQuality.premium,
     this.initialQuality,
     this.targetFrameMs = 16,
+    this.adaptToDisplayRefreshRate = false,
     this.allowStepUp = true,
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
@@ -356,7 +359,27 @@ class GlassAdaptiveScopeConfig {
   final GlassQuality? initialQuality;
 
   /// The raster frame duration target in milliseconds. Defaults to `16` (60 fps).
+  ///
+  /// When [adaptToDisplayRefreshRate] is `true` and this parameter is left at
+  /// its `16` ms default, the effective budget automatically scales to the
+  /// active display's refresh rate (e.g. `8` ms at 120 Hz, `7` ms at 144 Hz).
   final int targetFrameMs;
+
+  /// Whether to tighten [targetFrameMs] and Phase 2 warm-up thresholds to
+  /// match the active display's refresh rate (`View.display.refreshRate`, e.g.
+  /// `11 ms` at 90 Hz, `8 ms` at 120 Hz, `7 ms` at 144 Hz).
+  ///
+  /// Defaults to `false` so existing apps on 120 / 144 Hz devices do not
+  /// experience unexpected quality downgrades when sustaining smooth 60–100 fps
+  /// frames. Regardless of this flag, Phase 2 and Phase 3 frame-window counts
+  /// always scale with the display refresh rate to preserve constant wall-clock
+  /// sampling durations (~2 s per window).
+  ///
+  /// Set to `true` (ideally paired with `frostStep: true`) to enforce native
+  /// 120 / 144 Hz frame budgets automatically, deriving default warm-up
+  /// thresholds with additive GPU clock-ramp headroom (`target + 4 ms` for
+  /// premium, `target + 12 ms` for standard).
+  final bool adaptToDisplayRefreshRate;
 
   /// Whether the scope may increase quality after sustained good performance.
   /// Defaults to `true`.
@@ -415,6 +438,7 @@ class GlassAdaptiveScopeConfig {
           maxQuality == other.maxQuality &&
           initialQuality == other.initialQuality &&
           targetFrameMs == other.targetFrameMs &&
+          adaptToDisplayRefreshRate == other.adaptToDisplayRefreshRate &&
           allowStepUp == other.allowStepUp &&
           warmupPremiumThresholdMs == other.warmupPremiumThresholdMs &&
           warmupStandardThresholdMs == other.warmupStandardThresholdMs &&
@@ -428,6 +452,7 @@ class GlassAdaptiveScopeConfig {
         maxQuality,
         initialQuality,
         targetFrameMs,
+        adaptToDisplayRefreshRate,
         allowStepUp,
         warmupPremiumThresholdMs,
         warmupStandardThresholdMs,
@@ -478,6 +503,7 @@ class GlassAdaptiveScope extends StatefulWidget {
     this.maxQuality = GlassQuality.premium,
     this.initialQuality,
     this.targetFrameMs = 16,
+    this.adaptToDisplayRefreshRate = false,
     this.allowStepUp = true,
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
@@ -622,9 +648,20 @@ class GlassAdaptiveScope extends StatefulWidget {
   ///   - Degrade when P95 > [targetFrameMs] × 1.5
   ///   - Upgrade when P95 < [targetFrameMs] × 0.6 (if [allowStepUp])
   ///
-  /// Set to `8` for 120 Hz ProMotion displays.
-  /// Defaults to `16` (60 fps budget).
+  /// Defaults to `16` (60 fps budget). When [adaptToDisplayRefreshRate] is
+  /// `true` and this parameter is left at `16`, the scope automatically derives
+  /// the per-frame budget from `View.display.refreshRate` (`11` ms at 90 Hz,
+  /// `8` ms at 120 Hz, `7` ms at 144 Hz). Pass an explicit value (e.g. `12`)
+  /// to override automatic target scaling.
   final int targetFrameMs;
+
+  /// Whether to tighten [targetFrameMs] and Phase 2 warm-up thresholds to
+  /// match the active display's refresh rate.
+  ///
+  /// Defaults to `false` (wall-clock sampling windows still scale automatically
+  /// on 90 / 120 / 144 Hz displays). See
+  /// [GlassAdaptiveScopeConfig.adaptToDisplayRefreshRate].
+  final bool adaptToDisplayRefreshRate;
 
   /// Whether the scope may increase quality to [maxQuality] after sustained
   /// good performance, such as after thermal recovery or a conservative warm-up
@@ -686,9 +723,18 @@ class GlassAdaptiveScope extends StatefulWidget {
 
 class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     with WidgetsBindingObserver {
+  static const int _kDefaultTargetFrameMs = 16;
+  static const double _kDefaultWarmupPremiumMs = 20.0;
+  static const double _kDefaultWarmupStandardMs = 28.0;
+  static const double _kWarmupPremiumHeadroomMs = 4.0;
+  static const double _kWarmupStandardHeadroomMs = 12.0;
+
   late GlassQualityAdapter _adapter;
   late GlassQuality _effectiveQuality;
   bool _frostEnabled = true;
+  bool _adapterInitialized = false;
+  double _activeRefreshRate = 60.0;
+  ui.FlutterView? _view;
 
   @override
   void initState() {
@@ -709,8 +755,51 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
             _effectiveQuality == GlassQuality.premium
         ? (GlassQualityAdapter.sessionSettledFrostEnabled ?? true)
         : true;
-    _createAdapter();
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _view = View.maybeOf(context);
+    final hz = _resolveDisplayRefreshRate();
+    if (!_adapterInitialized) {
+      _activeRefreshRate = hz;
+      _createAdapter(hz);
+      _adapterInitialized = true;
+      _adapter.start();
+    } else if (hz != _activeRefreshRate) {
+      _recreateAdapterForRefreshRate(hz);
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    super.didChangeMetrics();
+    if (!mounted || !_adapterInitialized) {
+      return;
+    }
+    final hz = _resolveDisplayRefreshRate();
+    if (hz != _activeRefreshRate) {
+      _recreateAdapterForRefreshRate(hz);
+    }
+  }
+
+  double _resolveDisplayRefreshRate() {
+    final hz =
+        (_view ?? WidgetsBinding.instance.platformDispatcher.implicitView)
+            ?.display
+            .refreshRate;
+    if (hz != null && hz.isFinite && hz > 0.0) {
+      return hz;
+    }
+    return 60.0;
+  }
+
+  void _recreateAdapterForRefreshRate(double hz) {
+    _activeRefreshRate = hz;
+    _adapter.stop();
+    _createAdapter(hz);
     _adapter.start();
   }
 
@@ -722,12 +811,16 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     if (oldWidget.minQuality != widget.minQuality ||
         oldWidget.maxQuality != widget.maxQuality ||
         oldWidget.targetFrameMs != widget.targetFrameMs ||
+        oldWidget.adaptToDisplayRefreshRate !=
+            widget.adaptToDisplayRefreshRate ||
         oldWidget.allowStepUp != widget.allowStepUp ||
         oldWidget.warmupPremiumThresholdMs != widget.warmupPremiumThresholdMs ||
         oldWidget.warmupStandardThresholdMs !=
             widget.warmupStandardThresholdMs ||
         oldWidget.frostStep != widget.frostStep) {
-      _adapter.stop();
+      if (_adapterInitialized) {
+        _adapter.stop();
+      }
       // Mirror the same seeding logic as initState to avoid a one-frame flash.
       _effectiveQuality = widget.initialQuality ??
           GlassQualityAdapter.sessionSettledQuality ??
@@ -738,7 +831,9 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
               _effectiveQuality == GlassQuality.premium
           ? (GlassQualityAdapter.sessionSettledFrostEnabled ?? true)
           : true;
-      _createAdapter();
+      _activeRefreshRate = _resolveDisplayRefreshRate();
+      _createAdapter(_activeRefreshRate);
+      _adapterInitialized = true;
       _adapter.start();
     }
   }
@@ -746,7 +841,9 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _adapter.stop();
+    if (_adapterInitialized) {
+      _adapter.stop();
+    }
     super.dispose();
   }
 
@@ -755,20 +852,39 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     // On resume, reset the benchmark so thermal recovery is detected.
     // The adapter re-runs Phase 2 from a clean slate while preserving the
     // current quality until the new benchmark completes.
-    if (state == AppLifecycleState.resumed) {
+    if (state == AppLifecycleState.resumed && _adapterInitialized) {
       _adapter.reset();
     }
   }
 
-  void _createAdapter() {
+  void _createAdapter(double refreshRateHz) {
+    final bool scaleBudgetForRefresh =
+        widget.adaptToDisplayRefreshRate && refreshRateHz > 60.0;
+    final int effectiveTargetFrameMs =
+        scaleBudgetForRefresh && widget.targetFrameMs == _kDefaultTargetFrameMs
+            ? (1000.0 / refreshRateHz).round().clamp(6, _kDefaultTargetFrameMs)
+            : widget.targetFrameMs;
+    // Cold-start GPU clock ramp-up and shader warm-up add a ~4–6 ms constant
+    // offset regardless of display refresh rate, so use additive headroom
+    // (+4 ms premium, +12 ms standard) rather than halving the margin.
+    final double effectiveWarmupPremiumMs = scaleBudgetForRefresh &&
+            widget.warmupPremiumThresholdMs == _kDefaultWarmupPremiumMs
+        ? effectiveTargetFrameMs + _kWarmupPremiumHeadroomMs
+        : widget.warmupPremiumThresholdMs;
+    final double effectiveWarmupStandardMs = scaleBudgetForRefresh &&
+            widget.warmupStandardThresholdMs == _kDefaultWarmupStandardMs
+        ? effectiveTargetFrameMs + _kWarmupStandardHeadroomMs
+        : widget.warmupStandardThresholdMs;
+
     _adapter = GlassQualityAdapter(
       minQuality: widget.minQuality,
       maxQuality: widget.maxQuality,
-      targetFrameMs: widget.targetFrameMs,
+      targetFrameMs: effectiveTargetFrameMs,
+      displayRefreshRate: refreshRateHz,
       allowStepUp: widget.allowStepUp,
       initialQuality: widget.initialQuality,
-      warmupPremiumThresholdMs: widget.warmupPremiumThresholdMs,
-      warmupStandardThresholdMs: widget.warmupStandardThresholdMs,
+      warmupPremiumThresholdMs: effectiveWarmupPremiumMs,
+      warmupStandardThresholdMs: effectiveWarmupStandardMs,
       onQualityChanged: _onQualityChanged,
       onWarmupComplete: _onWarmupComplete,
       frostStep: widget.frostStep,

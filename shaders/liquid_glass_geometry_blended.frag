@@ -60,7 +60,6 @@ void main() {
     vec2 fragCoord = FlutterFragCoord().xy;
 
     int numShapes = int(uNumShapes);
-    float sd = sceneSDF(fragCoord, numShapes, uBlend);
 
     float smoothing = 1.5 * max(1.0, uDpr);
     float edgePad = 0.0;
@@ -78,30 +77,87 @@ void main() {
         edgePad = max(1.0, uDpr / 3.0);
     }
 
-    // For single symmetric non-ellipse shapes (sdfSquircle / sdfRRect), |∇sd| <= 1
-    // everywhere, so sd / gradMag <= sd for sd < 0. Skip the 4 finite-difference
-    // sceneSDF() evaluations in the deep flat interior (where normal.xy == 0 and
-    // rimDist == uThickness) and far exterior (> 2 px outside AA rim).
-    bool unitGradBound = (numShapes == 1) && (uShapeData[0] != 2.0) &&
-                         (uShapeData[0] != 4.0) &&
-                         (uShapeData[5] == uShapeData[6]);
-    if (unitGradBound && uThickness > 0.0 && sd < -(uThickness + edgePad + smoothing)) {
-        fragColor = encodeGeometryData(vec2(0.0), uThickness, uThickness, 1.0);
-    } else if (unitGradBound && sd > (smoothing + edgePad + 2.0)) {
-        fragColor = encodeGeometryData(vec2(0.0), 0.0, uThickness, 0.0);
-    } else {
-    // Compute the SDF gradient for surface normal generation.
+    // Symmetric squircles (type 1) and rounded rectangles (type 3) satisfy
+    // |∇sd| <= 1 everywhere. When all active shapes meet this invariant (both
+    // single platters and multi-shape GlassMenu/GlassSheet morphs), deep
+    // interior and far exterior fragments can skip the 4 finite-difference
+    // sceneSDF() evaluations with bit-identical output.
+    bool allUnitGrad = numShapes > 0;
+    for (int i = 0; i < LGR_SDF_LOOP_MAX; ++i) {
+        if (i >= numShapes) break;
+        SdfShape s = shapeAt(i);
+        if ((s.type != 1.0 && s.type != 3.0) || s.rTop != s.rBottom) {
+            allUnitGrad = false;
+            break;
+        }
+    }
+
+    // Compute the SDF value and finite-difference gradient for surface normal
+    // generation through a single sceneSDF() call site. Folding the 5 taps into
+    // a compile-time bounded loop prevents impellerc / SPIRV-Cross from
+    // inlining sceneSDF() 5x into main(), keeping Metal .iplr ~35x smaller.
     //
     // The tap spacing acts as a spatial low-pass filter. To ensure the normal
     // is smoothed identically on all devices regardless of pixel density, the
-    // physical tap distance must scale with DPR. Since the baseline tuning was
-    // done on a 3x Retina display with a 1.0px tap, the universal tap step
-    // is (uDpr / 3.0).
+    // physical tap distance scales with DPR (baseline: 1.0px at 3x Retina).
     float stepDist = uDpr / 3.0;
-    float sdPX = sceneSDF(fragCoord + vec2(stepDist, 0.0), numShapes, uBlend);
-    float sdMX = sceneSDF(fragCoord - vec2(stepDist, 0.0), numShapes, uBlend);
-    float sdPY = sceneSDF(fragCoord + vec2(0.0, stepDist), numShapes, uBlend);
-    float sdMY = sceneSDF(fragCoord - vec2(0.0, stepDist), numShapes, uBlend);
+    float sd = 0.0;
+    float sdPX = 0.0;
+    float sdMX = 0.0;
+    float sdPY = 0.0;
+    float sdMY = 0.0;
+    bool earlyOut = false;
+
+    for (int tap = 0; tap < 5; ++tap) {
+        vec2 tapOffset = vec2(0.0);
+        if (tap == 1) tapOffset = vec2(stepDist, 0.0);
+        else if (tap == 2) tapOffset = vec2(-stepDist, 0.0);
+        else if (tap == 3) tapOffset = vec2(0.0, stepDist);
+        else if (tap == 4) tapOffset = vec2(0.0, -stepDist);
+
+        float val = sceneSDF(fragCoord + tapOffset, numShapes, uBlend);
+
+        if (tap == 0) {
+            sd = val;
+            if (allUnitGrad) {
+                // For numShapes == 1, |∇sd| <= 1 holds everywhere.
+                // For numShapes > 1, normal-weighted smoothUnion has |∇sd| <= 1
+                // wherever near1 <= -2*k (outside blend band) or near2 <= -k
+                // (exteriorGate == 0, constant k_eff == k), and stays bounded
+                // far outside 2.5*k in the exterior.
+                float deepBound = (numShapes == 1)
+                    ? (uThickness + edgePad + smoothing)
+                    : max(uThickness + edgePad + smoothing,
+                          2.25 * uBlend + 2.0 * stepDist);
+                float farBound = (numShapes == 1)
+                    ? (smoothing + edgePad + 2.0)
+                    : max(2.0 * (smoothing + edgePad + 2.0),
+                          2.5 * uBlend + smoothing + edgePad + 2.0);
+                if (uThickness > 0.0 && sd < -deepBound) {
+                    fragColor = encodeGeometryData(
+                        vec2(0.0), uThickness, uThickness, 1.0);
+                    earlyOut = true;
+                    break;
+                }
+                if (sd > farBound) {
+                    fragColor = encodeGeometryData(
+                        vec2(0.0), 0.0, uThickness, 0.0);
+                    earlyOut = true;
+                    break;
+                }
+            }
+        } else if (tap == 1) {
+            sdPX = val;
+        } else if (tap == 2) {
+            sdMX = val;
+        } else if (tap == 3) {
+            sdPY = val;
+        } else {
+            sdMY = val;
+        }
+    }
+
+    if (!earlyOut) {
 
     // Span is 2.0 * stepDist, so divide by it for the unit gradient.
     float dx = (sdPX - sdMX) / (2.0 * stepDist);
@@ -176,5 +232,5 @@ void main() {
             fragColor = encodeGeometryData(normal.xy, rimDist, uThickness, foregroundAlpha);
         }
     }
-    } // end unitGradBound early-out
+    } // end !earlyOut
 }

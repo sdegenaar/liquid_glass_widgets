@@ -12,7 +12,7 @@ class _GlassPopoverState extends State<GlassPopover>
   bool _arrowClosing = false;
   bool _reanchorScheduled = false;
   ArrowedPopoverLayout? _arrowLayout;
-  final _ArrowedPathCache _arrowedPathCache = _ArrowedPathCache();
+  final ArrowedPathCache _arrowedPathCache = ArrowedPathCache();
 
   /// Ramps the backdrop blur from `0` → [GlassPopover.settings]'s blur over the
   /// opening morph, so the expensive full-strength [BackdropFilter] is not paid
@@ -222,25 +222,8 @@ class _GlassPopoverState extends State<GlassPopover>
     super.dispose();
   }
 
-  SpringDescription _arrowSpring({required bool closing}) {
-    final double freq = switch (widget.morphSpeed) {
-      MorphSpeed.instant => 1.0,
-      MorphSpeed.fast => 1.35,
-      MorphSpeed.normal => 1.0,
-      MorphSpeed.slow => 0.75,
-    };
-    // Live iOS 27.0 UIPopoverPresentationController springs captured on
-    // iPhone 18 Pro simulator:
-    //   open:    mass=1.0, stiffness=331.90, damping=29.15 (ω₀≈18.22, ζ≈0.80)
-    //   dismiss: mass=1.0, stiffness=283.97, damping=28.65 (ω₀≈16.85, ζ≈0.85)
-    final double baseStiffness = closing ? 283.97 : 331.90;
-    final double baseDamping = closing ? 28.65 : 29.15;
-    return SpringDescription(
-      mass: 1.0,
-      stiffness: baseStiffness * freq * freq,
-      damping: baseDamping * freq,
-    );
-  }
+  SpringDescription _arrowSpring({required bool closing}) =>
+      arrowedPopoverSpring(closing: closing, speed: widget.morphSpeed);
 
   void _handleArrowAnimationStatus(AnimationStatus status) {
     if (!widget.showArrow || !_arrowClosing || !_overlayController.isShowing) {
@@ -1419,7 +1402,7 @@ class _GlassPopoverState extends State<GlassPopover>
     final effectiveSettings = GlassThemeHelpers.resolveSettings(
       context,
       explicit: widget.settings,
-      fallback: _kDefaultPopoverSettings,
+      fallback: kDefaultArrowPopoverSettings,
       isOverlayPlatter: true,
       quality: effectiveQuality,
     );
@@ -1869,65 +1852,15 @@ class _GlassPopoverState extends State<GlassPopover>
       fallback: GlassThemeHelpers.nativeStyleQuality(context),
     );
 
-    final baseSettings = GlassThemeHelpers.resolveSettings(
-      context,
-      explicit: widget.settings,
-      fallback: _kDefaultPopoverSettings,
-      isOverlayPlatter: true,
-      quality: effectiveQuality,
-    );
-
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-    final bool usesPremiumPipeline = effectiveQuality == GlassQuality.premium &&
-        !widget.platformViewBackdrop &&
-        !GlassAccessibilityData.of(context).reduceTransparency &&
-        ImageFilter.isShaderFilterSupported;
-
-    // Apply the live iOS 27 calibrated wide soft popover shadow and deeper
-    // popover frost cloud (frost = 12 pt vs 8 pt control baseline) unless the
-    // caller supplied explicit settings or customized those theme fields away
-    // from the default surface baseline.
-    final themeData = GlassThemeData.of(context);
-    final themeVariant = themeData.settingsFor(context);
-    final themeShadow = themeVariant?.shadow;
-    final bool isBaselineShadow = baseSettings.shadow == null ||
-        listEquals(baseSettings.shadow, GlassThemeSettings.ios27Light.shadow) ||
-        listEquals(baseSettings.shadow, GlassThemeSettings.ios26Light.shadow);
-    final bool hasCustomThemeShadow = themeShadow != null &&
-        !listEquals(themeShadow, GlassThemeSettings.ios27Light.shadow) &&
-        !listEquals(themeShadow, GlassThemeSettings.ios26Light.shadow);
-    final bool shouldApplyArrowShadow = !isDark &&
-        widget.settings?.shadow == null &&
-        (widget.settings == null || widget.settings!.shadowElevation > 0) &&
-        baseSettings.shadowElevation > 0 &&
-        isBaselineShadow &&
-        !hasCustomThemeShadow;
-    final double ios27BaselineFrost = isDark
-        ? GlassThemeSettings.ios27Dark.frost!
-        : GlassThemeSettings.ios27Light.frost!;
-    final bool shouldApplyArrowFrost = widget.settings == null &&
-        themeData.style == GlassStyle.ios27 &&
-        baseSettings.frost == ios27BaselineFrost &&
-        (themeVariant?.frost == null ||
-            themeVariant!.frost == ios27BaselineFrost);
-    final effectiveSettings = (shouldApplyArrowShadow || shouldApplyArrowFrost)
-        ? baseSettings.copyWith(
-            shadow: shouldApplyArrowShadow
-                ? ((usesPremiumPipeline && baseSettings.sizeAdaptive)
-                    ? _kArrowPopoverShadowPremium
-                    : _kArrowPopoverShadowDirect)
-                : baseSettings.shadow,
-            frost: shouldApplyArrowFrost
-                ? _kArrowPopoverIos27Frost
-                : baseSettings.frost,
-          )
-        : baseSettings;
-
-    final bool usesLightweightGlass =
-        effectiveQuality != GlassQuality.minimal &&
-            !widget.platformViewBackdrop &&
-            !GlassAccessibilityData.of(context).reduceTransparency &&
-            !usesPremiumPipeline;
+    final optics = resolveArrowedPopoverOptics(
+      context,
+      explicitSettings: widget.settings,
+      effectiveQuality: effectiveQuality,
+      platformViewBackdrop: widget.platformViewBackdrop,
+    );
+    final effectiveSettings = optics.settings;
+    final bool usesLightweightGlass = optics.usesLightweightGlass;
 
     final overlayOrigin = _triggerGlobalPosition - _triggerOverlayPosition;
     final double overlayLeft = layout.outerRect.left - overlayOrigin.dx;
@@ -2017,7 +1950,7 @@ class _GlassPopoverState extends State<GlassPopover>
           height: layout.outerRect.height,
           shape: arrowedShape,
           clipBehavior: Clip.antiAlias,
-          clipExpansion: _kArrowPopoverClipExpansion,
+          clipExpansion: kArrowPopoverClipExpansion,
           glowIntensity: widget.glowIntensity,
           child: child,
         );
@@ -2036,7 +1969,7 @@ class _GlassPopoverState extends State<GlassPopover>
                   child: ClipPath(
                     clipper: arrowedClipper,
                     child: CustomPaint(
-                      painter: _ArrowedContourRimPainter(
+                      painter: ArrowedContourRimPainter(
                         shape: arrowedShape,
                         pathCache: _arrowedPathCache,
                         isDark: isDark,
@@ -2145,103 +2078,3 @@ class _GlassPopoverState extends State<GlassPopover>
     );
   }
 }
-
-/// Single-entry cache for [LiquidArrowedRoundedSuperellipse.getOuterPath] so
-/// [_ArrowedContourRimPainter] allocates zero [Path] objects across opacity
-/// ticks of the open/dismiss spring on `GlassQuality.standard`.
-class _ArrowedPathCache {
-  LiquidArrowedRoundedSuperellipse? _shape;
-  Size? _size;
-  Path? _path;
-
-  Path resolve(LiquidArrowedRoundedSuperellipse shape, Size size) {
-    if (_path != null && _shape == shape && _size == size) {
-      return _path!;
-    }
-    _shape = shape;
-    _size = size;
-    return _path = shape.getOuterPath(Offset.zero & size);
-  }
-}
-
-/// Hairline rim overlay painted around [LiquidArrowedRoundedSuperellipse] on
-/// `GlassQuality.standard` so the recessed arrow edge and diagonal flanks
-/// share the same continuous perimeter highlight as `premium` and `minimal`.
-class _ArrowedContourRimPainter extends CustomPainter {
-  const _ArrowedContourRimPainter({
-    required this.shape,
-    required this.pathCache,
-    required this.isDark,
-    required this.opacity,
-  });
-
-  final LiquidArrowedRoundedSuperellipse shape;
-  final _ArrowedPathCache pathCache;
-  final bool isDark;
-  final double opacity;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = pathCache.resolve(shape, size);
-    final rimColor = isDark
-        ? Color.fromRGBO(255, 255, 255, 0.22 * opacity)
-        : Color.fromRGBO(0, 0, 0, 0.10 * opacity);
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..color = rimColor;
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(_ArrowedContourRimPainter oldDelegate) =>
-      oldDelegate.shape != shape ||
-      oldDelegate.isDark != isDark ||
-      oldDelegate.opacity != opacity;
-}
-
-/// Extra repaint-boundary headroom for [LiquidStretch] press scale (`1.04×`)
-/// and open-spring overshoot (`~1.015×`) on Impeller.
-const EdgeInsets _kArrowPopoverClipExpansion = EdgeInsets.all(14);
-
-/// Calibrated iOS 27 `UIPopoverPresentationController` frost sigma (`12.0 pt`,
-/// matching live Retina 10%→90% stripe-edge blur of `~10 pt` Dark / `7–9 pt`
-/// Light vs. the `8.0 pt` small-control baseline).
-const double _kArrowPopoverIos27Frost = 12.0;
-
-/// Soft wide popover shadow calibrated against live iOS 27.0
-/// `UIPopoverPresentationController` captures (`RMSE = 0.37 LSB`,
-/// `sigma = 16 pt`, `offset = (0, 8)`, `alpha ≈ 0.11` post-attenuation).
-///
-/// On `GlassQuality.premium` with `sizeAdaptive: true`, [LiquidGlassLayer]
-/// attenuates shadow alpha by `shadowOpacityScale` (`~0.57` at popover height),
-/// so [_kArrowPopoverShadowPremium] supplies the pre-attenuation alpha (`0.19`)
-/// while [_kArrowPopoverShadowDirect] supplies the direct `0.11` alpha for
-/// non-attenuated paths (`standard`, `minimal`, or `sizeAdaptive: false`).
-const List<BoxShadow> _kArrowPopoverShadowPremium = <BoxShadow>[
-  BoxShadow(
-    color: Color.fromRGBO(0, 0, 0, 0.19),
-    blurRadius: 27.0,
-    offset: Offset(0, 8),
-  ),
-];
-
-const List<BoxShadow> _kArrowPopoverShadowDirect = <BoxShadow>[
-  BoxShadow(
-    color: Color.fromRGBO(0, 0, 0, 0.11),
-    blurRadius: 27.0,
-    offset: Offset(0, 8),
-  ),
-];
-
-const LiquidGlassSettings _kDefaultPopoverSettings = LiquidGlassSettings(
-  blur: 10,
-  thickness: 10,
-  glassColor: Color.fromRGBO(255, 255, 255, 0.12),
-  lightAngle: GlassDefaults.lightAngle,
-  lightIntensity: 0.7,
-  ambientStrength: 0.4,
-  saturation: 1.2,
-  refractiveIndex: 0.7,
-  chromaticAberration: 0.0,
-);

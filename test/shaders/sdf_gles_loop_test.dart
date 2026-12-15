@@ -1,15 +1,12 @@
-// Guards the OpenGL ES bounded SDF loop contract in shaders/sdf.glsl (#616).
+// Guards the unified bounded SDF loop contract in shaders/sdf.glsl and
+// 5-tap loop in shaders/liquid_glass_geometry_blended.frag (#616, #650).
 //
-// PR #590 switched Vulkan's sceneSDF() to a bounded loop calling shapeAt() so
-// mobile Vulkan drivers (e.g. Adreno 830) do not inline getShapeSDFGrad() for
-// every shape slot across the 5 finite-difference taps. On Flutter 3.50+,
-// impellerc compiles kRuntimeStageGLES / kRuntimeStageGLES3 under OpenGL
-// semantics (VULKAN is undefined, IMPELLER_TARGET_OPENGLES ->
-// LGR_OPENGLES_CAP_SHAPES is defined), so OpenGL ES must share the same
-// bounded loop while retaining its 8-shape cap.
-//
-// Metal (kRuntimeStageMetal) defines neither VULKAN nor
-// LGR_OPENGLES_CAP_SHAPES and keeps the unrolled 16-shape fast path.
+// PR #590 switched Vulkan's sceneSDF() to a bounded loop calling shapeAt(),
+// PR #616 extended it to OpenGL ES (retaining the 8-shape cap), and #650
+// unified Metal/SkSL onto the same bounded loop while folding the 5
+// finite-difference taps into a single sceneSDF() call site — shrinking the
+// compiled Metal geometry shader from 37,107 lines (2.29 MB) to ~1,433 lines
+// (~67 KB) without adding separate shader variants.
 
 import 'dart:io';
 
@@ -27,16 +24,15 @@ String _body(String source, String signature) {
 }
 
 void main() {
-  group('sdf.glsl OpenGL ES bounded loop', () {
+  group('sdf.glsl unified bounded loop (#616, #650)', () {
     final sdf = File('shaders/sdf.glsl').readAsStringSync();
+    final geo =
+        File('shaders/liquid_glass_geometry_blended.frag').readAsStringSync();
 
     test(
-        'shares shapeAt() bounded loop across VULKAN and LGR_OPENGLES_CAP_SHAPES',
+        'uses shapeAt() bounded loop across all backends while capping OpenGL ES at 8 shapes',
         () {
-      expect(
-        sdf,
-        contains('#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)'),
-      );
+      expect(sdf, contains('#ifdef LGR_OPENGLES_CAP_SHAPES'));
       expect(sdf, contains('#define LGR_SDF_LOOP_MAX 8'));
       expect(sdf, contains('#define LGR_SDF_LOOP_MAX MAX_SHAPES'));
 
@@ -46,25 +42,33 @@ void main() {
       expect(shapeAt, contains('return SHAPE_AT(105);'));
 
       final scene = _body(sdf, 'float sceneSDF(');
-      expect(
-        scene,
-        contains('#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)'),
-      );
-      expect(scene, contains('for (int i = 1; i < LGR_SDF_LOOP_MAX; ++i)'));
+      expect(scene, contains('for (int i = 0; i < LGR_SDF_LOOP_MAX; ++i)'));
       expect(scene, contains('if (i >= n) break;'));
       expect(scene, contains('SdfShape shape = shapeAt(i);'));
+      expect(
+        'getShapeSDFGrad('.allMatches(scene).length,
+        1,
+        reason: 'sceneSDF must evaluate getShapeSDFGrad at a single call site.',
+      );
     });
 
-    test('omits unrolled sdfGrad1..sdfGrad15 on loop backends', () {
-      final guard = sdf
-          .indexOf('#if !defined(VULKAN) && !defined(LGR_OPENGLES_CAP_SHAPES)');
-      final grad1 = sdf.indexOf('vec3 sdfGrad1(vec2 p)');
-      final grad15 = sdf.indexOf('vec3 sdfGrad15(vec2 p)');
-      final end = sdf.indexOf('#endif', grad15);
-      expect(guard, isNonNegative);
-      expect(grad1, greaterThan(guard));
-      expect(grad15, greaterThan(grad1));
-      expect(end, greaterThan(grad15));
+    test('omits unrolled sdfGrad1..sdfGrad15 on all backends', () {
+      expect(sdf, isNot(contains('vec3 sdfGrad1(vec2 p)')));
+      expect(sdf, isNot(contains('vec3 sdfGrad15(vec2 p)')));
+    });
+
+    test(
+        'liquid_glass_geometry_blended.frag folds 5 finite-difference taps into one sceneSDF call',
+        () {
+      final mainBody =
+          _body(geo, 'void main(').replaceAll(RegExp(r'//[^\n]*'), '');
+      expect(mainBody, contains('for (int tap = 0; tap < 5; ++tap)'));
+      expect(
+        'sceneSDF('.allMatches(mainBody).length,
+        1,
+        reason:
+            'main() must call sceneSDF() once inside the 5-tap loop to prevent 5x Metal inlining.',
+      );
     });
   });
 }

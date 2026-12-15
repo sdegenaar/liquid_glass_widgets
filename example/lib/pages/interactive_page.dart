@@ -32,6 +32,61 @@ class _InteractivePageState extends State<InteractivePage> {
   // Page control state
   int _currentPage = 0;
 
+  // Color well & palette picker state
+  Color _accentColor = CupertinoColors.systemBlue;
+  String _alignment = 'left';
+
+  static const List<GlassPaletteOption<Color>> _swatchOptions = [
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemRed,
+      color: CupertinoColors.systemRed,
+      semanticLabel: 'Red',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemOrange,
+      color: CupertinoColors.systemOrange,
+      semanticLabel: 'Orange',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemYellow,
+      color: CupertinoColors.systemYellow,
+      semanticLabel: 'Yellow',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemGreen,
+      color: CupertinoColors.systemGreen,
+      semanticLabel: 'Green',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemBlue,
+      color: CupertinoColors.systemBlue,
+      semanticLabel: 'Blue',
+    ),
+  ];
+
+  static const List<GlassPaletteOption<String>> _alignmentOptions = [
+    GlassPaletteOption.icon(
+      value: 'left',
+      icon: CupertinoIcons.text_alignleft,
+      semanticLabel: 'Align Left',
+    ),
+    GlassPaletteOption.icon(
+      value: 'center',
+      icon: CupertinoIcons.text_aligncenter,
+      semanticLabel: 'Align Center',
+    ),
+    GlassPaletteOption.icon(
+      value: 'right',
+      icon: CupertinoIcons.text_alignright,
+      semanticLabel: 'Align Right',
+    ),
+    GlassPaletteOption.icon(
+      value: 'justify',
+      icon: CupertinoIcons.text_justify,
+      semanticLabel: 'Justify',
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     return GlassPage(
@@ -994,6 +1049,101 @@ class _InteractivePageState extends State<InteractivePage> {
                           GlassButton(
                             icon: Icon(CupertinoIcons.list_bullet),
                             onTap: () {},
+                          ),
+                        ],
+                      ),
+
+                      SizedBox(height: 36),
+
+                      // ── GlassColorWell & GlassPalettePicker ──────────────
+                      const _SectionTitle(
+                          title: 'GlassColorWell & GlassPalettePicker'),
+                      SizedBox(height: 12),
+                      const _SubSectionLabel(
+                        label:
+                            'Circular glass color well (arrowed popover) & palette menu',
+                      ),
+                      SizedBox(height: 16),
+                      Row(
+                        children: [
+                          GlassColorWell(
+                            color: _accentColor,
+                            popoverBuilder: (context, close) => Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: GlassPalettePicker<Color>(
+                                title: 'Accent Color',
+                                style: GlassPaletteStyle.palette,
+                                value: _accentColor,
+                                onChanged: (c) {
+                                  setState(() => _accentColor = c);
+                                  close();
+                                },
+                                options: _swatchOptions,
+                              ),
+                            ),
+                          ),
+                          SizedBox(width: 16),
+                          GlassColorWell(
+                            color: _accentColor.withValues(alpha: 0.45),
+                            supportsAlpha: true,
+                            onPressed: () {},
+                          ),
+                          SizedBox(width: 16),
+                          GlassMenu(
+                            triggerBuilder: (context, toggle) =>
+                                GlassButton.custom(
+                              onTap: toggle,
+                              width: 156,
+                              height: 44,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(
+                                    CupertinoIcons.paintbrush_fill,
+                                    size: 16,
+                                    color: CupertinoColors.label
+                                        .resolveFrom(context),
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Palette Menu',
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w500,
+                                      color: CupertinoColors.label
+                                          .resolveFrom(context),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            items: [
+                              GlassPalettePicker<Color>(
+                                title: 'Tag Color',
+                                value: _accentColor,
+                                onChanged: (c) =>
+                                    setState(() => _accentColor = c),
+                                options: _swatchOptions,
+                              ),
+                              GlassPalettePicker<String>(
+                                title: 'Alignment',
+                                value: _alignment,
+                                onChanged: (a) =>
+                                    setState(() => _alignment = a),
+                                options: _alignmentOptions,
+                              ),
+                              const GlassMenuDivider(),
+                              GlassMenuItem(
+                                title: 'Reset Defaults',
+                                icon: const Icon(
+                                    CupertinoIcons.arrow_counterclockwise),
+                                onTap: () => setState(() {
+                                  _accentColor = CupertinoColors.systemBlue;
+                                  _alignment = 'left';
+                                }),
+                              ),
+                            ],
                           ),
                         ],
                       ),

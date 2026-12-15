@@ -397,6 +397,14 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
     super.dispose();
   }
 
+  static double _resolveDisplayRefreshRate(BuildContext context) {
+    final hz = View.maybeOf(context)?.display.refreshRate;
+    if (hz != null && hz.isFinite && hz > 0.0) {
+      return hz;
+    }
+    return 60.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     return _RawShapes(
@@ -406,6 +414,7 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
       settings: widget.settings,
       shadows: widget.shadows,
       link: widget.link,
+      displayRefreshRate: _resolveDisplayRefreshRate(context),
       clipExpansion: widget.clipExpansion,
       captureImage: widget.captureImage,
       captureOriginInScreenSpace: widget.captureOriginInScreenSpace,
@@ -424,6 +433,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     required this.shadows,
     required Widget super.child,
     required this.link,
+    this.displayRefreshRate = 60.0,
     super.key,
     this.clipExpansion = EdgeInsets.zero,
     this.captureImage,
@@ -437,6 +447,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
   final LiquidGlassSettings settings;
   final List<BoxShadow> shadows;
   final GeometryRenderLink link;
+  final double displayRefreshRate;
   final EdgeInsets clipExpansion;
   final ui.Image? captureImage;
   final Offset captureOriginInScreenSpace;
@@ -454,6 +465,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
   RenderObject createRenderObject(BuildContext context) {
     return RenderLiquidGlassLayer(
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+      displayRefreshRate: displayRefreshRate,
       renderShader: renderShader,
       backdropKey: backdropKey,
       settings: GlassFrostBudget.apply(context, settings),
@@ -478,6 +490,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
       ..renderShader = renderShader
       ..link = link
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
+      ..displayRefreshRate = displayRefreshRate
       ..settings = GlassFrostBudget.apply(context, settings)
       ..shadows = shadows
       ..backdropKey = backdropKey
@@ -496,6 +509,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   RenderLiquidGlassLayer({
     required super.renderShader,
     required super.devicePixelRatio,
+    super.displayRefreshRate,
     required super.settings,
     required this.shadows,
     required super.link,

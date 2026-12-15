@@ -111,11 +111,16 @@ class GlassQualityAdapter {
     this.initialQuality,
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
+    double displayRefreshRate = 60.0,
     void Function(GlassQuality settled, double p75Ms, int frames)?
         onWarmupComplete,
     this.frostStep = false,
     void Function(bool frostEnabled)? onFrostChanged,
-  })  : _onQualityChanged = onQualityChanged,
+  })  : displayRefreshRate =
+            displayRefreshRate.isFinite && displayRefreshRate > 0.0
+                ? displayRefreshRate
+                : 60.0,
+        _onQualityChanged = onQualityChanged,
         _onWarmupComplete = onWarmupComplete,
         _onFrostChanged = onFrostChanged,
         _currentQuality = maxQuality;
@@ -140,9 +145,38 @@ class GlassQualityAdapter {
   final GlassQuality maxQuality;
 
   /// The target frame duration in milliseconds (e.g. 16 for 60 Hz, 8 for
-  /// ProMotion / 120 Hz). Thresholds for degradation and upgrade are derived
-  /// from this value.
+  /// ProMotion / 120 Hz, 7 for 144 Hz). Thresholds for degradation and upgrade
+  /// are derived from this value.
   final int targetFrameMs;
+
+  /// Active display refresh rate in Hz (defaults to `60.0`).
+  ///
+  /// Scales the frame-count windows ([skipInitialFrames], [warmupFrames],
+  /// [windowSize]) above 60 Hz so Phase 2 and Phase 3 maintain consistent
+  /// wall-clock sampling durations on 90 / 120 / 144 Hz displays instead of
+  /// tripping degradation 2×–2.4× faster during brief animation bursts.
+  final double displayRefreshRate;
+
+  /// Ratio of [displayRefreshRate] to the 60 Hz baseline (`1.0` at `<= 60 Hz`,
+  /// `2.0` at `120 Hz`, `2.4` at `144 Hz`, clamped to `1.0..4.0`).
+  double get _frameRateScale => displayRefreshRate <= 60.0
+      ? 1.0
+      : (displayRefreshRate / 60.0).clamp(1.0, 4.0);
+
+  /// Startup frames skipped before Phase 2 measurement, scaled for
+  /// [displayRefreshRate] to hold constant wall-clock duration.
+  int get effectiveSkipInitialFrames =>
+      (skipInitialFrames * _frameRateScale).round();
+
+  /// Warm-up frames collected during Phase 2, scaled for [displayRefreshRate]
+  /// to hold constant wall-clock duration.
+  int get effectiveWarmupFrames =>
+      (warmupFrames * _frameRateScale).round().clamp(1, 10000);
+
+  /// Rolling Phase 3 evaluation window size in frames, scaled for
+  /// [displayRefreshRate] to hold constant wall-clock duration (~2 s).
+  int get effectiveWindowSize =>
+      (windowSize * _frameRateScale).round().clamp(1, 10000);
 
   /// Whether the adapter may increase quality after sustained good performance.
   ///
@@ -573,17 +607,18 @@ class GlassQualityAdapter {
   // ── Phase 2 — warm-up ──────────────────────────────────────────────────────
 
   void _processWarmupFrame(int rasterUs) {
-    // Drop the first `skipInitialFrames` frames so that shader compilation,
-    // first-route animation and provider/localisation initialisation noise does
-    // not pollute the warmup benchmark on otherwise capable devices.
-    if (_skippedWarmupFrames < skipInitialFrames) {
+    // Drop the first `effectiveSkipInitialFrames` frames so that shader
+    // compilation, first-route animation and provider/localisation
+    // initialisation noise does not pollute the warmup benchmark on otherwise
+    // capable devices.
+    if (_skippedWarmupFrames < effectiveSkipInitialFrames) {
       _skippedWarmupFrames++;
       return;
     }
 
     _warmupDurations.add(rasterUs);
 
-    if (_warmupDurations.length < warmupFrames) return;
+    if (_warmupDurations.length < effectiveWarmupFrames) return;
 
     // Warm-up complete — compute P75 and decide initial quality.
     final p75 = _percentile(_warmupDurations, 75);
@@ -665,16 +700,17 @@ class GlassQualityAdapter {
   // ── Phase 3 — runtime hysteresis ──────────────────────────────────────────
 
   void _processRuntimeFrame(int rasterUs) {
+    final winSize = effectiveWindowSize;
     // Maintain rolling ring buffer.
     _window.addLast(rasterUs);
-    if (_window.length > windowSize) _window.removeFirst();
+    if (_window.length > winSize) _window.removeFirst();
     _windowFrameCount++;
 
-    // Only evaluate the window once every windowSize frames (non-overlapping
-    // windows). This ensures "3 consecutive windows" means 3 × windowSize
-    // frames of data, not 3 individual frames, preventing runaway degradation.
-    if (_window.length < windowSize) return;
-    if (_windowFrameCount % windowSize != 0) return;
+    // Only evaluate the window once every winSize frames (non-overlapping
+    // windows). This ensures "N consecutive windows" means N × ~2 s of data
+    // regardless of display refresh rate (60 / 90 / 120 / 144 Hz).
+    if (_window.length < winSize) return;
+    if (_windowFrameCount % winSize != 0) return;
 
     // Reuse pre-allocated sort buffer to avoid heap allocation on the
     // frame timing callback path (GC pressure → frame drops).
@@ -733,11 +769,12 @@ class GlassQualityAdapter {
 
   void _tryStepDown() {
     if (!_canChange()) return;
+    final winSize = effectiveWindowSize;
     if (frostStep && _currentQuality == GlassQuality.premium && _frostEnabled) {
       _lastChangeReason = GlassQualityChangeReason.thermalDegradation;
       _lastP75Ms = null;
       _lastP95Ms = _lastComputedP95Ms;
-      _lastFramesMeasured = windowSize;
+      _lastFramesMeasured = winSize;
       _setFrostEnabled(false);
       return;
     }
@@ -746,19 +783,20 @@ class GlassQualityAdapter {
     _lastChangeReason = GlassQualityChangeReason.thermalDegradation;
     _lastP75Ms = null;
     _lastP95Ms = _lastComputedP95Ms;
-    _lastFramesMeasured = windowSize;
+    _lastFramesMeasured = winSize;
     _applyQuality(next);
   }
 
   void _tryStepUp() {
     if (!_canChange()) return;
+    final winSize = effectiveWindowSize;
     if (frostStep &&
         _currentQuality == GlassQuality.premium &&
         !_frostEnabled) {
       _lastChangeReason = GlassQualityChangeReason.thermalRecovery;
       _lastP75Ms = null;
       _lastP95Ms = _lastComputedP95Ms;
-      _lastFramesMeasured = windowSize;
+      _lastFramesMeasured = winSize;
       _setFrostEnabled(true);
       return;
     }
@@ -767,7 +805,7 @@ class GlassQualityAdapter {
     _lastChangeReason = GlassQualityChangeReason.thermalRecovery;
     _lastP75Ms = null;
     _lastP95Ms = _lastComputedP95Ms;
-    _lastFramesMeasured = windowSize;
+    _lastFramesMeasured = winSize;
     // Back to premium without the frost first; it returns one step later.
     if (frostStep && next == GlassQuality.premium) {
       _frostEnabled = false;
