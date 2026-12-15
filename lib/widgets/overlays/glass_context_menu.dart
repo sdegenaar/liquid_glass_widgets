@@ -7,6 +7,7 @@ import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/overlays/glass_menu_scope.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
@@ -858,6 +859,7 @@ class _GlassContextMenuRouteStaticState
   Size? _measuredPreviewSize;
   Size? _measuredPlatterSize;
   int? _hoveredIndex;
+  final GlassMenuGlideRegistry _glideRegistry = GlassMenuGlideRegistry();
 
   @override
   void initState() {
@@ -921,6 +923,7 @@ class _GlassContextMenuRouteStaticState
         widget.route!.cancelInteractive();
         return;
       }
+      _glideRegistry.clearGlide();
       if (_hoveredIndex != null) {
         setState(() => _hoveredIndex = null);
       }
@@ -929,6 +932,14 @@ class _GlassContextMenuRouteStaticState
 
   /// Updates hovered action index when gliding with finger.
   void updateGlidePosition(Offset globalPosition) {
+    if (_glideRegistry.hasTargets &&
+        _glideRegistry.updateGlide(globalPosition)) {
+      if (_hoveredIndex != null) {
+        setState(() => _hoveredIndex = null);
+      }
+      return;
+    }
+
     int? foundIndex;
 
     for (int i = 0; i < _actionKeys.length; i++) {
@@ -958,6 +969,10 @@ class _GlassContextMenuRouteStaticState
 
   /// Concludes glide gesture, executing the selected action if one is hovered.
   void endGlide() {
+    if (_glideRegistry.commitGlide()) {
+      _hoveredIndex = null;
+      return;
+    }
     if (_hoveredIndex != null && _hoveredIndex! < widget.actions.length) {
       final index = _hoveredIndex!;
       _hoveredIndex = null;
@@ -1073,34 +1088,47 @@ class _GlassContextMenuRouteStaticState
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: _kPlatterInset),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (int i = 0; i < widget.actions.length; i++)
-                    Padding(
-                      key: isMeasurement ? null : _actionKeys[i],
-                      padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(21.0),
-                          color: !isMeasurement && _hoveredIndex == i
-                              ? (widget.actions[i] is GlassContextMenuAction &&
-                                      (widget.actions[i]
-                                              as GlassContextMenuAction)
-                                          .isDestructive
-                                  ? CupertinoColors.destructiveRed
-                                      .withValues(alpha: 0.16)
-                                  : (isDark
-                                          ? CupertinoColors.white
-                                          : CupertinoColors.black)
-                                      .withValues(alpha: isDark ? 0.12 : 0.08))
-                              : const Color(0x00000000),
+              child: GlassMenuScope(
+                closeMenu: () {
+                  final navigator =
+                      Navigator.maybeOf(context, rootNavigator: true);
+                  if (navigator != null && navigator.canPop()) {
+                    navigator.pop();
+                  }
+                },
+                isInteractive: !isMeasurement,
+                glideRegistry: isMeasurement ? null : _glideRegistry,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (int i = 0; i < widget.actions.length; i++)
+                      Padding(
+                        key: isMeasurement ? null : _actionKeys[i],
+                        padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(21.0),
+                            color: !isMeasurement && _hoveredIndex == i
+                                ? (widget.actions[i]
+                                            is GlassContextMenuAction &&
+                                        (widget.actions[i]
+                                                as GlassContextMenuAction)
+                                            .isDestructive
+                                    ? CupertinoColors.destructiveRed
+                                        .withValues(alpha: 0.16)
+                                    : (isDark
+                                            ? CupertinoColors.white
+                                            : CupertinoColors.black)
+                                        .withValues(
+                                            alpha: isDark ? 0.12 : 0.08))
+                                : const Color(0x00000000),
+                          ),
+                          child: widget.actions[i],
                         ),
-                        child: widget.actions[i],
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

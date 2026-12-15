@@ -102,9 +102,11 @@ export 'widgets/input/glass_text_field.dart';
 export 'widgets/interactive/glass_badge.dart';
 export 'widgets/interactive/glass_button.dart';
 export 'widgets/interactive/glass_chip.dart';
+export 'widgets/interactive/glass_color_well.dart';
 export 'widgets/interactive/glass_edit_button.dart';
 export 'widgets/interactive/glass_icon_button.dart';
 export 'widgets/interactive/glass_page_control.dart';
+export 'widgets/interactive/glass_palette_picker.dart';
 export 'widgets/interactive/glass_segmented_control.dart';
 export 'widgets/interactive/liquid_glass_scope.dart'
     show LiquidGlassScope, GlassBackgroundSource;
