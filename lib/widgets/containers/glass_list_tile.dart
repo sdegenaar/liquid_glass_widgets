@@ -95,6 +95,7 @@ class GlassListTile extends StatefulWidget {
     this.onSwipeStateChanged,
     this.swipeActionStyle,
     this.swipeBackgroundColor,
+    this.swipeSlotBackgroundColor,
     this.onDismissed,
     this.contextMenuActions,
     this.contextMenuPreviewBuilder,
@@ -147,6 +148,7 @@ class GlassListTile extends StatefulWidget {
     this.onSwipeStateChanged,
     this.swipeActionStyle,
     this.swipeBackgroundColor,
+    this.swipeSlotBackgroundColor,
     this.onDismissed,
     this.contextMenuActions,
     this.contextMenuPreviewBuilder,
@@ -279,6 +281,13 @@ class GlassListTile extends StatefulWidget {
   ///
   /// Forwarded to [GlassSwipeActions.backgroundColor].
   final Color? swipeBackgroundColor;
+
+  /// Optional colour painted behind the open row slot and revealed swipe action
+  /// platter while the tile is swiped open.
+  ///
+  /// Forwarded to [GlassSwipeActions.slotBackgroundColor]. Defaults to `null`
+  /// (transparent) so revealed actions expose the real enclosing surface.
+  final Color? swipeSlotBackgroundColor;
 
   /// Optional callback executed when the row is dismissed via full swipe.
   final VoidCallback? onDismissed;
@@ -562,6 +571,7 @@ class _GlassListTileState extends State<GlassListTile>
         onSwipeStateChanged: widget.onSwipeStateChanged,
         style: effectiveStyle,
         backgroundColor: widget.swipeBackgroundColor,
+        slotBackgroundColor: widget.swipeSlotBackgroundColor,
         onDismissed: widget.onDismissed ?? widget.onDelete,
         borderRadius: widget._useOwnLayer
             ? const BorderRadius.all(Radius.circular(12))

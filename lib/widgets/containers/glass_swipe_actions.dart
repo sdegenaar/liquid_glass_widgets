@@ -216,6 +216,7 @@ class GlassSwipeActions extends StatefulWidget {
     this.clipBehavior = Clip.antiAlias,
     this.style = GlassSwipeActionStyle.tintedGlass,
     this.backgroundColor,
+    this.slotBackgroundColor,
     this.onDismissed,
   }) : assert(fullSwipeThreshold > 0.0 && fullSwipeThreshold <= 1.0,
             'fullSwipeThreshold must be between 0.0 and 1.0');
@@ -310,16 +311,31 @@ class GlassSwipeActions extends StatefulWidget {
   ///
   /// Supports [CupertinoDynamicColor].
   ///
-  /// When `null` (the default), uses `Color(0xFF2C2C2E)` in dark mode and
-  /// `Color(0xFFE5E5EA)` in light mode — at 35% opacity in
-  /// [GlassSurfaceStyle.glass] mode and opaque in [GlassSurfaceStyle.solid]
-  /// mode, fading in over the first 24 pt of horizontal travel.
+  /// When `null` (the default), uses `Color(0xFF2C2C2E)` in base dark mode,
+  /// `Color(0xFF3A3A3C)` in elevated dark mode, and `Color(0xFFE5E5EA)` in
+  /// light mode — at 35% opacity in [GlassSurfaceStyle.glass] mode and opaque
+  /// in [GlassSurfaceStyle.solid] mode (or a subtle tonal lift when inside a
+  /// custom-coloured solid card), fading in over the first 24 pt of horizontal
+  /// travel.
   ///
   /// When provided, fades in to the resolved colour's alpha (`backgroundColor.a`)
   /// behind [child] as the row opens (blended over the solid card surface in
   /// [GlassSurfaceStyle.solid] mode). Pass `Color(0x00000000)` to suppress the
   /// open-row highlight completely.
   final Color? backgroundColor;
+
+  /// Optional colour painted behind the open row slot and revealed action
+  /// platter while the row is swiped open.
+  ///
+  /// Supports [CupertinoDynamicColor] (such as
+  /// [CupertinoColors.systemGroupedBackground]).
+  ///
+  /// Defaults to `null` (transparent), matching native iOS 26/27
+  /// `UISwipeActionPullView` so revealed circular action buttons naturally
+  /// expose whatever background the enclosing scaffold, modal sheet, or grouped
+  /// section paints. Provide an explicit colour only when you want the vacated
+  /// swipe strip inside a solid card to be masked with a specific page colour.
+  final Color? slotBackgroundColor;
 
   /// Optional callback executed when the row is dismissed via full swipe.
   ///
@@ -934,23 +950,54 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
         final inSolidSurface = InheritedGlassSurfaceStyle.maybeOf(context) ==
             GlassSurfaceStyle.solid;
         final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-        final pageColor =
-            isDark ? const Color(0xFF000000) : const Color(0xFFF2F2F7);
-        final resolvedCustomBg =
-            CupertinoDynamicColor.maybeResolve(widget.backgroundColor, context);
-        final defaultHighlight =
-            isDark ? const Color(0xFF2C2C2E) : const Color(0xFFE5E5EA);
+        final isElevated = CupertinoUserInterfaceLevel.maybeOf(context) ==
+            CupertinoUserInterfaceLevelData.elevated;
+        final resolvedCustomBg = widget.backgroundColor != null
+            ? resolveGlassSolidSurfaceColor(
+                context,
+                override: widget.backgroundColor,
+              )
+            : null;
+        final resolvedSlotBg = widget.slotBackgroundColor != null
+            ? resolveGlassSolidSurfaceColor(
+                context,
+                override: widget.slotBackgroundColor,
+              )
+            : null;
+        final defaultHighlight = isDark
+            ? (isElevated ? const Color(0xFF3A3A3C) : const Color(0xFF2C2C2E))
+            : const Color(0xFFE5E5EA);
         final Color swipedRowColor;
         if (inSolidSurface) {
-          final baseSolid = resolveGlassSolidSurfaceColor(context);
-          swipedRowColor = resolvedCustomBg != null
-              ? Color.alphaBlend(
-                  resolvedCustomBg.withValues(
-                    alpha: resolvedCustomBg.a * greyProgress,
-                  ),
-                  baseSolid,
-                )
-              : Color.lerp(baseSolid, defaultHighlight, greyProgress)!;
+          final defaultSolid = resolveGlassSolidSurfaceColor(context);
+          final inheritedSolid = InheritedGlassSurfaceStyle.solidColorOf(
+            context,
+          );
+          final hasCustomSolid = inheritedSolid != null &&
+              inheritedSolid.a > 0 &&
+              inheritedSolid.toARGB32() != defaultSolid.toARGB32();
+          final baseSolid = hasCustomSolid ? inheritedSolid : defaultSolid;
+          if (resolvedCustomBg != null) {
+            swipedRowColor = Color.alphaBlend(
+              resolvedCustomBg.withValues(
+                alpha: resolvedCustomBg.a * greyProgress,
+              ),
+              baseSolid,
+            );
+          } else if (hasCustomSolid) {
+            // Preserve custom solid card hues with a subtle tonal lift instead
+            // of lerping toward hard-coded system grey.
+            final scrim = baseSolid.computeLuminance() < 0.5
+                ? const Color(0x14FFFFFF)
+                : const Color(0x18000000);
+            swipedRowColor = Color.alphaBlend(
+              scrim.withValues(alpha: scrim.a * greyProgress),
+              baseSolid,
+            );
+          } else {
+            swipedRowColor =
+                Color.lerp(baseSolid, defaultHighlight, greyProgress)!;
+          }
         } else {
           swipedRowColor = resolvedCustomBg != null
               ? resolvedCustomBg.withValues(
@@ -962,14 +1009,16 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
         Widget body = Stack(
           clipBehavior: Clip.hardEdge,
           children: [
-            // Base background behind swiped row slot in solid cards: prevents
-            // solid card background from bleeding into the sliding child's
-            // rounded corners while keeping the sliding row itself opaque.
-            if (isVisuallyOpen && inSolidSurface)
+            // Optional explicit backing behind the open row slot and action
+            // platter. Transparent by default (native iOS 26/27 parity) so the
+            // revealed action buttons expose the real enclosing surface.
+            if (isVisuallyOpen &&
+                resolvedSlotBg != null &&
+                resolvedSlotBg.a > 0)
               Positioned.fill(
                 child: DecoratedBox(
                   decoration: BoxDecoration(
-                    color: pageColor,
+                    color: resolvedSlotBg,
                   ),
                 ),
               ),
@@ -982,8 +1031,8 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
                 top: 0,
                 bottom: 0,
                 width: revealWidth,
-                child: _buildLeadingPlatter(context, revealWidth, rowWidth,
-                    availableHeight, inSolidSurface, pageColor),
+                child: _buildLeadingPlatter(
+                    context, revealWidth, rowWidth, availableHeight),
               )
             else if (isTrailing && widget.trailingActions.isNotEmpty)
               Positioned.directional(
@@ -992,8 +1041,8 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
                 top: 0,
                 bottom: 0,
                 width: revealWidth,
-                child: _buildTrailingPlatter(context, revealWidth, rowWidth,
-                    availableHeight, inSolidSurface, pageColor),
+                child: _buildTrailingPlatter(
+                    context, revealWidth, rowWidth, availableHeight),
               ),
 
             // Sliding Primary Child (keyed so conditional siblings above and
@@ -1115,8 +1164,6 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
     double revealWidth,
     double rowWidth,
     double availableHeight,
-    bool inSolidSurface,
-    Color pageColor,
   ) {
     final actions = widget.leadingActions;
     final circleDiameter = _circleDiameter(availableHeight);
@@ -1134,65 +1181,60 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
     final isFullSwipe = widget.allowsFullSwipe &&
         revealWidth >= _fullSwipeDistance(totalStandardWidth, rowWidth);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: inSolidSurface ? pageColor : const Color(0x00000000),
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => close(),
-            ),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => close(),
           ),
-          for (var i = 0; i < actions.length; i++) ...[
-            () {
-              final isOutermost = i == 0;
-              final double buttonWidth;
-              final double startOffset;
-              if (isOutermost) {
-                buttonWidth = widths[0] + excess;
-                startOffset = padding;
-              } else {
-                buttonWidth = widths[i];
-                startOffset = padding +
-                    excess +
-                    widths.take(i).fold(0.0, (sum, w) => sum + w + spacing);
-              }
+        ),
+        for (var i = 0; i < actions.length; i++) ...[
+          () {
+            final isOutermost = i == 0;
+            final double buttonWidth;
+            final double startOffset;
+            if (isOutermost) {
+              buttonWidth = widths[0] + excess;
+              startOffset = padding;
+            } else {
+              buttonWidth = widths[i];
+              startOffset = padding +
+                  excess +
+                  widths.take(i).fold(0.0, (sum, w) => sum + w + spacing);
+            }
 
-              final revealProgress = _computeActionRevealProgress(
-                  i, totalStandardWidth, revealWidth, widths, spacing);
+            final revealProgress = _computeActionRevealProgress(
+                i, totalStandardWidth, revealWidth, widths, spacing);
 
-              return Positioned.directional(
-                textDirection: Directionality.of(context),
-                start: startOffset,
-                top: 0,
-                bottom: 0,
+            return Positioned.directional(
+              textDirection: Directionality.of(context),
+              start: startOffset,
+              top: 0,
+              bottom: 0,
+              width: buttonWidth,
+              child: _GlassSwipeActionButton(
+                action: actions[i],
+                circleDiameter: circleDiameter,
+                restingWidth: widths[i],
                 width: buttonWidth,
-                child: _GlassSwipeActionButton(
-                  action: actions[i],
-                  circleDiameter: circleDiameter,
-                  restingWidth: widths[i],
-                  width: buttonWidth,
-                  isOutermost: isOutermost,
-                  isFullSwipe: isFullSwipe && isOutermost,
-                  isTrailing: false,
-                  style: widget.style,
-                  revealProgress: revealProgress,
-                  onPressed: () {
-                    actions[i].onTap();
-                    if (actions[i].closeOnTap && !_isDismissing) {
-                      close();
-                    }
-                  },
-                ),
-              );
-            }(),
-          ],
+                isOutermost: isOutermost,
+                isFullSwipe: isFullSwipe && isOutermost,
+                isTrailing: false,
+                style: widget.style,
+                revealProgress: revealProgress,
+                onPressed: () {
+                  actions[i].onTap();
+                  if (actions[i].closeOnTap && !_isDismissing) {
+                    close();
+                  }
+                },
+              ),
+            );
+          }(),
         ],
-      ),
+      ],
     );
   }
 
@@ -1201,8 +1243,6 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
     double revealWidth,
     double rowWidth,
     double availableHeight,
-    bool inSolidSurface,
-    Color pageColor,
   ) {
     final actions = widget.trailingActions;
     final circleDiameter = _circleDiameter(availableHeight);
@@ -1220,65 +1260,60 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
     final isFullSwipe = widget.allowsFullSwipe &&
         revealWidth >= _fullSwipeDistance(totalStandardWidth, rowWidth);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: inSolidSurface ? pageColor : const Color(0x00000000),
-      ),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onTap: () => close(),
-            ),
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: () => close(),
           ),
-          for (var i = 0; i < actions.length; i++) ...[
-            () {
-              final isOutermost = i == 0;
-              final double buttonWidth;
-              final double endOffset;
-              if (isOutermost) {
-                buttonWidth = widths[0] + excess;
-                endOffset = padding;
-              } else {
-                buttonWidth = widths[i];
-                endOffset = padding +
-                    excess +
-                    widths.take(i).fold(0.0, (sum, w) => sum + w + spacing);
-              }
+        ),
+        for (var i = 0; i < actions.length; i++) ...[
+          () {
+            final isOutermost = i == 0;
+            final double buttonWidth;
+            final double endOffset;
+            if (isOutermost) {
+              buttonWidth = widths[0] + excess;
+              endOffset = padding;
+            } else {
+              buttonWidth = widths[i];
+              endOffset = padding +
+                  excess +
+                  widths.take(i).fold(0.0, (sum, w) => sum + w + spacing);
+            }
 
-              final revealProgress = _computeActionRevealProgress(
-                  i, totalStandardWidth, revealWidth, widths, spacing);
+            final revealProgress = _computeActionRevealProgress(
+                i, totalStandardWidth, revealWidth, widths, spacing);
 
-              return Positioned.directional(
-                textDirection: Directionality.of(context),
-                end: endOffset,
-                top: 0,
-                bottom: 0,
+            return Positioned.directional(
+              textDirection: Directionality.of(context),
+              end: endOffset,
+              top: 0,
+              bottom: 0,
+              width: buttonWidth,
+              child: _GlassSwipeActionButton(
+                action: actions[i],
+                circleDiameter: circleDiameter,
+                restingWidth: widths[i],
                 width: buttonWidth,
-                child: _GlassSwipeActionButton(
-                  action: actions[i],
-                  circleDiameter: circleDiameter,
-                  restingWidth: widths[i],
-                  width: buttonWidth,
-                  isOutermost: isOutermost,
-                  isFullSwipe: isFullSwipe && isOutermost,
-                  isTrailing: true,
-                  style: widget.style,
-                  revealProgress: revealProgress,
-                  onPressed: () {
-                    actions[i].onTap();
-                    if (actions[i].closeOnTap && !_isDismissing) {
-                      close();
-                    }
-                  },
-                ),
-              );
-            }(),
-          ],
+                isOutermost: isOutermost,
+                isFullSwipe: isFullSwipe && isOutermost,
+                isTrailing: true,
+                style: widget.style,
+                revealProgress: revealProgress,
+                onPressed: () {
+                  actions[i].onTap();
+                  if (actions[i].closeOnTap && !_isDismissing) {
+                    close();
+                  }
+                },
+              ),
+            );
+          }(),
         ],
-      ),
+      ],
     );
   }
 

@@ -438,6 +438,8 @@ class _SheetLayout extends StatelessWidget {
     if (solidSurface) {
       keyed = InheritedGlassSurfaceStyle(
         surfaceStyle: GlassSurfaceStyle.solid,
+        solidColor:
+            effectiveExpandedColor.a > 0 ? effectiveExpandedColor : null,
         child: keyed,
       );
     }

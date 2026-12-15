@@ -276,6 +276,10 @@ class GlassGroupedSection extends StatelessWidget {
       return true;
     }());
 
+    final resolvedSolidColor = surfaceStyle == GlassSurfaceStyle.solid
+        ? resolveGlassSolidSurfaceColor(context, override: color)
+        : null;
+
     final card = GlassContainer.card(
       padding: EdgeInsets.zero,
       margin: EdgeInsets.zero,
@@ -288,6 +292,9 @@ class GlassGroupedSection extends StatelessWidget {
       clipBehavior: effectiveClipBehavior,
       child: InheritedGlassSurfaceStyle(
         surfaceStyle: surfaceStyle,
+        solidColor: resolvedSolidColor != null && resolvedSolidColor.a > 0
+            ? resolvedSolidColor
+            : null,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
