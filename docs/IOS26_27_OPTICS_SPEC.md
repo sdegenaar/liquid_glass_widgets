@@ -1,6 +1,6 @@
 # iOS 26 / 27 Optics, Compositing & Parity Specification
 
-> Last updated: 2026-12-14 (`v1.29.0`)
+> Last updated: 2026-12-15 (`v1.30.0`)
 
 This internal engineering specification documents the CoreAnimation-calibrated Liquid Glass optical and compositing architecture shipped in `v1.23.0`, together with technical specifications for the post-`1.23.0` parity and polish items tracked in [`ROADMAP.md`](ROADMAP.md).
 

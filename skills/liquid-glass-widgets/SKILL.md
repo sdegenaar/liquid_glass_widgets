@@ -552,7 +552,7 @@ GlassAppBar.pinned(
 ## 8. Common Agent Pitfalls (Checklist before outputting code)
 
 - [ ] **Did you import the public API only?** (`import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';`). Never import `src/`.
-- [ ] **Did you call `await LiquidGlassWidgets.initialize()` in `main()`?** Shaders must be pre-warmed.
+- [ ] **Consider calling `await LiquidGlassWidgets.initialize()` in `main()`** — optional since shaders lazily compile on first mount, but recommended in production apps to avoid any first-frame transition on iOS/macOS.
 - [ ] **Did you wrap your app in `LiquidGlassWidgets.wrap()`?** Required for theme and accessibility scaling.
 - [ ] **Are you using `GlassScaffold` instead of `Scaffold`?** Prevents z-index glitches with glass nav bars.
 - [ ] **Did you avoid nesting glass in glass?** Never put glass-mode `GlassButton`, `GlassIconButton`, or `GlassToggle.button` inside a `glass`-mode `GlassContainer.card` or `GlassGroupedSection`. Inside a `solid` card/section (`surfaceStyle: GlassSurfaceStyle.solid`) or a `GlassModalSheet` with `surfaceStyle: GlassSurfaceStyle.solid` or wrapped in `InheritedGlassSurfaceStyle(surfaceStyle: GlassSurfaceStyle.solid, child: ...)`, `GlassSwitch`, `GlassSlider`, and `GlassSegmentedControl` are safe (their glass is transient) and `GlassButton`, `GlassIconButton`, `GlassToggle.button`, `GlassBadge`, `GlassTextField`, and `GlassPicker` auto-inherit `solid`.

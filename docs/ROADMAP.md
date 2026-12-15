@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-14 (v1.29.0)
+> Last updated: 2026-12-15 (v1.30.0)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -9,13 +9,13 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 
 ---
 
-## Current Status (1.29.0)
+## Current Status (1.30.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
 | No known P0/P1 bugs | ✅ Clear | No open crash reports |
 | Dartdoc complete on all public API | ✅ Done | `public_member_api_docs` enforced permanently |
-| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (5,090+ unit/widget + Impeller pixel suites + goldens) |
+| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (5,170+ unit/widget + Impeller pixel suites + goldens) |
 | No `Icons.*` (Material) in `lib/` | ✅ Done | Zero hits — fully `CupertinoIcons` |
 | No hardcoded `Colors.*` in `lib/` | ✅ Done | All replaced with `CupertinoColors` or explicit hex `Color` literals |
 | `material.dart` imports in `lib/` | ✅ Done | Zero files (`cupertino_ui` migration staged on `feat/flutter-3.50-migration` for 2.0) |
@@ -54,6 +54,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | `GlassTextMagnifier`, `GlassEditMenu`, back-button history menu, `PopScope` sheet guard & `#629` glow perf | ✅ Done (1.27.0) | iOS 27 `GlassTextMagnifier` (`115 × 85 pt`, `1.25×`, edge-only native lens warp, `#627`), `GlassEditMenu` (`44 pt` pill + `250 pt` vertical overflow morph + horizontal scrub/pagination, `#624`, `#628`), back-button long-press history menu + `GlassNavigationHistoryObserver` (`#626`), `GlassModalSheet` `PopScope` / `canDismiss` + localizable semantics (`#625`), `GlassNavPinnedHost` debug overlap warning (`#244`), and `GlassIconButton.glowRadius` + bounded clipped `GlassGlowLayer` blur (`#629`) |
 | `GlassButtonStyle.clear`, `GlassButtonSize`, iOS 27 dark quadratic `glassFace`, pressed-state paint hygiene, scrollable pill sizing & scope swap fix | ✅ Done (1.28.0) | `GlassButtonStyle.clear` & native `GlassButtonSize` (`mini` / `small` / `medium` / `large`, `#635`), per-pixel extended-range quadratic dark `glassFace` curve replacing the flat SDR post-lift cap across `44..200+ pt` (`#640`), analytical press-glow blur + systemic pressed-state GPU/paint hygiene & regression suite (`#631`), `GlassSegmentedControl.scrollable` dual-style sizing with stateless sizers (`#633`, `#634`), same-frame `GlassContentAwareContent` swap & `GlobalKey` reparenting fix (`#638`), and conditional Windows `unzip` CI guard (`#641`) |
 | Arrowed `GlassPopover`, pinned bar horizontal overflow (`visibilityPriority`) & Web CanvasKit `LiquidOval` clipping | ✅ Done (1.29.0) | iOS 27 calibrated arrowed `GlassPopover` (`showArrow` / `arrowEdge`, `LiquidArrowedRoundedSuperellipse`, integral `13 pt` SDF-filleted glass pointer, preference-ordered auto-flip, unit-alpha shadow caching, live `didChangeMetrics` re-anchor, and SwiftUI full-frost spring parity, `#645`), `GlassBarItem.visibilityPriority` & priority-ordered horizontal overflow `GlassMenu` collapsing in `GlassNavPinnedHost` with bounded `TextPainter` caching (`#244`, `#643`), and Web CanvasKit `ClipOval` + `OvalBorder` shadow routing + `LightweightLiquidGlass` compositing clip preservation (`#644`) |
+| `GlassTip`, `GlassPalettePicker`, `GlassColorWell`, lazy shader init, `#650` shader/120 Hz perf & `#654` transparent solid swipe slots | ✅ Done (1.30.0) | TipKit-calibrated `GlassTip` & `GlassTip.inline` (`#516`, `#648`), `GlassPalettePicker<T>` & `GlassColorWell` (`#651`), zero-boilerplate lazy shader compilation across all 6 shaders (`#649`), `33.5×` smaller Metal geometry shader (`67 KB`) + on-demand `LightweightLiquidGlass` compositing + 90/120/144 Hz matte/adaptive scaling (`#650`, `#652`, `#653`), and transparent `GlassSwipeActions` solid slots with opt-in `slotBackgroundColor`, `#3A3A3C` elevated dark highlight & `InheritedGlassSurfaceStyle.solidColor` (`#654`, `#655`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
@@ -117,7 +118,7 @@ Ideas under consideration. None committed.
 
 - [x] **`GlassModalSheet` morphed close-origin after detent change (follow-up to #507)** — when a `morphFrom` sheet opened at `half` is dragged to `full` or `peek` and dismissed at rest (close button, barrier tap, or `Navigator.pop`), frame 1 of the close droplet morph starts from the sheet's live detent (`controller.currentState`, matching live detent margins, bottom offset, corner radii, and fill) instead of the initial `restingState`.
 - [x] **`GlassThemeData.minimal(...)` convenience constructor (follow-up to #517)** — added `const GlassThemeData.minimal({style, interaction, brightness})` pairing `GlassThemeVariant.minimalLight` and `GlassThemeVariant.minimalDark`, matching `.ios27()`, `.ios26()`, and `.classic()` symmetry.
-- [ ] **Continued iOS 26 / iOS 27 optical & interaction refinement** — iterative tuning passes building on the `1.17.0`–`1.29.0` CoreAnimation optical alignment across dynamic transitions, edge-case backdrops, and remaining interactive controls.
+- [ ] **Continued iOS 26 / iOS 27 optical & interaction refinement** — iterative tuning passes building on the `1.17.0`–`1.30.0` CoreAnimation optical alignment across dynamic transitions, edge-case backdrops, and remaining interactive controls.
 - [x] **Re-calibrate `GlassMenu` opening morph and vertical drift (`#622`)** — unified `computeOpeningPlatterGeometry` against live 60 fps iOS 27.0 `UIMenu` captures and `MagicMorphView` #1 `CALayer.presentation()` traces across 2-, 5-, and 10-item `round` & `pill` downward and upward menus: shared `ω₀ = 18.0, ζ = 0.74` scale and square-to-target bounds-height spring paired with traced `MM1 ty` (`25.5 / 44.0 / 39.5 pt`) and `hasPrevPlatter` overshoot-tail C⁰ continuity.
 - [x] **Extend two-layer `IndicatorLensOptics` (`LensContentWarp`) to `GlassSegmentedControl` (follow-up to #541 — [spec](IOS26_27_OPTICS_SPEC.md#two-layer-indicatorlensoptics-on-glasssegmentedcontrol))** — measured live iOS 27.0 `UISegmentedControl` lifted `_UILiquidLensViewLargeVariantSpec` (`132 × 44 pt`), added `IndicatorLensOptics.segmentedControl` (`aberration: 1.7`, `aberrationBand: 8.8`), and wired dual-layer `LensContentWarp` with unclipped hit-testing/focus/semantics across fixed horizontal, vertical, RTL, and `.scrollable` `GlassSegmentedControl`.
 - [x] **Per-pixel quadratic dark `glassFace` curve (`#640`, replacing the averaged-`backdropLuma` hypothesis — [spec](IOS26_27_OPTICS_SPEC.md#per-pixel-quadratic-dark-glass-face-curve-shipped-in-v1280))** — factorial live iOS 27.0 probing (`uniform` vs. 9-stripe vs. 50/50 split backdrops) confirmed bare `UIGlassEffect(style: .regular)` is strictly per-pixel (`0 LSB` ambient delta); implemented the extended-range quadratic luminance roll-off directly in both fragment shaders (`liquid_glass_render.frag` and `lightweight_glass.frag` PATH A) across all heights (`44..200+ pt`) with zero extra uniforms or readbacks.

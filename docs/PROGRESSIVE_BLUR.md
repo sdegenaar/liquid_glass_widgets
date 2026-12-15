@@ -105,11 +105,12 @@ ProgressiveBlur(
 
 ## Shader pre-warming
 
-`progressive_blur.frag` is pre-warmed by `LiquidGlassWidgets.initialize()`
-alongside the other library shaders, so apps that already call `initialize()`
-get the compiled program for free and the first bar paint isn't janky.
+`progressive_blur.frag` compiles lazily on first mount (rendering a calibrated
+uniform fallback until ready) and is also pre-warmed by
+`LiquidGlassWidgets.initialize()` alongside the other library shaders.
 
-If you use `ProgressiveBlur` **without** `initialize()`, call
+If you want to pre-warm `ProgressiveBlur` ahead of its first frame **without**
+calling `LiquidGlassWidgets.initialize()`, you can optionally call
 `ProgressiveBlur.preload()` once from `main()` after the binding is initialised.
 It is idempotent (compiles once, process-wide) and never throws — on failure the
 widget falls back to a uniform blur.
@@ -117,7 +118,7 @@ widget falls back to a uniform blur.
 ```dart
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await ProgressiveBlur.preload(); // only needed if you don't call initialize()
+  await ProgressiveBlur.preload(); // optional pre-warm if skipping initialize()
   runApp(const MyApp());
 }
 ```
