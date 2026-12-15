@@ -8,6 +8,7 @@
 ## Performance & Bug Fixes
 
 - **Premium geometry shader size & Standard on-demand compositing (#650):** Unified the blended SDF geometry shader onto a single compile-time-bounded loop and 5-tap gradient loop across Metal, Vulkan, OpenGL ES, and SkSL, reducing the compiled Metal geometry shader by `33.5×` (`2.29 MB` → `67 KB`, `37,107` → `1,433` lines) and extending deep-interior / far-exterior early-outs to multi-shape `GlassMenu` / `GlassModalSheet` morphs with zero visual change. Restored on-demand compositing for zero-blur and ancestor-blurred `LightweightLiquidGlass` surfaces (while preserving shape clip integrity from #644) and removed redundant per-frame transform tracking when no external `backgroundKey` is used.
+- **High-refresh-rate (90 / 120 / 144 Hz) matte scaling & adaptive quality budgets (#650):** Scaled the animating geometry-matte pixel budget inversely with `View.display.refreshRate` above `60 Hz` (e.g. `512 × 1024` px at `120 Hz`) so fast `GlassMenu` / `GlassModalSheet` morphs maintain constant per-second GPU pixel throughput with zero optical phase lag before settling to crisp native DPR at rest. Normalized `GlassAdaptiveScope` Phase 2/3 frame-window counts automatically for `90 / 120 / 144 Hz` displays so brief bursts do not demote prematurely, added opt-in `adaptToDisplayRefreshRate` on `GlassAdaptiveScope` / `GlassAdaptiveScopeConfig` for strict native refresh-rate budgets with additive warm-up headroom, and added `GlassPerformanceMonitor.configureForRefreshRate()`.
 
 # 1.29.0
 

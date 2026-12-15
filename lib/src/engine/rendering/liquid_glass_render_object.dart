@@ -308,11 +308,16 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     this.renderShader,
     required LiquidGlassSettings settings,
     required double devicePixelRatio,
+    double displayRefreshRate = 60.0,
     BackdropKey? backdropKey,
     ui.Image? captureImage,
     Offset captureOriginInScreenSpace = Offset.zero,
   })  : _settings = settings,
         _devicePixelRatio = devicePixelRatio,
+        _displayRefreshRate =
+            displayRefreshRate.isFinite && displayRefreshRate > 0.0
+                ? displayRefreshRate
+                : 60.0,
         _backdropKey = backdropKey,
         _captureImage = captureImage,
         _captureOriginInScreenSpace = captureOriginInScreenSpace,
@@ -604,6 +609,21 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     if (_devicePixelRatio == value) return;
     _devicePixelRatio = value;
     markNeedsPaint();
+  }
+
+  /// Active display refresh rate in Hz (e.g. `60.0`, `90.0`, `120.0`, `144.0`).
+  ///
+  /// Scales [animatingMattePixelBudget] inversely above 60 Hz so active morphs
+  /// keep a constant GPU pixel-throughput budget on high-refresh-rate screens
+  /// without decoupling optical updates from display motion.
+  double _displayRefreshRate;
+  double get displayRefreshRate => _displayRefreshRate;
+  set displayRefreshRate(double value) {
+    final normalized = value.isFinite && value > 0.0 ? value : 60.0;
+    if (_displayRefreshRate == normalized) return;
+    _displayRefreshRate = normalized;
+    // Resting mattes are always rasterized at full devicePixelRatio, so a
+    // refresh-rate change never requires repainting an idle surface.
   }
 
   /// The [BackdropKey] for blur-sharing via the layer's own [BackdropGroup].
@@ -938,9 +958,30 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   Rect get geometryLocalBounds => _geometryLocalBounds;
 
-  /// Physical-pixel budget for [_geometryImage] while its shape is animating.
-  /// See [_matteDevicePixelRatio].
+  /// Baseline physical-pixel budget for [_geometryImage] while its shape is
+  /// animating on a 60 Hz display. See [animatingMattePixelBudget].
   static const double _kAnimatingMattePixelBudget = 1024 * 1024;
+
+  /// Lower floor for [animatingMattePixelBudget] on ultra-high-refresh-rate
+  /// displays (e.g. 144–240 Hz) so moving morph edges remain crisp.
+  static const double _kMinAnimatingMattePixelBudget = 512 * 512;
+
+  /// Physical-pixel budget for [_geometryImage] while its shape is animating.
+  ///
+  /// At `<= 60 Hz` this equals `1024 × 1024` (`1,048,576` px). Above `60 Hz`
+  /// it scales inversely with [displayRefreshRate] (e.g. `512 × 1024` px at
+  /// `120 Hz`, `~437 × 1024` px at `144 Hz`, floored at `512 × 512` px) so
+  /// high-refresh-rate morphs keep the same per-second GPU pixel throughput as
+  /// 60 Hz while resting surfaces always settle at full [devicePixelRatio].
+  @visibleForTesting
+  double get animatingMattePixelBudget {
+    final hz = _displayRefreshRate;
+    if (!hz.isFinite || hz <= 60.0) return _kAnimatingMattePixelBudget;
+    return max(
+      _kMinAnimatingMattePixelBudget,
+      _kAnimatingMattePixelBudget * (60.0 / hz),
+    );
+  }
 
   /// The pixel ratio [_geometryImage] was rasterized at. Equal to
   /// [devicePixelRatio] unless the matte was capped.
@@ -1897,9 +1938,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   double _matteDevicePixelRatio(Size logicalSize, {required bool capped}) {
     final dpr = devicePixelRatio;
     if (!capped) return dpr;
+    final budget = animatingMattePixelBudget;
     final pixels = logicalSize.width * logicalSize.height * dpr * dpr;
-    if (pixels <= _kAnimatingMattePixelBudget) return dpr;
-    return dpr * sqrt(_kAnimatingMattePixelBudget / pixels);
+    if (pixels <= budget) return dpr;
+    return dpr * sqrt(budget / pixels);
   }
 
   /// Requests one more paint after a capped rebuild. Nothing repaints a
