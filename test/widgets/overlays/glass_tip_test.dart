@@ -70,9 +70,9 @@ void main() {
         find.text('Keep your most used items pinned at the top.'),
         findsOneWidget,
       );
-      expect(find.byIcon(CupertinoIcons.xmark), findsOneWidget);
+      expect(find.bySemanticsLabel('Dismiss'), findsOneWidget);
 
-      await tester.tap(find.byIcon(CupertinoIcons.xmark));
+      await tester.tap(find.bySemanticsLabel('Dismiss'));
       await tester.pumpAndSettle();
 
       expect(dismissed, isTrue);

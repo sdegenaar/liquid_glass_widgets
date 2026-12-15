@@ -1423,10 +1423,18 @@ class _GlassTipCardContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final theme = CupertinoTheme.of(context);
-    final primaryColor = CupertinoDynamicColor.resolve(
+    final resolvedPrimary = CupertinoDynamicColor.resolve(
       theme.primaryColor,
       context,
     );
+    // In Dark Mode, iOS 27 TipKit renders systemBlue with vibrant dark-glass
+    // luminance (#1A91FF) so both the primary capsule and secondary label pop
+    // cleanly over translucent dark glass.
+    final primaryColor = isDark &&
+            (resolvedPrimary.toARGB32() == 0xFF007AFF ||
+                resolvedPrimary.toARGB32() == 0xFF0A84FF)
+        ? const Color(0xFF1A91FF)
+        : resolvedPrimary;
     final labelColor = CupertinoDynamicColor.resolve(
       CupertinoColors.label,
       context,
@@ -1630,11 +1638,9 @@ class _GlassTipCloseButtonState extends State<_GlassTipCloseButton>
   @override
   Widget build(BuildContext context) {
     final bgColor =
-        widget.isDark ? const Color(0x3D767680) : const Color(0x1F767680);
-    final iconColor = CupertinoDynamicColor.resolve(
-      CupertinoColors.secondaryLabel,
-      context,
-    );
+        widget.isDark ? const Color(0x3D9E9EA8) : const Color(0x1F767680);
+    final iconColor =
+        widget.isDark ? const Color(0xCCFFFFFF) : const Color(0x9E3C3C43);
 
     return GlassFocusRegion(
       enabled: true,
@@ -1675,10 +1681,9 @@ class _GlassTipCloseButtonState extends State<_GlassTipCloseButton>
                   width: 26,
                   height: 26,
                   child: Center(
-                    child: Icon(
-                      CupertinoIcons.xmark,
-                      size: 13,
-                      color: iconColor,
+                    child: CustomPaint(
+                      size: const Size.square(10.0),
+                      painter: _GlassTipCloseXMarkPainter(color: iconColor),
                     ),
                   ),
                 ),
@@ -1689,6 +1694,38 @@ class _GlassTipCloseButtonState extends State<_GlassTipCloseButton>
       ),
     );
   }
+}
+
+/// Crisp `1.8 pt` rounded-cap semibold `×` glyph matching iOS 27.0 TipKit's
+/// SF Symbol `xmark` weight without font-weight variance across platforms.
+class _GlassTipCloseXMarkPainter extends CustomPainter {
+  const _GlassTipCloseXMarkPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.85
+      ..strokeCap = StrokeCap.round;
+    const inset = 0.75;
+    canvas.drawLine(
+      const Offset(inset, inset),
+      Offset(size.width - inset, size.height - inset),
+      paint,
+    );
+    canvas.drawLine(
+      Offset(size.width - inset, inset),
+      Offset(inset, size.height - inset),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassTipCloseXMarkPainter oldDelegate) =>
+      color != oldDelegate.color;
 }
 
 /// Stadium capsule action button (`50 pt` tall) calibrated to live iOS 27.0
@@ -1743,7 +1780,7 @@ class _GlassTipCapsuleButtonState extends State<_GlassTipCapsuleButton>
     } else {
       // Live iOS 27.0 TipKit secondary pill on translucent glass platter.
       fillColor =
-          widget.isDark ? const Color(0x521C1C1E) : const Color(0xBDFFFFFF);
+          widget.isDark ? const Color(0x9E141418) : const Color(0xBDFFFFFF);
       foregroundColor = accent;
     }
 
