@@ -87,19 +87,27 @@ Color resolveGlassSolidWellColor(BuildContext context) {
   return kGlassSolidWellLight;
 }
 
-/// An inherited widget that exposes the active [GlassSurfaceStyle] to
-/// descendant widgets (e.g. allowing [GlassListTile] to automatically default to
-/// [GlassSwipeActionStyle.solidVibrancy] when inside a solid card).
+/// An inherited widget that exposes the active [GlassSurfaceStyle] (and, for
+/// solid surfaces, the resolved fill [solidColor]) to descendant widgets — for
+/// example allowing [GlassListTile] to default to
+/// [GlassSwipeActionStyle.solidVibrancy] and [GlassSwipeActions] to match the
+/// enclosing solid card's fill color when swiped open.
 class InheritedGlassSurfaceStyle extends InheritedWidget {
-  /// Creates an inherited widget providing [surfaceStyle] to descendants.
+  /// Creates an inherited widget providing [surfaceStyle] and optional
+  /// [solidColor] to descendants.
   const InheritedGlassSurfaceStyle({
     required this.surfaceStyle,
+    this.solidColor,
     required super.child,
     super.key,
   });
 
   /// The surface style configured on the nearest ancestor container.
   final GlassSurfaceStyle surfaceStyle;
+
+  /// The resolved opaque fill color of the nearest ancestor solid surface, or
+  /// `null` for glass surfaces or when unspecified.
+  final Color? solidColor;
 
   /// Retrieves the nearest ambient [GlassSurfaceStyle], or null if none is present.
   static GlassSurfaceStyle? maybeOf(BuildContext context) {
@@ -108,9 +116,18 @@ class InheritedGlassSurfaceStyle extends InheritedWidget {
         ?.surfaceStyle;
   }
 
+  /// Retrieves the resolved fill color of the nearest ancestor solid surface,
+  /// or `null` when none is published.
+  static Color? solidColorOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<InheritedGlassSurfaceStyle>()
+        ?.solidColor;
+  }
+
   @override
   bool updateShouldNotify(InheritedGlassSurfaceStyle oldWidget) =>
-      surfaceStyle != oldWidget.surfaceStyle;
+      surfaceStyle != oldWidget.surfaceStyle ||
+      solidColor != oldWidget.solidColor;
 }
 
 /// Exposes the corner shape of a row inside a grouped section card to

@@ -2189,6 +2189,367 @@ void main() {
       expect(blended, Color.alphaBlend(const Color(0x80102040), baseSolid));
       expect(baseSolid.a, 1.0);
     });
+
+    testWidgets(
+        'solid SliverGlassGroupedSection and GlassGroupedSection leave open slot and platters transparent by default (#654)',
+        (tester) async {
+      // Exact #654 repro: elevated dark SliverGlassGroupedSection on a custom
+      // #2C2C2E scaffold background, plus light mode check.
+      for (final (brightness, elevated) in const [
+        (Brightness.dark, true),
+        (Brightness.dark, false),
+        (Brightness.light, false),
+      ]) {
+        final controller = GlassSwipeController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: CupertinoThemeData(brightness: brightness),
+            home: GlassTheme(
+              data: GlassThemeData(brightness: brightness),
+              child: CupertinoUserInterfaceLevel(
+                data: elevated
+                    ? CupertinoUserInterfaceLevelData.elevated
+                    : CupertinoUserInterfaceLevelData.base,
+                child: CupertinoPageScaffold(
+                  backgroundColor: const Color(0xFF2C2C2E),
+                  child: CustomScrollView(
+                    slivers: [
+                      SliverGlassGroupedSection.builder(
+                        surfaceStyle: GlassSurfaceStyle.solid,
+                        itemCount: 1,
+                        itemBuilder: (context, index) => GlassListTile(
+                          title: const Text('Solid Sliver Row'),
+                          swipeController: controller,
+                          leadingSwipeActions: const [
+                            GlassSwipeAction(
+                              icon: Icon(CupertinoIcons.pin),
+                              label: Text('Pin'),
+                              onTap: _noop,
+                            ),
+                          ],
+                          trailingSwipeActions: const [
+                            GlassSwipeAction(
+                              icon: Icon(CupertinoIcons.trash),
+                              label: Text('Delete'),
+                              isDestructive: true,
+                              onTap: _noop,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Helper: find all BoxDecoration DecoratedBoxes directly inside the
+        // GlassSwipeActions Stack excluding the sliding primary child and the
+        // circular action buttons themselves.
+        List<Color?> slotAndPlatterFillColors() {
+          final swipeFinder = find.byType(GlassSwipeActions);
+          final primarySlot = find.byKey(
+            const ValueKey<String>('glass_swipe_primary_child'),
+          );
+          final primaryBoxes = tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: primarySlot,
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .toSet();
+          final allBoxes = tester.widgetList<DecoratedBox>(
+            find.descendant(
+              of: swipeFinder,
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          // Action button circles are inside AnimatedContainer / Container with
+          // shape: BoxShape.circle or borderRadius != null; any rectangular
+          // slot/platter backing has borderRadius == null && shape == rectangle.
+          return [
+            for (final box in allBoxes)
+              if (!primaryBoxes.contains(box) &&
+                  box.decoration is BoxDecoration &&
+                  (box.decoration as BoxDecoration).shape ==
+                      BoxShape.rectangle &&
+                  (box.decoration as BoxDecoration).borderRadius == null)
+                (box.decoration as BoxDecoration).color,
+          ];
+        }
+
+        // Open trailing actions: zero opaque #000000 / #F2F2F7 slot/platter boxes.
+        controller.openTrailing(animated: false);
+        await tester.pump();
+        expect(slotAndPlatterFillColors(), isEmpty);
+
+        // Verify sliding row highlight lifts crisply in elevated dark mode
+        // (#3A3A3C over #2C2C2E instead of zero-contrast #2C2C2E).
+        final primarySlot = find.byKey(
+          const ValueKey<String>('glass_swipe_primary_child'),
+        );
+        final slidingBox = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: primarySlot,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .firstWhere((b) => b.decoration is BoxDecoration);
+        final slidingColor = (slidingBox.decoration as BoxDecoration).color;
+        if (brightness == Brightness.dark && elevated) {
+          expect(slidingColor, const Color(0xFF3A3A3C));
+        } else if (brightness == Brightness.dark) {
+          expect(slidingColor, const Color(0xFF2C2C2E));
+        } else {
+          expect(slidingColor, const Color(0xFFE5E5EA));
+        }
+
+        // Open leading actions: also zero hard-coded slot/platter fill boxes.
+        controller.openLeading(animated: false);
+        await tester.pump();
+        expect(slotAndPlatterFillColors(), isEmpty);
+      }
+    });
+
+    testWidgets(
+        'custom-colored solid GlassGroupedSection propagates solidColor so swiped row preserves card hue (#654)',
+        (tester) async {
+      const darkNavyCard = Color(0xFF102040);
+      const warmLightCard = Color(0xFFFFF8E7);
+
+      for (final (brightness, cardColor, expectedScrim) in const [
+        (Brightness.dark, darkNavyCard, Color(0x14FFFFFF)),
+        (Brightness.light, warmLightCard, Color(0x18000000)),
+      ]) {
+        final controller = GlassSwipeController();
+        addTearDown(controller.dispose);
+        Color? currentBg;
+        Color? capturedInheritedSolid;
+        late StateSetter updateBg;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            theme: CupertinoThemeData(brightness: brightness),
+            home: GlassTheme(
+              data: GlassThemeData(brightness: brightness),
+              child: StatefulBuilder(
+                builder: (context, setBgState) {
+                  updateBg = setBgState;
+                  return Center(
+                    child: SizedBox(
+                      width: 320,
+                      child: GlassGroupedSection(
+                        surfaceStyle: GlassSurfaceStyle.solid,
+                        color: cardColor,
+                        children: [
+                          Builder(
+                            builder: (innerContext) {
+                              capturedInheritedSolid =
+                                  InheritedGlassSurfaceStyle.solidColorOf(
+                                innerContext,
+                              );
+                              return GlassListTile(
+                                title: const Text('Custom Card Row'),
+                                swipeController: controller,
+                                swipeBackgroundColor: currentBg,
+                                trailingSwipeActions: const [
+                                  GlassSwipeAction(
+                                    icon: Icon(CupertinoIcons.trash),
+                                    label: Text('Delete'),
+                                    onTap: _noop,
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(capturedInheritedSolid, cardColor);
+
+        controller.openTrailing(animated: false);
+        await tester.pump();
+
+        Color slidingRowColor() {
+          final primarySlot = find.byKey(
+            const ValueKey<String>('glass_swipe_primary_child'),
+          );
+          final box = tester
+              .widgetList<DecoratedBox>(
+                find.descendant(
+                  of: primarySlot,
+                  matching: find.byType(DecoratedBox),
+                ),
+              )
+              .firstWhere((b) => b.decoration is BoxDecoration);
+          return (box.decoration as BoxDecoration).color!;
+        }
+
+        // Default highlight lifts/dims the custom card color subtly rather than
+        // snapping to system grey (#2C2C2E / #E5E5EA).
+        expect(
+          slidingRowColor(),
+          Color.alphaBlend(expectedScrim, cardColor),
+        );
+
+        // Suppressing highlight via transparent keeps exact custom card color.
+        updateBg(() => currentBg = const Color(0x00000000));
+        await tester.pump();
+        expect(slidingRowColor(), cardColor);
+      }
+    });
+
+    testWidgets(
+        'GlassSwipeActions.slotBackgroundColor and GlassListTile.swipeSlotBackgroundColor paint explicit resolved slot mask when opted in (#654)',
+        (tester) async {
+      final controller = GlassSwipeController();
+      addTearDown(controller.dispose);
+
+      Color? slotColor = CupertinoColors.systemGroupedBackground;
+      var elevated = true;
+      late StateSetter updateSlot;
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: const CupertinoThemeData(brightness: Brightness.dark),
+          home: GlassTheme(
+            data: const GlassThemeData(brightness: Brightness.dark),
+            child: StatefulBuilder(
+              builder: (context, setSlotState) {
+                updateSlot = setSlotState;
+                return CupertinoUserInterfaceLevel(
+                  data: elevated
+                      ? CupertinoUserInterfaceLevelData.elevated
+                      : CupertinoUserInterfaceLevelData.base,
+                  child: Center(
+                    child: SizedBox(
+                      width: 320,
+                      child: GlassGroupedSection(
+                        surfaceStyle: GlassSurfaceStyle.solid,
+                        children: [
+                          GlassListTile(
+                            title: const Text('Opt-in Slot Row'),
+                            swipeController: controller,
+                            swipeSlotBackgroundColor: slotColor,
+                            trailingSwipeActions: const [
+                              GlassSwipeAction(
+                                icon: Icon(CupertinoIcons.trash),
+                                label: Text('Delete'),
+                                onTap: _noop,
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      List<Color?> slotMaskColors() {
+        final swipeFinder = find.byType(GlassSwipeActions);
+        final primarySlot = find.byKey(
+          const ValueKey<String>('glass_swipe_primary_child'),
+        );
+        final primaryBoxes = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: primarySlot,
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .toSet();
+        final allBoxes = tester.widgetList<DecoratedBox>(
+          find.descendant(
+            of: swipeFinder,
+            matching: find.byType(DecoratedBox),
+          ),
+        );
+        return [
+          for (final box in allBoxes)
+            if (!primaryBoxes.contains(box) &&
+                box.decoration is BoxDecoration &&
+                (box.decoration as BoxDecoration).shape == BoxShape.rectangle &&
+                (box.decoration as BoxDecoration).borderRadius == null)
+              (box.decoration as BoxDecoration).color,
+        ];
+      }
+
+      // Closed: slot mask is not painted.
+      expect(slotMaskColors(), isEmpty);
+
+      // Open in elevated dark mode: single Positioned.fill slot paints
+      // CupertinoColors.systemGroupedBackground elevated dark (#1C1C1E).
+      controller.openTrailing(animated: false);
+      await tester.pump();
+      expect(
+        slotMaskColors().map((c) => c?.toARGB32()).toList(),
+        [const Color(0xFF1C1C1E).toARGB32()],
+      );
+
+      // Base dark mode resolves systemGroupedBackground to #000000.
+      updateSlot(() => elevated = false);
+      await tester.pump();
+      expect(
+        slotMaskColors().map((c) => c?.toARGB32()).toList(),
+        [const Color(0xFF000000).toARGB32()],
+      );
+
+      // Transparent or null omits the slot DecoratedBox completely.
+      updateSlot(() => slotColor = const Color(0x00000000));
+      await tester.pump();
+      expect(slotMaskColors(), isEmpty);
+
+      updateSlot(() => slotColor = null);
+      await tester.pump();
+      expect(slotMaskColors(), isEmpty);
+    });
+
+    testWidgets(
+        'transparent GlassContainer.card solid color does not publish transparent solidColor (#654)',
+        (tester) async {
+      Color? capturedSolid;
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: const CupertinoThemeData(brightness: Brightness.dark),
+          home: GlassTheme(
+            data: const GlassThemeData(brightness: Brightness.dark),
+            child: GlassContainer.card(
+              surfaceStyle: GlassSurfaceStyle.solid,
+              color: const Color(0x00000000),
+              child: Builder(
+                builder: (context) {
+                  capturedSolid = InheritedGlassSurfaceStyle.solidColorOf(
+                    context,
+                  );
+                  return const SizedBox(height: 44, width: 200);
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(capturedSolid, isNull);
+    });
   });
 }
 

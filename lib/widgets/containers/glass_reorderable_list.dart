@@ -476,6 +476,9 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
         }
         wrapped = InheritedGlassSurfaceStyle(
           surfaceStyle: surfaceStyle,
+          solidColor: widget._isGrouped
+              ? null
+              : InheritedGlassSurfaceStyle.solidColorOf(context),
           child: wrapped,
         );
         wrapped = _InheritedReorderProxy(child: wrapped);

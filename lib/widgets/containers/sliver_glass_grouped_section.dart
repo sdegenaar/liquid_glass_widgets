@@ -525,8 +525,15 @@ class SliverGlassGroupedSection extends StatelessWidget {
         );
       }
 
+      final resolvedSolidColor = surfaceStyle == GlassSurfaceStyle.solid
+          ? resolveGlassSolidSurfaceColor(context, override: color)
+          : null;
+
       final inheritedSliver = InheritedGlassSurfaceStyle(
         surfaceStyle: surfaceStyle,
+        solidColor: resolvedSolidColor != null && resolvedSolidColor.a > 0
+            ? resolvedSolidColor
+            : null,
         child: InheritedLiquidGlass(
           settings: effectiveSettings,
           quality: effectiveQuality,
@@ -542,7 +549,7 @@ class SliverGlassGroupedSection extends StatelessWidget {
       if (surfaceStyle == GlassSurfaceStyle.solid) {
         cardSliver = DecoratedSliver(
           decoration: ShapeDecoration(
-            color: resolveGlassSolidSurfaceColor(context, override: color),
+            color: resolvedSolidColor,
             shape: effectiveShape,
           ),
           sliver: inheritedSliver,

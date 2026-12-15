@@ -461,8 +461,14 @@ class GlassContainer extends StatelessWidget {
       explicit: settings,
     );
 
+    final resolvedSolidColor = resolveGlassSolidSurfaceColor(
+      context,
+      override: color,
+    );
+
     Widget inner = InheritedGlassSurfaceStyle(
       surfaceStyle: GlassSurfaceStyle.solid,
+      solidColor: resolvedSolidColor.a > 0 ? resolvedSolidColor : null,
       child: InheritedLiquidGlass(
         settings: effectiveSettings,
         quality: effectiveQuality,
@@ -485,7 +491,7 @@ class GlassContainer extends StatelessWidget {
 
     return DecoratedBox(
       decoration: ShapeDecoration(
-        color: resolveGlassSolidSurfaceColor(context, override: color),
+        color: resolvedSolidColor,
         shape: shape,
       ),
       child: inner,
