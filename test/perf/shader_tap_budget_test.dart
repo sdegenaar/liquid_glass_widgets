@@ -291,18 +291,18 @@ void main() {
       expect(scene, isNot(contains('float b16n')));
     });
 
-    test('geometry shader guards deep-interior early-out against ellipses', () {
+    test(
+        'geometry shader guards deep-interior early-out against ellipses, arrows, and asymmetric radii',
+        () {
       expect(
         geo,
         contains(
-          'bool unitGradBound = (numShapes == 1) && (uShapeData[0] != 2.0)',
+          'if ((s.type != 1.0 && s.type != 3.0) || s.rTop != s.rBottom)',
         ),
       );
       expect(
         geo,
-        contains(
-          'if (unitGradBound && uThickness > 0.0 && sd < -(uThickness + edgePad + smoothing))',
-        ),
+        contains('if (uThickness > 0.0 && sd < -deepBound)'),
       );
     });
 

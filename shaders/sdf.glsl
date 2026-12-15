@@ -409,11 +409,8 @@ vec3 getShapeSDFGrad(float type, vec2 p, vec2 center, vec2 size, float rTop, flo
     uShapeData[BASE+5], uShapeData[BASE+6]
 
 #define SDF_SHAPE_N(BASE) getShapeSDF(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
-#define SDF_GRAD_N(BASE) getShapeSDFGrad(uShapeData[BASE], p, SHAPE_FIELDS(BASE))
 
-#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)
-// Cap shape evaluation at 8 on OpenGL ES / ANGLE even if VULKAN is ever
-// defined alongside LGR_OPENGLES_CAP_SHAPES.
+// Cap shape evaluation at 8 on OpenGL ES / ANGLE; 16 on Metal/Vulkan/SkSL.
 #ifdef LGR_OPENGLES_CAP_SHAPES
 #define LGR_SDF_LOOP_MAX 8
 #else
@@ -428,9 +425,11 @@ struct SdfShape {
     float rBottom;
 };
 
-// Select only the parameters here. Inlining the full distance and gradient
-// calculation for every slot exceeds some mobile Vulkan / OpenGL ES drivers'
-// link budget or stalls online shader compilation.
+// Select only the parameters here with literal offsets (GLSL ES / SkSL /
+// SPIR-V compliant). Evaluating getShapeSDFGrad once inside the bounded loop
+// on ALL backends (including Metal) avoids 16x unrolling x 5x tap inlining
+// (~80 copies of getShapeSDFGrad), cutting Metal .iplr size by ~35x and
+// preventing Apple Silicon register-pressure collapse / I-cache thrashing.
 #define SHAPE_AT(BASE) SdfShape(uShapeData[BASE], SHAPE_FIELDS(BASE))
 SdfShape shapeAt(int index) {
     if (index == 0) return SHAPE_AT(0);
@@ -454,35 +453,15 @@ SdfShape shapeAt(int index) {
     return SHAPE_AT(105);
 #endif
 }
-#endif
 
-float sdf0(vec2 p)  { return SDF_SHAPE_N(0);   }
-
-vec3 sdfGrad0(vec2 p)  { return SDF_GRAD_N(0);   }
-#if !defined(VULKAN) && !defined(LGR_OPENGLES_CAP_SHAPES)
-vec3 sdfGrad1(vec2 p)  { return SDF_GRAD_N(7);   }
-vec3 sdfGrad2(vec2 p)  { return SDF_GRAD_N(14);  }
-vec3 sdfGrad3(vec2 p)  { return SDF_GRAD_N(21);  }
-vec3 sdfGrad4(vec2 p)  { return SDF_GRAD_N(28);  }
-vec3 sdfGrad5(vec2 p)  { return SDF_GRAD_N(35);  }
-vec3 sdfGrad6(vec2 p)  { return SDF_GRAD_N(42);  }
-vec3 sdfGrad7(vec2 p)  { return SDF_GRAD_N(49);  }
-vec3 sdfGrad8(vec2 p)  { return SDF_GRAD_N(56);  }
-vec3 sdfGrad9(vec2 p)  { return SDF_GRAD_N(63);  }
-vec3 sdfGrad10(vec2 p) { return SDF_GRAD_N(70);  }
-vec3 sdfGrad11(vec2 p) { return SDF_GRAD_N(77);  }
-vec3 sdfGrad12(vec2 p) { return SDF_GRAD_N(84);  }
-vec3 sdfGrad13(vec2 p) { return SDF_GRAD_N(91);  }
-vec3 sdfGrad14(vec2 p) { return SDF_GRAD_N(98);  }
-vec3 sdfGrad15(vec2 p) { return SDF_GRAD_N(105); }
-#endif
+float sdf0(vec2 p) { return SDF_SHAPE_N(0); }
 
 // ── sceneSDF — O(N) 2-nearest normal-weighted union ──────────
 //
 // Tracks the two closest shapes (near1, near2) with their analytical unit
 // outward normals in a single literal-indexed O(N) pass (16 shapes on
-// Metal/Vulkan, 8 on OpenGL ES / ANGLE) and blends them via CoreAnimation's
-// normal-weighted smooth union:
+// Metal/Vulkan/SkSL, 8 on OpenGL ES / ANGLE) and blends them via
+// CoreAnimation's normal-weighted smooth union:
 //   k_eff = k * clamp(0.5 * (1.0 - dot(near1.yz, near2.yz)), 0.0, 1.0)
 //
 // Properties:
@@ -499,35 +478,16 @@ float sceneSDF(vec2 p, int n, float k) {
     if (n <= 0) return 1e9;
     if (n == 1) return sdf0(p);
 
-    vec3 near1 = sdfGrad0(p);
+    vec3 near1 = vec3(1e9, 0.0, 1.0);
     vec3 near2 = vec3(1e9, 0.0, 1.0);
 
-#if defined(VULKAN) || defined(LGR_OPENGLES_CAP_SHAPES)
-    for (int i = 1; i < LGR_SDF_LOOP_MAX; ++i) {
+    for (int i = 0; i < LGR_SDF_LOOP_MAX; ++i) {
         if (i >= n) break;
         SdfShape shape = shapeAt(i);
         vec3 candidate = getShapeSDFGrad(shape.type, p, shape.center,
                                          shape.size, shape.rTop, shape.rBottom);
         TRACK_NEAR2(candidate);
     }
-#else
-    vec3 s1 = sdfGrad1(p);
-    TRACK_NEAR2(s1);
-    if (n > 2)  { vec3 s2  = sdfGrad2(p);  TRACK_NEAR2(s2);  }
-    if (n > 3)  { vec3 s3  = sdfGrad3(p);  TRACK_NEAR2(s3);  }
-    if (n > 4)  { vec3 s4  = sdfGrad4(p);  TRACK_NEAR2(s4);  }
-    if (n > 5)  { vec3 s5  = sdfGrad5(p);  TRACK_NEAR2(s5);  }
-    if (n > 6)  { vec3 s6  = sdfGrad6(p);  TRACK_NEAR2(s6);  }
-    if (n > 7)  { vec3 s7  = sdfGrad7(p);  TRACK_NEAR2(s7);  }
-    if (n > 8)  { vec3 s8  = sdfGrad8(p);  TRACK_NEAR2(s8);  }
-    if (n > 9)  { vec3 s9  = sdfGrad9(p);  TRACK_NEAR2(s9);  }
-    if (n > 10) { vec3 s10 = sdfGrad10(p); TRACK_NEAR2(s10); }
-    if (n > 11) { vec3 s11 = sdfGrad11(p); TRACK_NEAR2(s11); }
-    if (n > 12) { vec3 s12 = sdfGrad12(p); TRACK_NEAR2(s12); }
-    if (n > 13) { vec3 s13 = sdfGrad13(p); TRACK_NEAR2(s13); }
-    if (n > 14) { vec3 s14 = sdfGrad14(p); TRACK_NEAR2(s14); }
-    if (n > 15) { vec3 s15 = sdfGrad15(p); TRACK_NEAR2(s15); }
-#endif
 
     if (k <= 0.0) return near1.x;
     float normalWeight = clamp(0.5 * (1.0 - dot(near1.yz, near2.yz)), 0.0, 1.0);

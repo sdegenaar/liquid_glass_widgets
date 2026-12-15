@@ -251,6 +251,9 @@ for frag in "$SHADER_DIR"/*.frag; do
   # 3. Flutter impellerc multi-target runtime stage check (when available).
   # Treats any `[WARNING]` (including flutter/flutter#190809) or non-zero exit
   # code as a hard failure so Web/Windows shader warnings never slip through.
+  # Also checks the compiled Metal `.iplr` size against a hard ceiling so
+  # unrolling/inlining blowups (see #650) cannot silently regress GPU occupancy.
+  metal_size_note=""
   if [[ -n "$IMPELLERC" && -d "$SHADER_LIB_DIR" ]]; then
     imp_status=0
     imp_out=$("$IMPELLERC" \
@@ -271,6 +274,36 @@ for frag in "$SHADER_DIR"/*.frag; do
       while IFS= read -r line; do
         [[ -n "$line" ]] && clean_output+="  ❌  [impellerc] $line"$'\n'
       done <<< "$imp_out"
+    else
+      metal_iplr="$TMP_DIR/$name.metal.iplr"
+      metal_status=0
+      metal_out=$("$IMPELLERC" \
+        --runtime-stage-metal \
+        --iplr \
+        --input="$frag" \
+        --input-type=frag \
+        --sl="$metal_iplr" \
+        --spirv="$TMP_DIR/$name.metal.spv" \
+        --include="$SHADER_DIR" \
+        --include="$SHADER_LIB_DIR" 2>&1) || metal_status=$?
+
+      if [[ $metal_status -ne 0 ]]; then
+        has_error=true
+        while IFS= read -r line; do
+          [[ -n "$line" ]] && clean_output+="  ❌  [impellerc:metal] $line"$'\n'
+        done <<< "$metal_out"
+      elif [[ -f "$metal_iplr" ]]; then
+        metal_bytes="$(wc -c < "$metal_iplr" | tr -d '[:space:]')"
+        metal_kb="$(( (metal_bytes + 512) / 1024 ))"
+        metal_size_note=" [Metal: ${metal_kb} KB]"
+        # 256 KB ceiling (all 6 shaders are <= 115 KB; catches accidental
+        # loop-unrolling / multi-tap inlining explosions like #650's 2.29 MB).
+        max_metal_bytes=262144
+        if [[ "$metal_bytes" -gt "$max_metal_bytes" ]]; then
+          has_error=true
+          clean_output+="  ❌  [Metal size] $name compiled to ${metal_bytes} bytes (${metal_kb} KB), exceeding the ${max_metal_bytes}-byte (256 KB) budget. Avoid unrolling large SDF evaluators across multiple call sites."$'\n'
+        fi
+      fi
     fi
   fi
 
@@ -284,9 +317,9 @@ for frag in "$SHADER_DIR"/*.frag; do
     WARN=$((WARN + 1))
   else
     if $has_impeller_warn; then
-      echo "PASS  $name  (Impeller extensions suppressed)"
+      echo "PASS  $name${metal_size_note}  (Impeller extensions suppressed)"
     else
-      echo "PASS  $name"
+      echo "PASS  $name${metal_size_note}"
     fi
     PASS=$((PASS + 1))
   fi

@@ -1,3 +1,9 @@
+# Unreleased
+
+## Performance & Bug Fixes
+
+- **Premium geometry shader size & Standard on-demand compositing (#650):** Unified the blended SDF geometry shader onto a single compile-time-bounded loop and 5-tap gradient loop across Metal, Vulkan, OpenGL ES, and SkSL, reducing the compiled Metal geometry shader by `33.5×` (`2.29 MB` → `67 KB`, `37,107` → `1,433` lines) and extending deep-interior / far-exterior early-outs to multi-shape `GlassMenu` / `GlassModalSheet` morphs with zero visual change. Restored on-demand compositing for zero-blur and ancestor-blurred `LightweightLiquidGlass` surfaces (while preserving shape clip integrity from #644) and removed redundant per-frame transform tracking when no external `backgroundKey` is used.
+
 # 1.29.0
 
 Adds directional arrowed `GlassPopover` presentation calibrated to live iOS 27 (`showArrow` / `arrowEdge`), priority-based horizontal overflow collapsing for pinned navigation bars (`GlassBarItem.visibilityPriority`), and fixes Web CanvasKit `LiquidOval` circular clipping and `LightweightLiquidGlass` shape clip preservation.
