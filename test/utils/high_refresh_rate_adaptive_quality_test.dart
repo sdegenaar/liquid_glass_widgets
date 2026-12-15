@@ -142,7 +142,8 @@ void main() {
   });
 
   group('GlassAdaptiveScope display refresh rate adaptation (#650)', () {
-    testWidgets('adapts defaults to 120 Hz ProMotion automatically',
+    testWidgets(
+        'default scope keeps 60 Hz frame budget on 120 Hz while still scaling wall-clock windows',
         (tester) async {
       tester.view.display.refreshRate = 120.0;
       addTearDown(tester.view.display.resetRefreshRate);
@@ -150,6 +151,34 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: GlassAdaptiveScope(
+            child: SizedBox.shrink(),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final state = tester.state(find.byType(GlassAdaptiveScope)) as dynamic;
+      final adapter = state.adapter as GlassQualityAdapter;
+
+      // Wall-clock sampling window automatically scales to 120 Hz (2x frames)
+      // while targetFrameMs and warmup thresholds stay non-breaking at 16/20/28.
+      expect(adapter.displayRefreshRate, equals(120.0));
+      expect(adapter.effectiveWindowSize, equals(20));
+      expect(adapter.targetFrameMs, equals(16));
+      expect(adapter.warmupPremiumThresholdMs, equals(20.0));
+      expect(adapter.warmupStandardThresholdMs, equals(28.0));
+    });
+
+    testWidgets(
+        'adaptToDisplayRefreshRate: true targets 120 Hz with additive warmup headroom',
+        (tester) async {
+      tester.view.display.refreshRate = 120.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: GlassAdaptiveScope(
+            adaptToDisplayRefreshRate: true,
             child: SizedBox.shrink(),
           ),
         ),
@@ -161,19 +190,24 @@ void main() {
 
       expect(adapter.displayRefreshRate, equals(120.0));
       expect(adapter.targetFrameMs, equals(8));
-      expect(adapter.warmupPremiumThresholdMs, closeTo(10.0, 1e-6));
-      expect(adapter.warmupStandardThresholdMs, closeTo(14.0, 1e-6));
+      expect(adapter.warmupPremiumThresholdMs, closeTo(12.0, 1e-6));
+      expect(adapter.warmupStandardThresholdMs, closeTo(20.0, 1e-6));
     });
 
-    testWidgets('adapts defaults to 144 Hz display automatically',
+    testWidgets(
+        'adaptToDisplayRefreshRate: true targets 144 Hz with additive warmup headroom',
         (tester) async {
       tester.view.display.refreshRate = 144.0;
       addTearDown(tester.view.display.resetRefreshRate);
 
       await tester.pumpWidget(
-        const MaterialApp(
-          home: GlassAdaptiveScope(
-            child: SizedBox.shrink(),
+        MaterialApp(
+          home: LiquidGlassWidgets.wrap(
+            adaptiveQuality: true,
+            adaptiveConfig: const GlassAdaptiveScopeConfig(
+              adaptToDisplayRefreshRate: true,
+            ),
+            child: const SizedBox.shrink(),
           ),
         ),
       );
@@ -184,8 +218,8 @@ void main() {
 
       expect(adapter.displayRefreshRate, equals(144.0));
       expect(adapter.targetFrameMs, equals(7));
-      expect(adapter.warmupPremiumThresholdMs, closeTo(8.75, 1e-6));
-      expect(adapter.warmupStandardThresholdMs, closeTo(12.25, 1e-6));
+      expect(adapter.warmupPremiumThresholdMs, closeTo(11.0, 1e-6));
+      expect(adapter.warmupStandardThresholdMs, closeTo(19.0, 1e-6));
     });
 
     testWidgets('preserves explicit caller overrides on 120 Hz display',
@@ -196,6 +230,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: GlassAdaptiveScope(
+            adaptToDisplayRefreshRate: true,
             targetFrameMs: 12,
             warmupPremiumThresholdMs: 15.0,
             warmupStandardThresholdMs: 22.0,
@@ -215,34 +250,6 @@ void main() {
     });
 
     testWidgets(
-        'adaptToDisplayRefreshRate: false keeps legacy 60 Hz budgets on 120 Hz',
-        (tester) async {
-      tester.view.display.refreshRate = 120.0;
-      addTearDown(tester.view.display.resetRefreshRate);
-
-      await tester.pumpWidget(
-        MaterialApp(
-          home: LiquidGlassWidgets.wrap(
-            adaptiveQuality: true,
-            adaptiveConfig: const GlassAdaptiveScopeConfig(
-              adaptToDisplayRefreshRate: false,
-            ),
-            child: const SizedBox.shrink(),
-          ),
-        ),
-      );
-      await tester.pump();
-
-      final state = tester.state(find.byType(GlassAdaptiveScope)) as dynamic;
-      final adapter = state.adapter as GlassQualityAdapter;
-
-      expect(adapter.displayRefreshRate, equals(60.0));
-      expect(adapter.targetFrameMs, equals(16));
-      expect(adapter.warmupPremiumThresholdMs, equals(20.0));
-      expect(adapter.warmupStandardThresholdMs, equals(28.0));
-    });
-
-    testWidgets(
         'responds cleanly when display refresh rate changes dynamically (60 -> 120 Hz)',
         (tester) async {
       tester.view.display.refreshRate = 60.0;
@@ -251,6 +258,7 @@ void main() {
       await tester.pumpWidget(
         const MaterialApp(
           home: GlassAdaptiveScope(
+            adaptToDisplayRefreshRate: true,
             child: SizedBox.shrink(),
           ),
         ),
@@ -268,6 +276,7 @@ void main() {
       final updated = state.adapter as GlassQualityAdapter;
       expect(updated.displayRefreshRate, equals(120.0));
       expect(updated.targetFrameMs, equals(8));
+      expect(updated.warmupPremiumThresholdMs, closeTo(12.0, 1e-6));
       expect(tester.takeException(), isNull);
     });
 

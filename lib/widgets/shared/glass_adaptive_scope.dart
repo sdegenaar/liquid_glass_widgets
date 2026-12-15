@@ -301,7 +301,7 @@ class GlassAdaptiveScopeConfig {
     this.maxQuality = GlassQuality.premium,
     this.initialQuality,
     this.targetFrameMs = 16,
-    this.adaptToDisplayRefreshRate = true,
+    this.adaptToDisplayRefreshRate = false,
     this.allowStepUp = true,
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
@@ -365,16 +365,20 @@ class GlassAdaptiveScopeConfig {
   /// active display's refresh rate (e.g. `8` ms at 120 Hz, `7` ms at 144 Hz).
   final int targetFrameMs;
 
-  /// Whether to automatically adapt [targetFrameMs], Phase 2 warmup thresholds,
-  /// and Phase 2/3 frame-window counts to the active display's refresh rate
-  /// (`View.display.refreshRate`, e.g. 90, 120, or 144 Hz).
+  /// Whether to tighten [targetFrameMs] and Phase 2 warm-up thresholds to
+  /// match the active display's refresh rate (`View.display.refreshRate`, e.g.
+  /// `11 ms` at 90 Hz, `8 ms` at 120 Hz, `7 ms` at 144 Hz).
   ///
-  /// Defaults to `true`. On 60 Hz displays this is a no-op. On 120 / 144 Hz
-  /// displays it derives an `8` / `7` ms budget (when [targetFrameMs] is left
-  /// at `16`), scales default warmup thresholds proportionally, and preserves
-  /// wall-clock sampling durations so brief animation bursts do not trigger
-  /// premature degradation. Pair with `frostStep: true` on high-refresh-rate
-  /// devices to shed frost before stepping down to [GlassQuality.standard].
+  /// Defaults to `false` so existing apps on 120 / 144 Hz devices do not
+  /// experience unexpected quality downgrades when sustaining smooth 60–100 fps
+  /// frames. Regardless of this flag, Phase 2 and Phase 3 frame-window counts
+  /// always scale with the display refresh rate to preserve constant wall-clock
+  /// sampling durations (~2 s per window).
+  ///
+  /// Set to `true` (ideally paired with `frostStep: true`) to enforce native
+  /// 120 / 144 Hz frame budgets automatically, deriving default warm-up
+  /// thresholds with additive GPU clock-ramp headroom (`target + 4 ms` for
+  /// premium, `target + 12 ms` for standard).
   final bool adaptToDisplayRefreshRate;
 
   /// Whether the scope may increase quality after sustained good performance.
@@ -499,7 +503,7 @@ class GlassAdaptiveScope extends StatefulWidget {
     this.maxQuality = GlassQuality.premium,
     this.initialQuality,
     this.targetFrameMs = 16,
-    this.adaptToDisplayRefreshRate = true,
+    this.adaptToDisplayRefreshRate = false,
     this.allowStepUp = true,
     this.warmupPremiumThresholdMs = 20.0,
     this.warmupStandardThresholdMs = 28.0,
@@ -651,10 +655,12 @@ class GlassAdaptiveScope extends StatefulWidget {
   /// to override automatic target scaling.
   final int targetFrameMs;
 
-  /// Whether to automatically adapt [targetFrameMs], Phase 2 warmup thresholds,
-  /// and Phase 2/3 frame-window counts to the active display's refresh rate.
+  /// Whether to tighten [targetFrameMs] and Phase 2 warm-up thresholds to
+  /// match the active display's refresh rate.
   ///
-  /// Defaults to `true`. See [GlassAdaptiveScopeConfig.adaptToDisplayRefreshRate].
+  /// Defaults to `false` (wall-clock sampling windows still scale automatically
+  /// on 90 / 120 / 144 Hz displays). See
+  /// [GlassAdaptiveScopeConfig.adaptToDisplayRefreshRate].
   final bool adaptToDisplayRefreshRate;
 
   /// Whether the scope may increase quality to [maxQuality] after sustained
@@ -720,6 +726,8 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   static const int _kDefaultTargetFrameMs = 16;
   static const double _kDefaultWarmupPremiumMs = 20.0;
   static const double _kDefaultWarmupStandardMs = 28.0;
+  static const double _kWarmupPremiumHeadroomMs = 4.0;
+  static const double _kWarmupStandardHeadroomMs = 12.0;
 
   late GlassQualityAdapter _adapter;
   late GlassQuality _effectiveQuality;
@@ -760,7 +768,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
       _createAdapter(hz);
       _adapterInitialized = true;
       _adapter.start();
-    } else if (widget.adaptToDisplayRefreshRate && hz != _activeRefreshRate) {
+    } else if (hz != _activeRefreshRate) {
       _recreateAdapterForRefreshRate(hz);
     }
   }
@@ -768,7 +776,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   @override
   void didChangeMetrics() {
     super.didChangeMetrics();
-    if (!mounted || !_adapterInitialized || !widget.adaptToDisplayRefreshRate) {
+    if (!mounted || !_adapterInitialized) {
       return;
     }
     final hz = _resolveDisplayRefreshRate();
@@ -778,7 +786,6 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   }
 
   double _resolveDisplayRefreshRate() {
-    if (!widget.adaptToDisplayRefreshRate) return 60.0;
     final hz =
         (_view ?? WidgetsBinding.instance.platformDispatcher.implicitView)
             ?.display
@@ -851,28 +858,29 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   }
 
   void _createAdapter(double refreshRateHz) {
-    final bool scaleForRefresh =
+    final bool scaleBudgetForRefresh =
         widget.adaptToDisplayRefreshRate && refreshRateHz > 60.0;
     final int effectiveTargetFrameMs =
-        scaleForRefresh && widget.targetFrameMs == _kDefaultTargetFrameMs
+        scaleBudgetForRefresh && widget.targetFrameMs == _kDefaultTargetFrameMs
             ? (1000.0 / refreshRateHz).round().clamp(6, _kDefaultTargetFrameMs)
             : widget.targetFrameMs;
-    final double budgetScale = effectiveTargetFrameMs / _kDefaultTargetFrameMs;
-    final double effectiveWarmupPremiumMs = scaleForRefresh &&
+    // Cold-start GPU clock ramp-up and shader warm-up add a ~4–6 ms constant
+    // offset regardless of display refresh rate, so use additive headroom
+    // (+4 ms premium, +12 ms standard) rather than halving the margin.
+    final double effectiveWarmupPremiumMs = scaleBudgetForRefresh &&
             widget.warmupPremiumThresholdMs == _kDefaultWarmupPremiumMs
-        ? _kDefaultWarmupPremiumMs * budgetScale
+        ? effectiveTargetFrameMs + _kWarmupPremiumHeadroomMs
         : widget.warmupPremiumThresholdMs;
-    final double effectiveWarmupStandardMs = scaleForRefresh &&
+    final double effectiveWarmupStandardMs = scaleBudgetForRefresh &&
             widget.warmupStandardThresholdMs == _kDefaultWarmupStandardMs
-        ? _kDefaultWarmupStandardMs * budgetScale
+        ? effectiveTargetFrameMs + _kWarmupStandardHeadroomMs
         : widget.warmupStandardThresholdMs;
 
     _adapter = GlassQualityAdapter(
       minQuality: widget.minQuality,
       maxQuality: widget.maxQuality,
       targetFrameMs: effectiveTargetFrameMs,
-      displayRefreshRate:
-          widget.adaptToDisplayRefreshRate ? refreshRateHz : 60.0,
+      displayRefreshRate: refreshRateHz,
       allowStepUp: widget.allowStepUp,
       initialQuality: widget.initialQuality,
       warmupPremiumThresholdMs: effectiveWarmupPremiumMs,

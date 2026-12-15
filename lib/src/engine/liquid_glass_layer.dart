@@ -397,6 +397,14 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
     super.dispose();
   }
 
+  static double _resolveDisplayRefreshRate(BuildContext context) {
+    final hz = View.maybeOf(context)?.display.refreshRate;
+    if (hz != null && hz.isFinite && hz > 0.0) {
+      return hz;
+    }
+    return 60.0;
+  }
+
   @override
   Widget build(BuildContext context) {
     return _RawShapes(
@@ -406,6 +414,7 @@ class _TouchSpecularBridgeState extends State<_TouchSpecularBridge> {
       settings: widget.settings,
       shadows: widget.shadows,
       link: widget.link,
+      displayRefreshRate: _resolveDisplayRefreshRate(context),
       clipExpansion: widget.clipExpansion,
       captureImage: widget.captureImage,
       captureOriginInScreenSpace: widget.captureOriginInScreenSpace,
@@ -424,6 +433,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     required this.shadows,
     required Widget super.child,
     required this.link,
+    this.displayRefreshRate = 60.0,
     super.key,
     this.clipExpansion = EdgeInsets.zero,
     this.captureImage,
@@ -437,6 +447,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
   final LiquidGlassSettings settings;
   final List<BoxShadow> shadows;
   final GeometryRenderLink link;
+  final double displayRefreshRate;
   final EdgeInsets clipExpansion;
   final ui.Image? captureImage;
   final Offset captureOriginInScreenSpace;
@@ -450,19 +461,11 @@ class _RawShapes extends SingleChildRenderObjectWidget {
   /// `responsive_framework`) never freezes UV coordinates.
   final bool pushBackActive;
 
-  static double _resolveDisplayRefreshRate(BuildContext context) {
-    final hz = View.maybeOf(context)?.display.refreshRate;
-    if (hz != null && hz.isFinite && hz > 0.0) {
-      return hz;
-    }
-    return 60.0;
-  }
-
   @override
   RenderObject createRenderObject(BuildContext context) {
     return RenderLiquidGlassLayer(
       devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
-      displayRefreshRate: _resolveDisplayRefreshRate(context),
+      displayRefreshRate: displayRefreshRate,
       renderShader: renderShader,
       backdropKey: backdropKey,
       settings: GlassFrostBudget.apply(context, settings),
@@ -486,7 +489,7 @@ class _RawShapes extends SingleChildRenderObjectWidget {
     renderObject
       ..link = link
       ..devicePixelRatio = MediaQuery.devicePixelRatioOf(context)
-      ..displayRefreshRate = _resolveDisplayRefreshRate(context)
+      ..displayRefreshRate = displayRefreshRate
       ..settings = GlassFrostBudget.apply(context, settings)
       ..shadows = shadows
       ..backdropKey = backdropKey

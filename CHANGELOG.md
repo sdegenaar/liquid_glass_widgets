@@ -2,7 +2,7 @@
 
 ## Performance & Bug Fixes
 
-- **High-refresh-rate (90 / 120 / 144 Hz) matte scaling & adaptive quality budgets (#650):** Scaled the animating geometry-matte pixel budget inversely with `View.display.refreshRate` above `60 Hz` (e.g. `512 × 1024` px at `120 Hz`) so fast `GlassMenu` / `GlassModalSheet` morphs maintain constant per-second GPU pixel throughput with zero optical phase lag before settling to crisp native DPR at rest. Added `adaptToDisplayRefreshRate` (default `true`) to `GlassAdaptiveScope` and `GlassAdaptiveScopeConfig` to auto-align default frame budgets, warm-up thresholds, and wall-clock evaluation windows to `90 / 120 / 144 Hz` displays (reacting live to display changes), plus `GlassPerformanceMonitor.configureForRefreshRate()`.
+- **High-refresh-rate (90 / 120 / 144 Hz) matte scaling & adaptive quality budgets (#650):** Scaled the animating geometry-matte pixel budget inversely with `View.display.refreshRate` above `60 Hz` (e.g. `512 × 1024` px at `120 Hz`) so fast `GlassMenu` / `GlassModalSheet` morphs maintain constant per-second GPU pixel throughput with zero optical phase lag before settling to crisp native DPR at rest. Normalized `GlassAdaptiveScope` Phase 2/3 frame-window counts automatically for `90 / 120 / 144 Hz` displays so brief bursts do not demote prematurely, added opt-in `adaptToDisplayRefreshRate` on `GlassAdaptiveScope` / `GlassAdaptiveScopeConfig` for strict native refresh-rate budgets with additive warm-up headroom, and added `GlassPerformanceMonitor.configureForRefreshRate()`.
 
 # 1.29.0
 
