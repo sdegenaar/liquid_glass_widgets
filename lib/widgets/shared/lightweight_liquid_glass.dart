@@ -690,7 +690,14 @@ class _RenderLightweightGlass extends RenderProxyBox
       _cachedLightCos = math.cos(value.lightAngle);
       _cachedLightSin = -math.sin(value.lightAngle);
     }
+    final wasCompositing = alwaysNeedsCompositing;
     _settings = value;
+    // alwaysNeedsCompositing depends on effectiveBlur. Re-evaluate the
+    // compositing bit when blur crosses zero so ancestor clips match whether
+    // paint() pushes a BackdropFilterLayer.
+    if (wasCompositing != alwaysNeedsCompositing) {
+      markNeedsCompositingBitsUpdate();
+    }
     markNeedsPaint();
   }
 
@@ -706,7 +713,13 @@ class _RenderLightweightGlass extends RenderProxyBox
   bool get skipBlur => _skipBlur;
   set skipBlur(bool value) {
     if (_skipBlur == value) return;
+    final wasCompositing = alwaysNeedsCompositing;
     _skipBlur = value;
+    // alwaysNeedsCompositing depends on _skipBlur. Re-evaluate the compositing
+    // bit when ancestor-blur skipping toggles.
+    if (wasCompositing != alwaysNeedsCompositing) {
+      markNeedsCompositingBitsUpdate();
+    }
     markNeedsPaint();
   }
 
@@ -752,7 +765,14 @@ class _RenderLightweightGlass extends RenderProxyBox
   GlobalKey? _backgroundKey;
   set backgroundKey(GlobalKey? value) {
     if (_backgroundKey == value) return;
+    final wasCompositing = alwaysNeedsCompositing;
     _backgroundKey = value;
+    // alwaysNeedsCompositing (and needsTransformTracking) depends on
+    // _backgroundKey because only the background-capture path reads
+    // localToGlobal() and pushes GeometryTransformTrackingLayer.
+    if (wasCompositing != alwaysNeedsCompositing) {
+      markNeedsCompositingBitsUpdate();
+    }
     markNeedsPaint();
   }
 
@@ -853,18 +873,27 @@ class _RenderLightweightGlass extends RenderProxyBox
     return _cachedBlurFilter!;
   }
 
-  // Force compositing whenever `_shader != null` because `_paintGlassContent`
-  // delegates to `TransformTrackingRenderObjectMixin.paint`, which pushes a
-  // `GeometryTransformTrackingLayer` even when `blur == 0` or `_skipBlur` is
-  // true. Returning `false` while pushing a layer causes ancestor `ClipOval` /
-  // `ClipRRect` / `ClipPath` render objects to apply a non-composited canvas
-  // clip that is silently discarded when `pushLayer` splits the PaintingContext,
-  // leaking unclipped square children outside circular/rounded glass bounds.
-  // When `_shader == null`, `TransformTrackingRenderObjectMixin.paint` sees
-  // `alwaysNeedsCompositing == false`, skips pushing any layer, and delegates
-  // straight to `RenderProxyBox.paint` so non-composited clips remain intact.
+  // Only push GeometryTransformTrackingLayer when sampling an external
+  // background RepaintBoundary (`_backgroundKey != null`), which computes
+  // `localToGlobal()` offsets relative to that boundary. The common Standard
+  // path (`_backgroundKey == null`) evaluates `lightweight_glass.frag` purely
+  // from `canvas.getTransform()` + `FlutterFragCoord()` (Picture-local), so
+  // skipping transform tracking avoids an extra composited layer, a picture
+  // split, per-frame `getTransformTo(null)` walks, and spurious scroll/sheet
+  // repaints.
   @override
-  bool get alwaysNeedsCompositing => _shader != null;
+  bool get needsTransformTracking => _shader != null && _backgroundKey != null;
+
+  // Composite on demand: only when `paint()` actually pushes a composited
+  // layer (`BackdropFilterLayer` for live blur or `GeometryTransformTrackingLayer`
+  // for `_backgroundKey`). On zero-blur / ancestor-blurred surfaces without a
+  // `backgroundKey`, no layer is pushed so ancestor `ClipOval` / `ClipRRect` /
+  // `ClipPath` stay on their fast non-composited canvas clip path without
+  // leaking child corners (preserving #644 while fixing #650).
+  @override
+  bool get alwaysNeedsCompositing =>
+      _shader != null &&
+      ((!_skipBlur && _settings.effectiveBlur > 0) || _backgroundKey != null);
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -882,7 +911,7 @@ class _RenderLightweightGlass extends RenderProxyBox
         );
       context.canvas.drawRect(offset & size, paint);
       // TransformTrackingRenderObjectMixin.paint skips pushing its composited
-      // tracking layer while `alwaysNeedsCompositing` is false (_shader == null)
+      // tracking layer while `needsTransformTracking` is false (_shader == null)
       // so non-composited ancestor ClipOval / ClipRRect / ClipPath clips remain
       // intact for the child.
       super.paint(context, offset);

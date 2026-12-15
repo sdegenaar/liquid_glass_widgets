@@ -102,9 +102,11 @@ export 'widgets/input/glass_text_field.dart';
 export 'widgets/interactive/glass_badge.dart';
 export 'widgets/interactive/glass_button.dart';
 export 'widgets/interactive/glass_chip.dart';
+export 'widgets/interactive/glass_color_well.dart';
 export 'widgets/interactive/glass_edit_button.dart';
 export 'widgets/interactive/glass_icon_button.dart';
 export 'widgets/interactive/glass_page_control.dart';
+export 'widgets/interactive/glass_palette_picker.dart';
 export 'widgets/interactive/glass_segmented_control.dart';
 export 'widgets/interactive/liquid_glass_scope.dart'
     show LiquidGlassScope, GlassBackgroundSource;
@@ -145,6 +147,7 @@ export 'widgets/overlays/glass_modal_sheet.dart'
         ScrollControllerProvider; // access scroll controller from sheet content
 export 'widgets/overlays/glass_toast.dart';
 export 'widgets/overlays/glass_popover.dart';
+export 'widgets/overlays/glass_tip.dart';
 // Widgets - Effects
 export 'widgets/effects/glass_materialize.dart';
 export 'widgets/effects/progressive_blur.dart' hide RenderProgressiveBlur;

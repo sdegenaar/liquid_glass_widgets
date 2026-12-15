@@ -65,6 +65,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   bool _swipeArmed = false;
   bool _openedOnPointerDown = false;
   final GlobalKey _menuContentKey = GlobalKey();
+  final GlassMenuGlideRegistry _glideRegistry = GlassMenuGlideRegistry();
 
   // Mid-flight interruption C0 continuity state (zero when starting from rest).
   Offset _lastPushOffset = Offset.zero;
@@ -705,6 +706,15 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _updateHoverFromGlobalPosition(Offset globalPosition) {
+    if (_glideRegistry.hasTargets &&
+        _glideRegistry.updateGlide(globalPosition)) {
+      if (_hoveredIndex != null) {
+        _hoveredIndex = null;
+        _hoveredIndexNotifier.value = null;
+      }
+      return;
+    }
+
     Offset localPosition;
     final renderBox =
         _menuContentKey.currentContext?.findRenderObject() as RenderBox?;
@@ -760,17 +770,24 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     }
 
     if (_swipeArmed) {
-      final indexToTap = _hoveredIndex;
-      if (indexToTap != null && indexToTap >= 0 && indexToTap < _items.length) {
-        final item = _items[indexToTap];
-        if (item is GlassMenuItem && item.enabled) {
-          _activateItem(item);
+      final committedPalette = _glideRegistry.commitGlide();
+      if (!committedPalette) {
+        final indexToTap = _hoveredIndex;
+        if (indexToTap != null &&
+            indexToTap >= 0 &&
+            indexToTap < _items.length) {
+          final item = _items[indexToTap];
+          if (item is GlassMenuItem && item.enabled) {
+            _activateItem(item);
+          } else {
+            _closeMenu();
+          }
         } else {
           _closeMenu();
         }
-      } else {
-        _closeMenu();
       }
+    } else {
+      _glideRegistry.clearGlide();
     }
 
     _isDragging = false;
@@ -801,6 +818,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     if (_swipeArmed) {
       _closeMenu();
     }
+    _glideRegistry.clearGlide();
 
     _isDragging = false;
     _isDraggingNotifier.value = false;
@@ -1626,7 +1644,12 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     if (!_overlayController.isShowing) return false;
     final index = _hoveredIndex;
     final pop = _glideOverParent;
+    final committedPalette =
+        !_morphController.isClosing && !_contentMorph.isAnimating
+            ? _glideRegistry.commitGlide()
+            : false;
     _clearGlide();
+    if (committedPalette) return true;
     if (_morphController.isClosing || _contentMorph.isAnimating) return false;
     if (pop) {
       _popSubmenu();
@@ -1649,6 +1672,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   void _clearGlide() {
     _glideOverParent = false;
+    _glideRegistry.clearGlide();
     if (widget.enableInteractionGlow) {
       final glowLayerState = _menuContentKey.currentContext
           ?.findAncestorStateOfType<GlassGlowLayerState>();
@@ -2799,6 +2823,13 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         ],
       );
     }
+    rows = GlassMenuScope(
+      closeMenu: _closeMenu,
+      isInteractive: interactive,
+      glideRegistry: interactive ? _glideRegistry : null,
+      child: rows,
+    );
+
     final listBody = SizedBox(
       width: widget.menuWidth,
       height: viewportHeight,
@@ -2895,10 +2926,17 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                 if (!mounted || _isDragging) return;
                 _hoveredIndex = null;
                 _hoveredIndexNotifier.value = null;
+                _glideRegistry.clearGlide();
               },
               child: Listener(
                 onPointerHover: (event) {
                   if (!mounted || _isDragging) return;
+                  if (_glideRegistry.hasTargets &&
+                      _glideRegistry.updateGlide(event.position)) {
+                    _hoveredIndex = null;
+                    _hoveredIndexNotifier.value = null;
+                    return;
+                  }
                   final index =
                       _calculateIndexFromPosition(event.localPosition, context);
                   _hoveredIndex = index;
@@ -2912,11 +2950,23 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                   _initialScrollOffset = _scrollController.hasClients
                       ? _scrollController.offset
                       : 0.0;
+                  if (_glideRegistry.hasTargets &&
+                      _glideRegistry.updateGlide(event.position)) {
+                    _hoveredIndex = null;
+                    _hoveredIndexNotifier.value = null;
+                    return;
+                  }
                   _updateHoveredIndex(event.localPosition);
                 },
                 onPointerMove: (event) {
                   if (!mounted) return;
                   if (_isDragging) {
+                    if (_glideRegistry.hasTargets &&
+                        _glideRegistry.updateGlide(event.position)) {
+                      _hoveredIndex = null;
+                      _hoveredIndexNotifier.value = null;
+                      return;
+                    }
                     _updateHoveredIndex(event.localPosition);
                   }
                 },
@@ -2937,15 +2987,20 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                     // Slide-to-select logic (for non-scrollable menus, tap or
                     // slide-and-release).
                     if (scrollDisplacement < 10 && !_isScrollable) {
-                      final indexToTap = _hoveredIndex ??
-                          _calculateIndexFromPosition(
-                              event.localPosition, context);
-                      if (indexToTap != null) {
-                        final item = _items[indexToTap];
-                        if (item is GlassMenuItem && item.enabled) {
-                          _activateItem(item);
+                      final committedPalette = _glideRegistry.commitGlide();
+                      if (!committedPalette) {
+                        final indexToTap = _hoveredIndex ??
+                            _calculateIndexFromPosition(
+                                event.localPosition, context);
+                        if (indexToTap != null) {
+                          final item = _items[indexToTap];
+                          if (item is GlassMenuItem && item.enabled) {
+                            _activateItem(item);
+                          }
                         }
                       }
+                    } else {
+                      _glideRegistry.clearGlide();
                     }
                     _isDragging = false;
                     _isDraggingNotifier.value = false;
@@ -2956,6 +3011,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                 },
                 onPointerCancel: (_) {
                   if (!mounted) return;
+                  _glideRegistry.clearGlide();
                   _isDragging = false;
                   _isDraggingNotifier.value = false;
                   _hoveredIndex = null;
