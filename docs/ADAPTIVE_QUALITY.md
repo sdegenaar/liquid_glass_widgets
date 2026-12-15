@@ -91,6 +91,26 @@ void main() async {
 }
 ```
 
+## High-Refresh-Rate Displays (90 / 120 / 144 Hz)
+
+`GlassAdaptiveScope` automatically scales its Phase 2 warm-up and Phase 3 monitoring frame windows in proportion to the display's refresh rate (`View.maybeOf(context)?.display.refreshRate`), keeping evaluation durations wall-clock consistent so short frame bursts on 120 Hz ProMotion or 144 Hz Android panels do not trigger premature demotion.
+
+By default, timing thresholds remain anchored to the `60 Hz` budget (`16.67 ms`) so existing apps keep identical calibration behavior. To enforce strict native refresh-rate budgets (for example targeting `8.33 ms` at `120 Hz` with additive warm-up headroom), opt in via `adaptToDisplayRefreshRate: true` on `GlassAdaptiveScope` or `GlassAdaptiveScopeConfig`:
+
+```dart
+LiquidGlassWidgets.wrap(
+  child: const MyApp(),
+  adaptiveQuality: true,
+  adaptiveConfig: const GlassAdaptiveScopeConfig(
+    adaptToDisplayRefreshRate: true,
+  ),
+)
+```
+
+If you use `GlassPerformanceMonitor` directly outside `GlassAdaptiveScope`, call `GlassPerformanceMonitor.configureForRefreshRate(refreshRate)` to align its frame-budget thresholds with the active display.
+
+---
+
 ## Pausing Measurement During Heavy App Work
 
 If your app performs heavy CPU/GPU work of its own (e.g., decoding a large file or loading an on-device model), pause frame measurement so the temporary slowdown is not mistaken for GPU pressure:

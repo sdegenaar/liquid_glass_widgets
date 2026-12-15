@@ -75,7 +75,7 @@ Requires **Flutter ≥ 3.41.0** (Dart ≥ 3.5.0). Keep `cupertino_icons: ^1.0.8`
 
 ```yaml
 dependencies:
-  liquid_glass_widgets: ^1.29.0
+  liquid_glass_widgets: ^1.30.0
   cupertino_icons: ^1.0.8
 ```
 
@@ -266,11 +266,11 @@ All 60+ widgets and scopes are exported from `package:liquid_glass_widgets/liqui
 
 | Category | Exported Widgets & Primitives |
 |---|---|
-| **Containers & Lists** | `GlassContainer` · `GlassContainer.card` · `GlassGroupedSection` · `GlassListTile` · `GlassDivider` · `GlassDisclosureGroup` · `GlassReorderableList` · `GlassStepper` · `GlassSwipeActions` · `GlassSwipeActionScope` |
+| **Containers & Lists** | `GlassContainer` · `GlassContainer.card` · `GlassGroupedSection` · `SliverGlassGroupedSection` · `GlassListTile` · `GlassDivider` · `GlassDisclosureGroup` · `GlassReorderableList` · `GlassStepper` · `GlassSwipeActions` · `GlassSwipeActionScope` |
 | **Interactive Controls** | `GlassButton` · `GlassIconButton` · `GlassToggle.button` · `GlassSwitch` · `GlassSlider` · `GlassSegmentedControl` (`.scrollable`) · `GlassPullDownButton` · `GlassButtonGroup` · `GlassBadge` · `GlassPageControl` · `GlassEditButton` · `GlassEditScope` |
-| **Inputs & Pickers** | `GlassTextField` · `GlassTextArea` · `GlassPasswordField` · `GlassSearchBar` · `GlassPicker` · `GlassFormField` · `GlassDatePicker` (`.compact` / `.graphical` / `.wheel`) · `GlassMultiDatePicker` |
+| **Inputs & Pickers** | `GlassTextField` · `GlassTextArea` · `GlassPasswordField` · `GlassSearchBar` · `GlassPicker` · `GlassPalettePicker` · `GlassColorWell` · `GlassFormField` · `GlassDatePicker` (`.compact` / `.graphical` / `.wheel`) · `GlassMultiDatePicker` |
 | **Surfaces & Navigation** | `GlassScaffold` · `GlassPage` · `GlassPageRoute` · `GlassPageTransitionsBuilder` · `GlassAppBar` (`.pinned`) · `GlassBarItem` · `GlassLargeTitle` · `GlassTabBar` (`.bottom` / `.inline` / `.searchable` / `.minimizable`) · `GlassTabBarExtraButton` · `GlassTabBarTrailingButton` · `GlassToolbar` · `GlassNavigationShell` · `GlassNavigationHistoryObserver` · `GlassNavigationStack` · `GlassNavigationLink` · `GlassPinnedBarChrome` · `GlassVerticalBar` · `GlassScrollEdgeEffect` |
-| **Overlays & Modals** | `GlassModalSheet` · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
+| **Overlays & Modals** | `GlassModalSheet` · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`) · `GlassTip` (`.inline`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
 | **Feedback & Effects** | `GlassProgressIndicator` · `GlassToast` · `GlassMaterialize` · `GlassMaterializeTransition` · `ProgressiveBlur` · `GlassGlow` |
 | **Theming & Scopes** | `GlassTheme` · `GlassBackdropGroup` (`.hoisted`) · `AdaptiveGlass` · `AdaptiveLiquidGlassLayer` · `LiquidGlassLayer` · `LiquidGlassBlendGroup` · `LiquidGlassScope` · `GlassBackgroundSource` · `GlassContentAwareScope` · `GlassIsolationScope` · `GlassAccessibilityScope` · `GlassAdaptiveScope` · `GlassMotionScope` · `GlassInteractionSilence` · `IndicatorLensOptics` · `IndicatorJellyPhysics` |
 
