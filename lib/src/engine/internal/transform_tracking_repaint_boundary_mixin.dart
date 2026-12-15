@@ -62,10 +62,27 @@ mixin TransformTrackingRenderObjectMixin on RenderProxyBox {
   @override
   bool get alwaysNeedsCompositing => true;
 
+  /// Whether [paint] should push a [GeometryTransformTrackingLayer] to watch
+  /// ancestor transform changes during compositing.
+  ///
+  /// Defaults to [alwaysNeedsCompositing]. Render objects that only need
+  /// compositing for another layer (e.g. [BackdropFilterLayer]) and evaluate
+  /// their shader purely in local canvas coordinates may override this to
+  /// `false` to avoid pushing an extra layer, splitting the picture, and
+  /// running per-frame `getTransformTo` walks while scrolling.
+  @protected
+  bool get needsTransformTracking => alwaysNeedsCompositing;
+
   @mustCallSuper
   @override
   void paint(PaintingContext context, ui.Offset offset) {
-    if (alwaysNeedsCompositing) {
+    if (needsTransformTracking) {
+      assert(
+        alwaysNeedsCompositing,
+        '$runtimeType returned needsTransformTracking == true while '
+        'alwaysNeedsCompositing == false, which breaks ancestor '
+        'non-composited clips when pushLayer splits the PaintingContext.',
+      );
       setUpLayer(offset);
       context.pushLayer(layer!, (context, offset) {}, offset);
     } else {
