@@ -226,19 +226,15 @@ void main() {
       expect(_fillColor(tester), _defaultLight);
     });
 
-    testWidgets('switches its glass off, and no glass setting fades it',
+    testWidgets('bypasses the glass shell, and no glass setting fades it',
         (tester) async {
       _phone(tester);
       // The glass fades its child, the fill included, with `visibility`.
       const faded = LiquidGlassSettings(visibility: 0.5);
-      LiquidGlassSettings shell() => tester
-          .widget<AdaptiveGlass>(find
-              .ancestor(
-                of: find.byKey(_fill),
-                matching: find.byType(AdaptiveGlass),
-              )
-              .first)
-          .settings;
+      Finder glassShell() => find.ancestor(
+            of: find.byKey(_fill),
+            matching: find.byType(AdaptiveGlass),
+          );
 
       await tester.pumpWidget(_app(GlassModalSheet(
         detents: _fitted,
@@ -246,8 +242,11 @@ void main() {
         child: _content(),
       )));
       await tester.pumpAndSettle();
-      expect(shell().visibility, 0.5, reason: 'a glass sheet fades with it');
-      expect(shell().blur, greaterThan(0));
+      final glassSettings =
+          tester.widget<AdaptiveGlass>(glassShell().first).settings;
+      expect(glassSettings.visibility, 0.5,
+          reason: 'a glass sheet fades with it');
+      expect(glassSettings.blur, greaterThan(0));
 
       for (final settings in [null, faded]) {
         await tester.pumpWidget(_app(GlassModalSheet(
@@ -258,15 +257,16 @@ void main() {
           child: _content(),
         )));
         await tester.pumpAndSettle();
-        expect(shell().visibility, 1.0);
-        expect(shell().blur, 0.0);
-        expect(shell().thickness, 0.0);
+        // Resting solid sheet bypasses AdaptiveGlass completely (#662) and
+        // stays fully opaque regardless of glass visibility settings.
+        expect(glassShell(), findsNothing);
+        expect(_fillColor(tester), _defaultLight);
       }
     });
 
     testWidgets('keeps the drop shadow a glass sheet has', (tester) async {
       _phone(tester);
-      List<BoxShadow> shadow() => tester
+      List<BoxShadow> glassShadow() => tester
           .widget<AdaptiveGlass>(find
               .ancestor(
                 of: find.byKey(_fill),
@@ -276,13 +276,23 @@ void main() {
           .settings
           .effectiveShadow;
 
+      List<BoxShadow> solidShadow() {
+        final finder = find.byKey(const Key('glass_modal_sheet_solid_shadow'));
+        if (finder.evaluate().isEmpty) return const <BoxShadow>[];
+        final box = tester.widget<DecoratedBox>(finder);
+        return (box.decoration as BoxDecoration).boxShadow ??
+            const <BoxShadow>[];
+      }
+
+      late List<BoxShadow> lightSolidShadow;
       for (final brightness in Brightness.values) {
         await tester.pumpWidget(_app(
           GlassModalSheet(detents: _fitted, child: _content()),
           brightness: brightness,
         ));
         await tester.pumpAndSettle();
-        final glass = shadow();
+        final glass =
+            brightness == Brightness.dark ? const <BoxShadow>[] : glassShadow();
 
         await tester.pumpWidget(_app(
           GlassModalSheet(
@@ -293,10 +303,12 @@ void main() {
           brightness: brightness,
         ));
         await tester.pumpAndSettle();
-        expect(shadow(), glass, reason: '$brightness');
+        final solid = solidShadow();
+        expect(solid, glass, reason: '$brightness');
+        if (brightness == Brightness.light) lightSolidShadow = solid;
       }
       // The light theme is the one with a shadow to keep.
-      expect(shadow(), isNotEmpty);
+      expect(lightSolidShadow, isNotEmpty);
     });
   });
 

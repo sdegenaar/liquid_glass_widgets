@@ -772,7 +772,8 @@ class _VibrancyFill extends StatelessWidget {
         // 3. Specular rim — reuses _FrostedFallback's painter unchanged.
         //    Suppressed for flat-edge shapes (app bars / bottom bars) as in
         //    _FrostedFallback, where the rim reads as a Material divider.
-        if (!_FrostedFallback._isFlatEdge(shape))
+        if (!_FrostedFallback._isFlatEdge(shape) &&
+            settings.effectiveLightIntensity > 0)
           Positioned.fill(
             child: IgnorePointer(
               child: _ShapeClip(
@@ -1078,7 +1079,7 @@ class _FrostedFallback extends StatelessWidget {
         //
         // Suppressed for flat-edge shapes (borderRadius: 0) like app bars,
         // where the rim looks like a Material divider rather than a glass edge.
-        if (!_isFlatEdge(shape))
+        if (!_isFlatEdge(shape) && settings.effectiveLightIntensity > 0)
           Positioned.fill(
             child: IgnorePointer(
               child: _ShapeClip(
