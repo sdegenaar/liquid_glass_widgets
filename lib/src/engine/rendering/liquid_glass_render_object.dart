@@ -1006,11 +1006,13 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// paint right after a rebuild means the shape is animating.
   bool _rebuiltGeometryLastPaint = false;
 
-  /// Whether [_geometryImage] was rasterized below [devicePixelRatio] and
-  /// still owes a full-resolution rebuild once the shape comes to rest.
-  bool _geometryImageCapped = false;
+  /// Whether [_geometryImage] was built for an animating shape and still owes
+  /// a rebuild once the shape comes to rest: it was rasterized below
+  /// [devicePixelRatio], or its shapes were replayed where a resting matte
+  /// rasterizes them on their own (see [rasterizeGeometryMattesSeparately]).
+  bool _geometryImageUnsettled = false;
 
-  /// Whether the paint that settles a capped matte is already requested.
+  /// Whether the paint that settles an unsettled matte is already requested.
   bool _settleGeometryScheduled = false;
 
   /// The shape transforms [_geometryImage] was rasterized with, relative to
@@ -1289,8 +1291,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       // The image is now current — no latency. On the very first frame there
       // is no previous image — fall through to the early-return below via the
       // null check on _geometryImage.
-    } else if (_geometryImageCapped) {
-      // The shape came to rest on a capped matte: settle at full resolution.
+    } else if (_geometryImageUnsettled) {
+      // The shape came to rest on an animation matte: settle it.
       _updateGeometrySync(_shapesWithGeometry, boundingBox, capped: false);
     }
     _rebuiltGeometryLastPaint = rebuildGeometry;
@@ -1620,7 +1622,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   void _clearGeometryImage() {
     _geometryImage?.dispose();
     _geometryImage = null;
-    _geometryImageCapped = false;
+    _geometryImageUnsettled = false;
   }
 
   /// Subclasses implement the actual glass rendering
@@ -1970,9 +1972,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// modal sheet and button-group animations. For the small pill-shape geometry
   /// used here, synchronous GPU upload is sub-millisecond and safe.
   ///
-  /// With [capped], the matte is rasterized at [_matteDevicePixelRatio] and one
-  /// more paint is requested so it settles at full resolution once the shape
-  /// stops changing.
+  /// With [capped], the matte is rasterized at [_matteDevicePixelRatio], its
+  /// shapes are replayed rather than rasterized on their own, and one more
+  /// paint is requested so it settles once the shape stops changing.
   void _updateGeometrySync(
     List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> geometries,
     Rect bounds, {
@@ -1985,8 +1987,13 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       ..addAll([for (final (_, _, transform) in geometries) transform]);
 
     // Record canvas commands synchronously — pure CPU work.
-    final (picture, localBounds, imageSize) =
-        _recordGeometryPicture(geometries, bounds, matteDevicePixelRatio);
+    final rasterizeShapes = !capped && rasterizeGeometryMattesSeparately;
+    final (picture, localBounds, imageSize) = _recordGeometryPicture(
+      geometries,
+      bounds,
+      matteDevicePixelRatio,
+      rasterizeShapes: rasterizeShapes,
+    );
 
     try {
       // Synchronous GPU rasterization — no async lag.
@@ -2001,9 +2008,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       _geometryImage = image;
       _geometryLocalBounds = localBounds;
       _geometryImageDevicePixelRatio = matteDevicePixelRatio;
-      _geometryImageCapped = matteDevicePixelRatio < devicePixelRatio;
+      _geometryImageUnsettled = matteDevicePixelRatio < devicePixelRatio ||
+          (capped && rasterizeGeometryMattesSeparately);
       // No markNeedsPaint() needed — we are already inside paint().
-      if (_geometryImageCapped) _scheduleGeometrySettle();
+      if (_geometryImageUnsettled) _scheduleGeometrySettle();
     } finally {
       picture.dispose();
     }
@@ -2033,13 +2041,13 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   /// Requests one more paint after a capped rebuild. Nothing repaints a
   /// surface once its animation stops, so without this it would rest on the
-  /// last capped matte.
+  /// last animation matte.
   void _scheduleGeometrySettle() {
     if (_settleGeometryScheduled) return;
     _settleGeometryScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _settleGeometryScheduled = false;
-      if (attached && _geometryImageCapped) markNeedsPaint();
+      if (attached && _geometryImageUnsettled) markNeedsPaint();
     });
   }
 
@@ -2074,6 +2082,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// pixel size needed for rasterization at [matteDevicePixelRatio]. The
   /// caller is responsible for disposing the picture after rasterization.
   ///
+  /// With [rasterizeShapes], a shape whose matte is still a picture is
+  /// rasterized on its own and drawn as an image instead of being replayed
+  /// (see [rasterizeGeometryMattesSeparately]).
+  ///
   /// ## Local-space rasterization (A3)
   ///
   /// The geometry is recorded WITHOUT applying [matteTransform] (position,
@@ -2089,8 +2101,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   (ui.Picture, Rect, Size) _recordGeometryPicture(
     List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> geometries,
     Rect bounds,
-    double matteDevicePixelRatio,
-  ) {
+    double matteDevicePixelRatio, {
+    required bool rasterizeShapes,
+  }) {
     // Work in local coordinate space — no matteTransform applied.
     // Inflate by 2 logical pixels (= 2×DPR physical pixels after snapToPixels
     // aligns to the pixel grid) to ensure the anti-aliased SDF edge is fully
@@ -2119,7 +2132,23 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
       switch (geometry) {
         case UnrenderedGeometryCache(matte: final picture):
-          canvas.drawPicture(picture);
+          final matteBounds = geometry.matteBounds;
+          if (rasterizeShapes && matteBounds.isFinite) {
+            // The recorded picture keeps the image alive, so this handle can
+            // go straight away.
+            final image = picture.toImageSync(
+              max(1, matteBounds.width.ceil()),
+              max(1, matteBounds.height.ceil()),
+            );
+            canvas.drawImage(
+              image,
+              Offset.zero,
+              Paint()..filterQuality = FilterQuality.medium,
+            );
+            image.dispose();
+          } else {
+            canvas.drawPicture(picture);
+          }
         case RenderedGeometryCache(matte: final image):
           // The geometry-local transform above can scale this matte (shapes
           // under a Transform/LiquidStretch inside a shared layer). Paint()

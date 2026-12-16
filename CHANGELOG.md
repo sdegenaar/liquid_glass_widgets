@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **Even iOS 27 hairline outline on macOS and on 1x / 2x displays:** The `rimShade` outline of `GlassQuality.premium` surfaces no longer shows as a dashed line on macOS, and the outline of `premium` and `standard` surfaces no longer breaks into dots along curved edges below 3x. At 3x the outline keeps its width and position to within a few hundredths of a point; on light backdrops the outermost pixel of a `standard` surface is slightly more solid.
+
 # 1.30.0
 
 Adds TipKit-calibrated `GlassTip` / `GlassTip.inline`, `GlassPalettePicker` and `GlassColorWell`, zero-boilerplate lazy shader initialization, a `33.5×` smaller Metal geometry shader with high-refresh-rate adaptive scaling, and transparent solid-surface swipe slots.

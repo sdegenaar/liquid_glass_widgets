@@ -8,6 +8,7 @@
 
 #include <flutter/runtime_effect.glsl>
 #include "gles_compat.glsl"
+#include "hairline.glsl"
 
 precision highp float;
 
@@ -227,13 +228,17 @@ void main() {
   float maxQLen = length(maxQ);
   float dist = maxQLen + min(max(q.x, q.y), 0.0) - r;
   float smoothing = 1.0 / uScale.x;
-  // Under the light iOS 27 outline (rimShade) the edge ramps over one physical
-  // pixel instead of two, as on the Premium path: the widget's clip already
-  // anti-aliases the silhouette, and the wider ramp let the backdrop through
-  // the outline's own pixels (a third of the outermost, a sixth of the next).
+  // Under the light iOS 27 outline (rimShade) the silhouette is left to the
+  // widget's clip, which LightweightLiquidGlass always applies with
+  // anti-aliasing: the mask stays at 1 across the clip's own one-pixel ramp
+  // and only closes beyond it. Ramping here as well multiplied two ramps on
+  // the outermost pixels, which let the backdrop through the outline's own
+  // pixels and, below 3x, cut the outline into dots wherever the pixel grid
+  // fell unevenly on a curved edge.
   bool lightRim = uRimShade > 0.001 && uBackdropLuma >= 0.5;
-  float edgeAA = lightRim ? 0.5 * smoothing : smoothing;
-  float mask = 1.0 - smoothstep(-edgeAA, edgeAA, dist);
+  float mask = lightRim
+      ? 1.0 - smoothstep(0.5 * smoothing, smoothing, dist)
+      : 1.0 - smoothstep(-smoothing, smoothing, dist);
 
   // Skip shading outside the shape or when fully dematerialized without an
   // early return (multiple returns in main() alongside samplers can fail
@@ -425,8 +430,14 @@ void main() {
       // sits just outside the frame, where this path cannot draw, so taking the
       // outermost half point keeps its weight (the anti-aliased pixel plus one
       // at full strength) instead of fading over the bevel.
+      // A 0.725 pt line, box-filtered so it stays continuous at 1x and 2x
+      // instead of breaking into dots (see hairline.glsl). At 3x its inner
+      // edge ramps over 0.56..0.89 pt, against 0.6..0.85 pt before. On a
+      // dark backdrop clear glass keeps its own ramp in [mask], so there the
+      // silhouette is not the box filter hairline.glsl assumes and the line's
+      // outermost pixel comes out slightly fainter.
       float hairline = (lightRim || isClearGlass)
-          ? 1.0 - smoothstep(0.6, 0.85, distFromEdge)
+          ? hairlineCoverage(-dist / smoothing, 0.725 / smoothing)
           : 1.0 - smoothstep(0.30, 1.10, distFromEdge);
       clearSideHairline = hairline * smoothstep(0.15, 0.55, across);
       float hairlineGate = isClearGlass
