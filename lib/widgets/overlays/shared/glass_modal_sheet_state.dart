@@ -182,6 +182,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _contentMetrics = null;
     }
 
+    if (widget.surfaceStyle == GlassSurfaceStyle.solid &&
+        (_saturationController.isAnimating ||
+            _saturationController.value != 0.0)) {
+      _saturationController.value = 0.0;
+    }
+
     final oldGeometry = _measuredGeometry;
     _measuredGeometry = _buildGeometry();
     if (!_measuredGeometry.fitsContent) {
@@ -589,12 +595,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // Haptic and saturation only fire for genuine sheet-level touches
     // (not for touches on child buttons that were suppressed above).
     final isFull = _currentState == GlassSheetState.full;
+    final isSolid = widget.surfaceStyle == GlassSurfaceStyle.solid;
 
     if (widget.enableInteractionGlow && !isFull) {
       HapticFeedback.selectionClick();
     }
 
-    if (widget.enableSaturationGlow && !isFull) {
+    if (widget.enableSaturationGlow && !isFull && !isSolid) {
       _saturationController.forward();
     }
 
