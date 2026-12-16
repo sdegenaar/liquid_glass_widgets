@@ -79,6 +79,7 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     } else {
       geometry?.dispose();
       geometry = null;
+      _followedTransform = null;
       geometryState = LiquidGlassGeometryState.needsUpdate;
     }
     _renderLink?.notifyGeometryChanged(this);
@@ -220,6 +221,7 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     _renderLink?.unregisterGeometry(this);
     geometry?.dispose();
     geometry = null;
+    _followedTransform = null;
     super.dispose();
   }
 
@@ -280,6 +282,7 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     if (_geometryShader == null) {
       geometry?.dispose();
       geometry = null;
+      _followedTransform = null;
       geometryState = LiquidGlassGeometryState.needsUpdate;
       return null;
     }
@@ -406,13 +409,18 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
       deepest = math.max(deepest, was.shapeBounds.shortestSide / 2);
     }
     final scale = followed!.storage[0];
+    // Absorb floating-point residuals from [Matrix4.tryInvert] when shapes
+    // return to the exact transform where the geometry was built.
+    if (nearlyEqualTransforms(followed, _kIdentityTransform)) {
+      return _kIdentityTransform;
+    }
     // A pure translation (scale 1) is deliberately not followed: a shape or
     // group that moved within its layer keeps the existing same-frame
     // rebuild, and following moves showed no measurable gain on device. The
     // epsilon only absorbs floating-point rounding in the composed
     // transforms, so any real press scale (e.g. 1.04) is still followed.
     if ((scale - 1).abs() < 1e-9) {
-      return followed.isIdentity() ? followed : null;
+      return null;
     }
     final errorPixels = (scale - 1).abs() * deepest * devicePixelRatio;
     if (errorPixels > maxFollowedScaleErrorPixels) return null;
@@ -647,17 +655,30 @@ class RenderedGeometryCache extends GeometryCache {
   }
 }
 
-/// Whether [transform] is a single positive scale (equal on both axes) plus a
-/// translation — no rotation, skew or perspective.
+final Matrix4 _kIdentityTransform = Matrix4.identity();
+
+/// Whether [transform] is a single positive 2D uniform scale (equal on X and
+/// Y) plus a 2D translation — no rotation, skew, tilt, or perspective.
 bool isUniformScaleAndTranslation(Matrix4 transform) {
   final m = transform.storage;
   final scale = m[0];
-  return scale > 0 &&
+  return scale.isFinite &&
+      scale > 0 &&
+      m[10].isFinite &&
+      m[10] > 0 &&
+      m[12].isFinite &&
+      m[13].isFinite &&
       _nearly(m[5], scale) &&
       _nearly(m[1], 0) &&
-      _nearly(m[4], 0) &&
+      _nearly(m[2], 0) &&
       _nearly(m[3], 0) &&
+      _nearly(m[4], 0) &&
+      _nearly(m[6], 0) &&
       _nearly(m[7], 0) &&
+      _nearly(m[8], 0) &&
+      _nearly(m[9], 0) &&
+      _nearly(m[11], 0) &&
+      _nearly(m[14], 0) &&
       _nearly(m[15], 1);
 }
 

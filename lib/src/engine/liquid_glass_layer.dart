@@ -862,6 +862,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   // a resting surface doesn't pay a saveLayer and a blur for them on every
   // frame the backdrop moves. See _paintShadows.
   ui.Image? _lastShadowGeometry;
+  Rect? _lastShadowBounds;
   ui.Image? _bakedShadow;
   Rect _bakedShadowRect = Rect.zero;
   ui.Image? _bakedShadowGeometry;
@@ -1521,6 +1522,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           _bakedShadow = null;
           _bakedShadowGeometry = null;
           _lastShadowGeometry = null;
+          _lastShadowBounds = null;
         }
         _paintAnalyticalShadows(
           context.canvas,
@@ -2134,8 +2136,13 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     Rect bounds,
   ) {
     final shadowScale = resolvedFaceOptics.shadowOpacityScale;
-    final stable = identical(geometry, _lastShadowGeometry);
+    // A followed matte keeps [geometry] across frames while [bounds] scales
+    // with the press spring: only bake once both image and bounds hold still,
+    // otherwise every followed frame would re-bake a blurred shadow texture.
+    final stable =
+        identical(geometry, _lastShadowGeometry) && bounds == _lastShadowBounds;
     _lastShadowGeometry = geometry;
+    _lastShadowBounds = bounds;
     if (stable) {
       final single = _singleVisibleShadow();
       if (single != null) {
@@ -2192,6 +2199,12 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           return;
         }
       }
+    } else if (_bakedShadow != null) {
+      // Geometry or bounds moved (e.g. a followed press scale): drop any stale
+      // baked shadow texture and draw live until both hold still again.
+      _bakedShadow!.dispose();
+      _bakedShadow = null;
+      _bakedShadowGeometry = null;
     }
     _drawShadows(canvas, bounds.shift(offset), geometry, shadowScale);
   }
@@ -2342,6 +2355,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _bakedShadow = null;
     _bakedShadowGeometry = null;
     _lastShadowGeometry = null;
+    _lastShadowBounds = null;
     _releaseBackdropLayers();
     releaseLoadingFallbackLayers();
     _wasCulledOffscreen = false;

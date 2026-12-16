@@ -1000,10 +1000,6 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     );
   }
 
-  /// The pixel ratio [_geometryImage] was rasterized at. Equal to
-  /// [devicePixelRatio] unless the matte was capped.
-  double _geometryImageDevicePixelRatio = 1;
-
   /// Whether the previous paint rebuilt [_geometryImage]. A rebuild on the
   /// paint right after a rebuild means the shape is animating.
   bool _rebuiltGeometryLastPaint = false;
@@ -1042,6 +1038,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // cap its first post-reattach matte).
     _rebuiltGeometryLastPaint = false;
     _settleGeometryScheduled = false;
+    _settleFollowedScheduled = false;
+    _followingTransforms.clear();
     super.detach();
   }
 
@@ -1070,6 +1068,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   final _shapesWithGeometry =
       <(RenderLiquidGlassGeometry, GeometryCache, Matrix4)>[];
 
+  static final Matrix4 _kIdentityTransform = Matrix4.identity();
+
   /// [_geometryLocalBounds] as it was when [_geometryImage] was built.
   ///
   /// While the matte follows a uniform scale of its geometries,
@@ -1078,33 +1078,24 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   /// path) draws the existing matte where the geometries are now.
   Rect _matteBuiltBounds = Rect.zero;
 
-  /// Number of paints that decided whether to rebuild the matte — lets a
-  /// post-frame check tell whether the layer painted during that frame.
-  int _matteDecisions = 0;
-
-  /// The [_matteDecisions] count of the last paint that drew a followed
-  /// matte, or `null` when the last paint drew a matte built where the
-  /// shapes are.
-  int? _lastFollowingDecision;
+  /// Whether the paint that settles a followed matte is already requested.
+  bool _settleFollowedScheduled = false;
 
   /// The single uniform scale + translation (in this render object's space)
   /// that maps every geometry from where [_geometryImage] was built to where
   /// it is drawn now.
   ///
   /// Returns the identity when nothing moved, and `null` when no single
-  /// transform does it or the geometries were only translated — the matte
-  /// must then be rebuilt.
-  ///
-  /// No error bound is applied here: a rebuilt matte would draw a geometry
-  /// that is scaled within this layer through that same scale (see
-  /// [_recordGeometryPicture]), and a geometry's own following is bounded
-  /// where it is decided (`RenderLiquidGlassGeometry.followedTransform`).
+  /// transform does it, the geometries were only translated, or following the
+  /// scale would move a feature by more than
+  /// [RenderLiquidGlassGeometry.maxFollowedScaleErrorPixels] — the matte must
+  /// then be rebuilt.
   Matrix4? _matteFollowTransform() {
     if (_geometryImage == null ||
         _geometryImageTransforms.length != _shapesWithGeometry.length) {
       return null;
     }
-    if (_sameTransformsAsMatte()) return Matrix4.identity();
+    if (_sameTransformsAsMatte()) return _kIdentityTransform;
     Matrix4? followed;
     for (var i = 0; i < _shapesWithGeometry.length; i++) {
       final inverse = Matrix4.tryInvert(_geometryImageTransforms[i]);
@@ -1116,9 +1107,39 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         return null;
       }
     }
+    if (followed == null) return null;
+    // Absorb floating-point residuals from [Matrix4.tryInvert] / composition
+    // when geometries are back at where [_geometryImage] was built.
+    if (nearlyEqualTransforms(followed, _kIdentityTransform)) {
+      return _kIdentityTransform;
+    }
     // A pure translation (scale 1) is rebuilt in the same frame, as before —
     // see `RenderLiquidGlassGeometry._transformFollowing` for why.
-    if (followed == null || (followed.storage[0] - 1).abs() < 1e-9) {
+    final scale = followed.storage[0];
+    if ((scale - 1).abs() < 1e-9) {
+      return null;
+    }
+    // Enforce the same half-pixel feature-error bound as
+    // `RenderLiquidGlassGeometry._transformFollowing` so a large scale between
+    // this layer and a blend group (e.g. a 0.2x -> 1.0x zoom) cannot stretch a
+    // low-resolution matte indefinitely. A 1e-4 slack avoids 1-ULP disagreement
+    // when the geometry already passed the intra-group bound.
+    var deepest = 0.0;
+    for (var i = 0; i < _shapesWithGeometry.length; i++) {
+      final builtScale = _geometryImageTransforms[i].storage[0].abs();
+      final shapes = _shapesWithGeometry[i].$2.shapes;
+      if (shapes.isNotEmpty) {
+        for (final shape in shapes) {
+          deepest =
+              max(deepest, shape.shapeBounds.shortestSide * builtScale / 2);
+        }
+      } else {
+        deepest = max(deepest, _matteBuiltBounds.shortestSide / 2);
+      }
+    }
+    final errorPixels = (scale - 1).abs() * deepest * devicePixelRatio;
+    if (errorPixels >
+        RenderLiquidGlassGeometry.maxFollowedScaleErrorPixels + 1e-4) {
       return null;
     }
     return followed;
@@ -1130,55 +1151,88 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         : MatrixUtils.transformRect(followed, _matteBuiltBounds);
   }
 
+  bool _hasFollowedGeometry() {
+    for (final entry in _shapesWithGeometry) {
+      if (entry.$1.followedTransform != null) return true;
+    }
+    return false;
+  }
+
   /// Whether the matte drawn by this paint was built for a position other
   /// than where its geometries are now.
   bool _drawsFollowedMatte() =>
-      _geometryLocalBounds != _matteBuiltBounds ||
-      _shapesWithGeometry.any((entry) => entry.$1.followedTransform != null);
+      (!identical(_geometryLocalBounds, _matteBuiltBounds) &&
+          _geometryLocalBounds != _matteBuiltBounds) ||
+      _hasFollowedGeometry();
 
   /// The geometry transforms composed by the last paint that drew a
   /// followed matte.
   final List<Matrix4> _followingTransforms = [];
 
-  /// Rebuilds the matte where the shapes are once they stop moving — either
-  /// when two consecutive paints find them in the same place, or when a frame
-  /// passes without a paint (every scale of a shape repaints this layer).
-  ///
-  /// A resting matte is therefore always one built for where the shapes
-  /// rest, exactly as without following.
-  void _rebuildMatteOnceStill() {
-    var still = _followingTransforms.length == _shapesWithGeometry.length;
-    for (var i = 0; still && i < _followingTransforms.length; i++) {
-      still = _followingTransforms[i] == _shapesWithGeometry[i].$3;
+  bool _sameAsFollowingTransforms() {
+    if (_followingTransforms.isEmpty ||
+        _followingTransforms.length != _shapesWithGeometry.length) {
+      return false;
     }
-    _followingTransforms
-      ..clear()
-      ..addAll(
-          [for (final (_, _, transform) in _shapesWithGeometry) transform]);
-    final decision = _lastFollowingDecision = _matteDecisions;
-    void rebuildIfUnpainted(Duration _) {
-      if (!attached ||
-          _lastFollowingDecision != decision ||
-          _matteDecisions != decision) {
-        return;
+    for (var i = 0; i < _followingTransforms.length; i++) {
+      if (!nearlyEqualTransforms(
+        _followingTransforms[i],
+        _shapesWithGeometry[i].$3,
+      )) {
+        return false;
       }
-      for (final geometryRo in link.shapes) {
+    }
+    return true;
+  }
+
+  void _recordFollowingTransforms() {
+    _followingTransforms.clear();
+    for (final entry in _shapesWithGeometry) {
+      _followingTransforms.add(entry.$3);
+    }
+  }
+
+  /// Requests one more paint after drawing a followed matte. While the scale
+  /// keeps changing, this coalesces into the next animation frame; once the
+  /// shapes come to rest, that paint sees unchanged transforms and rebuilds
+  /// the matte directly at their resting place.
+  void _scheduleFollowedSettle() {
+    if (_settleFollowedScheduled) return;
+    _settleFollowedScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _settleFollowedScheduled = false;
+      if (attached && _followingTransforms.isNotEmpty) markNeedsPaint();
+    });
+  }
+
+  /// Rebuilds any geometry currently following a scale and re-gathers
+  /// [_shapesWithGeometry] and its combined bounding rect.
+  Rect? _gatherShapesWithGeometry({bool forceRebuildFollowed = false}) {
+    _shapesWithGeometry.clear();
+    Rect? boundingBox;
+    for (final geometryRo in link.shapes) {
+      if (forceRebuildFollowed) {
         geometryRo.rebuildFollowedGeometry();
       }
-      needsGeometryUpdate = true;
-      markNeedsPaint();
-    }
+      final geometry = geometryRo.maybeRebuildGeometry();
+      if (geometry == null) continue;
 
-    if (still) {
-      SchedulerBinding.instance.addPostFrameCallback(rebuildIfUnpainted);
-      return;
+      final transform = geometryRo.getTransformTo(this);
+      // A geometry following its shapes is drawn through their scale.
+      if (geometryRo.followedTransform case final followed?) {
+        transform.multiply(followed);
+      }
+      _shapesWithGeometry.add((geometryRo, geometry, transform));
+
+      final geoBounds = MatrixUtils.transformRect(
+        transform,
+        geometry.bounds,
+      );
+      boundingBox = boundingBox == null
+          ? geoBounds
+          : boundingBox.expandToInclude(geoBounds);
     }
-    // The frame after this one tells whether the shapes are still scaling.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      SchedulerBinding.instance
-        ..addPostFrameCallback(rebuildIfUnpainted)
-        ..scheduleFrame();
-    });
+    return boundingBox;
   }
 
   bool _sameTransformsAsMatte() {
@@ -1308,30 +1362,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
     releaseLoadingFallbackLayers();
 
-    _shapesWithGeometry.clear();
-
-    Rect? boundingBox;
-
-    for (final geometryRo in link.shapes) {
-      final geometry = geometryRo.maybeRebuildGeometry();
-
-      if (geometry == null) continue;
-
-      final transform = geometryRo.getTransformTo(this);
-      // A geometry following its shapes is drawn through their scale.
-      if (geometryRo.followedTransform case final followed?) {
-        transform.multiply(followed);
-      }
-      _shapesWithGeometry.add((geometryRo, geometry, transform));
-
-      final geoBounds = MatrixUtils.transformRect(
-        transform,
-        geometry.bounds,
-      );
-      boundingBox = boundingBox == null
-          ? geoBounds
-          : boundingBox.expandToInclude(geoBounds);
-    }
+    Rect? boundingBox = _gatherShapesWithGeometry();
 
     if (boundingBox == null || boundingBox.isEmpty || !boundingBox.isFinite) {
       _clearGeometryImage();
@@ -1417,7 +1448,36 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       // is no previous image — fall through to the early-return below via the
       // null check on _geometryImage.
     } else if (_geometryImageUnsettled) {
-      // The shape came to rest on an animation matte: settle it.
+      // The shape came to rest on an animation matte: settle it. If any
+      // geometry inside is also followed and already still, settle both in
+      // this single paint.
+      if (_hasFollowedGeometry() && _sameAsFollowingTransforms()) {
+        final settledBounds =
+            _gatherShapesWithGeometry(forceRebuildFollowed: true);
+        if (settledBounds != null &&
+            !settledBounds.isEmpty &&
+            settledBounds.isFinite) {
+          boundingBox = settledBounds;
+          _paintBounds = settledBounds;
+        }
+        link._dirty = false;
+        needsGeometryUpdate = false;
+      }
+      _updateGeometrySync(_shapesWithGeometry, boundingBox, capped: false);
+    } else if ((!matteFollow.isIdentity() || _hasFollowedGeometry()) &&
+        _sameAsFollowingTransforms()) {
+      // Two consecutive paints drew a followed matte at the same transforms:
+      // the shapes have come to rest, so settle the matte here in this frame.
+      final settledBounds =
+          _gatherShapesWithGeometry(forceRebuildFollowed: true);
+      if (settledBounds != null &&
+          !settledBounds.isEmpty &&
+          settledBounds.isFinite) {
+        boundingBox = settledBounds;
+        _paintBounds = settledBounds;
+      }
+      link._dirty = false;
+      needsGeometryUpdate = false;
       _updateGeometrySync(_shapesWithGeometry, boundingBox, capped: false);
     } else {
       // Draw the existing matte through the scale.
@@ -1425,11 +1485,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     }
     _rebuiltGeometryLastPaint = rebuildGeometry;
     // A followed matte is rebuilt once the shapes stop.
-    _matteDecisions++;
     if (_drawsFollowedMatte()) {
-      _rebuildMatteOnceStill();
+      _recordFollowingTransforms();
+      _scheduleFollowedSettle();
     } else {
-      _lastFollowingDecision = null;
       _followingTransforms.clear();
     }
 
@@ -1758,7 +1817,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   void _clearGeometryImage() {
     _geometryImage?.dispose();
     _geometryImage = null;
+    _matteBuiltBounds = Rect.zero;
     _geometryImageUnsettled = false;
+    _followingTransforms.clear();
   }
 
   /// Subclasses implement the actual glass rendering
@@ -2087,19 +2148,19 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
   void _debugPaintGeometry(PaintingContext context, Offset offset) {
     if (_geometryImage case final geometryImage?) {
-      // The geometry image is in local space. Draw it at the local bounds
-      // position so it overlays the glass content at the correct on-screen
-      // location (the rendering canvas already applies the correct transform).
-      context.canvas
-        ..save()
-        ..translate(_geometryLocalBounds.left, _geometryLocalBounds.top)
-        ..scale(1 / _geometryImageDevicePixelRatio)
-        ..drawImage(
-          geometryImage,
-          Offset.zero,
-          Paint()..blendMode = BlendMode.src,
-        )
-        ..restore();
+      // The geometry image is in local space. Draw it into _geometryLocalBounds
+      // so it stays aligned with both capped and scale-followed mattes.
+      context.canvas.drawImageRect(
+        geometryImage,
+        Rect.fromLTWH(
+          0,
+          0,
+          geometryImage.width.toDouble(),
+          geometryImage.height.toDouble(),
+        ),
+        _geometryLocalBounds,
+        Paint()..blendMode = BlendMode.src,
+      );
     }
   }
 
@@ -2146,7 +2207,6 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       _geometryImage = image;
       _geometryLocalBounds = localBounds;
       _matteBuiltBounds = localBounds;
-      _geometryImageDevicePixelRatio = matteDevicePixelRatio;
       _geometryImageUnsettled = matteDevicePixelRatio < devicePixelRatio ||
           (capped && separateMattes && replayedUnrendered);
       // No markNeedsPaint() needed — we are already inside paint().
