@@ -21,7 +21,7 @@
 // breaks up into dots.
 float hairlineCoverage(float inside, float width) {
     return inside < 0.5
-        ? min(1.0, width / max(inside + 0.5, 1e-3))
+        ? clamp(width / max(inside + 0.5, 1e-3), 0.0, 1.0)
         : clamp(width + 0.5 - inside, 0.0, 1.0);
 }
 
