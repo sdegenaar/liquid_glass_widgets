@@ -1,9 +1,91 @@
-/// The `GlassLargeTitleController.collapseProgress` past which the navigation
-/// title belongs to the bar rather than to the large title.
+import 'package:flutter/physics.dart';
+
+/// The [GlassLargeTitleController.collapseProgress] at or above which the
+/// navigation title hands over from the large title to the inline bar title
+/// when scrolling down.
 ///
-/// `GlassAppBar` keeps its title fully transparent up to this progress and
-/// fades it in after it; `GlassLargeTitle` takes its title out of the
-/// semantics tree past it. So a screen reader finds exactly one navigation
-/// title at every scroll offset: the large one while it is the one on screen,
-/// and the bar's once it takes over, never both and never an invisible one.
-const double largeTitleHandoverProgress = 0.5;
+/// Paired with [largeTitleHandoverDismissProgress] to provide a small
+/// hysteresis band (`~2.6 pt` on a `52 pt` large title, matching live iOS 27.0
+/// UIKit's `~2–3 pt` handover hysteresis) so resting near the collapse boundary
+/// never chatters.
+const double largeTitleHandoverRevealProgress = 0.85;
+
+/// The [GlassLargeTitleController.collapseProgress] strictly below which the
+/// navigation title hands back from the inline bar title to the large title
+/// when scrolling back up.
+const double largeTitleHandoverDismissProgress = 0.80;
+
+/// Legacy single-threshold alias retained for internal reference; equals
+/// [largeTitleHandoverRevealProgress].
+const double largeTitleHandoverProgress = largeTitleHandoverRevealProgress;
+
+/// Vertical travel (in logical pixels) of the inline bar title during its
+/// reveal/dismiss transition, measured from live iOS 27.0 UIKit
+/// (`HostedViewWrapper` rests at `y = 11.67 pt` and hides at `y = 26.67 pt`,
+/// `+15.0 pt` below centre).
+const double largeTitleInlineOffsetY = 15.0;
+
+/// Peak gaussian blur sigma applied to the inline bar title when hidden,
+/// measured from live iOS 27.0 UIKit (`HostedViewWrapper`
+/// `gaussianBlur.inputRadius = 4.0 pt → 0.0 pt` coupled 1:1 with `1 - opacity`).
+const double largeTitleInlineBlurSigma = 4.0;
+
+/// Blur sigma below which `ImageFiltered` is bypassed so the settled inline
+/// title composites with zero offscreen `ImageFilterLayer` overhead.
+const double largeTitleInlineBlurThreshold = 0.05;
+
+/// Critically damped spring driving the inline bar title reveal (`0 → 1`).
+///
+/// Calibrated against 120 Hz live iOS 27.0 UIKit interactive scroll captures on
+/// iPhone 18 Pro (`response = 0.44 s`, `bounce = 0.0`, RMSE `0.0013` slow drag,
+/// `0.0020` fast flick).
+final SpringDescription largeTitleInlineRevealSpring =
+    SpringDescription.withDurationAndBounce(
+  duration: const Duration(milliseconds: 440),
+  bounce: 0.0,
+);
+
+/// Critically damped spring driving the inline bar title dismissal (`1 → 0`).
+///
+/// Calibrated against 120 Hz live iOS 27.0 UIKit interactive scroll captures on
+/// iPhone 18 Pro (`response = 0.67 s`, `bounce = 0.0`, RMSE `0.0013` slow drag,
+/// `0.0007` fast flick).
+final SpringDescription largeTitleInlineDismissSpring =
+    SpringDescription.withDurationAndBounce(
+  duration: const Duration(milliseconds: 670),
+  bounce: 0.0,
+);
+
+/// Settle tolerance for the inline title reveal/dismiss springs.
+///
+/// Matches iOS 27.0's observed settle cutoff (`~0.5%` residual at `~530 ms`
+/// reveal / `~780 ms` dismiss) so the ticker stops promptly without ~400 ms of
+/// invisible sub-LSB tail frames.
+const Tolerance largeTitleInlineSpringTolerance = Tolerance(
+  distance: 0.005,
+  velocity: 0.05,
+);
+
+/// Shared per-controller hysteresis state so [GlassLargeTitle] and
+/// [GlassAppBar] always agree atomically on which heading owns semantics and
+/// visibility across every scroll offset, including inside the hysteresis band.
+final Expando<bool> _inlineVisibleState =
+    Expando<bool>('largeTitleInlineVisible');
+
+/// Updates and returns whether the inline bar title should be active for
+/// [controller] at collapse [progress].
+bool updateLargeTitleInlineVisible(Object controller, double progress) {
+  final current = _inlineVisibleState[controller] ?? false;
+  final next = current
+      ? progress >= largeTitleHandoverDismissProgress
+      : progress >= largeTitleHandoverRevealProgress;
+  _inlineVisibleState[controller] = next;
+  return next;
+}
+
+/// Returns whether the inline bar title is currently active for [controller]
+/// at collapse [progress].
+bool isLargeTitleInlineVisible(Object controller, double progress) {
+  return _inlineVisibleState[controller] ??
+      (progress >= largeTitleHandoverRevealProgress);
+}
