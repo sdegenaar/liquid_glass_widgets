@@ -8,6 +8,7 @@
 
 // ignore_for_file: public_member_api_docs
 
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 
@@ -146,6 +147,39 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
   @protected
   GeometryCache? geometry;
 
+  Matrix4? _followedTransform;
+
+  /// The uniform scale (with the translation that places it, e.g. a scale
+  /// about a shape's centre), in this render object's space, that took every
+  /// shape from where [geometry] was built to where it is now, or `null`
+  /// while the shapes are still where it was built.
+  ///
+  /// While this is set, the cached geometry is drawn through it instead of
+  /// being rebuilt, so a paint-only press scale (e.g. `LiquidStretch` in
+  /// `GlassTabBar`) costs no new matte on every frame of its spring.
+  Matrix4? get followedTransform => _followedTransform;
+
+  /// Forces the geometry to be rebuilt where the shapes are now on the next
+  /// [maybeRebuildGeometry], if it is currently following them.
+  ///
+  /// The glass layer calls this once the shapes stop moving, so a resting
+  /// matte is always one built for where the shapes rest.
+  void rebuildFollowedGeometry() {
+    if (_followedTransform == null) return;
+    _followedTransform = null;
+    markGeometryNeedsUpdate(force: true);
+  }
+
+  /// The maximum distance, in physical pixels, that following a scale may
+  /// move any feature of the matte away from where a freshly built matte
+  /// would put it.
+  ///
+  /// The rim, its thickness and the corner radii are fixed sizes — they
+  /// scale with a followed matte but stay put in a rebuilt one. Past half a
+  /// physical pixel the difference could become visible, so the geometry is
+  /// rebuilt instead.
+  static const double maxFollowedScaleErrorPixels = 0.5;
+
   /// Marks the geometry as needing an update.
   ///
   /// If [force] is true, the geometry will be marked as definitely needing an
@@ -272,8 +306,25 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
         geometry = geometry!.render();
       }
       geometryState = LiquidGlassGeometryState.updated;
+      // The shapes are back where the geometry was built.
+      _followedTransform = null;
       return geometry;
     }
+
+    // Shapes that were only scaled together keep the geometry, drawn through
+    // that scale. Without this, a press scale between the shapes and their
+    // group (e.g. the tab bar's LiquidStretch swell) rebuilt the geometry —
+    // and the layer's matte — on every frame of the spring.
+    if (geometryState != LiquidGlassGeometryState.needsUpdate &&
+        geometry != null) {
+      final followed = _transformFollowing(geometry!.shapes, shapes);
+      if (followed != null) {
+        _followedTransform = followed.isIdentity() ? null : followed;
+        geometryState = LiquidGlassGeometryState.updated;
+        return geometry;
+      }
+    }
+    _followedTransform = null;
 
     final hadGeometry = geometry != null;
     geometry?.dispose();
@@ -308,6 +359,71 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
     _renderLink?.notifyGeometryChanged(this);
     return newGeo;
   }
+
+  /// Returns the single uniform scale + translation that maps every shape in
+  /// [built] onto its place in [now], or the identity when none of them moved.
+  ///
+  /// Returns `null` when no such transform exists, when anything else about a
+  /// shape changed (render object, shape or `glassContainsChild`), when the
+  /// shapes were only translated, or when following the scale would move the
+  /// matte by more than [maxFollowedScaleErrorPixels].
+  ///
+  /// The bound: every feature of the matte (rim, bevel, corner) lies within
+  /// half a shape's shortest side of its edge, and following a scale `s`
+  /// moves a feature at depth `d` by `d * |s - 1|` — the edge itself lands
+  /// exactly where a rebuilt matte would put it.
+  Matrix4? _transformFollowing(
+    List<ShapeGeometry> built,
+    List<ShapeGeometry> now,
+  ) {
+    if (built.isEmpty || built.length != now.length) return null;
+    Matrix4? followed;
+    var deepest = 0.0;
+    for (var i = 0; i < built.length; i++) {
+      final was = built[i];
+      final shape = now[i];
+      final wasTransform = was.shapeToGeometry;
+      final transform = shape.shapeToGeometry;
+      if (!identical(was.renderObject, shape.renderObject) ||
+          was.shape != shape.shape ||
+          was.glassContainsChild != shape.glassContainsChild ||
+          wasTransform == null ||
+          transform == null) {
+        return null;
+      }
+      final inverse = Matrix4.tryInvert(wasTransform);
+      if (inverse == null) return null;
+      final step = transform.multiplied(inverse);
+      followed ??= step;
+      if (!isUniformScaleAndTranslation(step) ||
+          !nearlyEqualTransforms(step, followed) ||
+          !_nearlyEqualRects(
+            MatrixUtils.transformRect(followed, was.shapeBounds),
+            shape.shapeBounds,
+          )) {
+        return null;
+      }
+      deepest = math.max(deepest, was.shapeBounds.shortestSide / 2);
+    }
+    final scale = followed!.storage[0];
+    // A pure translation (scale 1) is deliberately not followed: a shape or
+    // group that moved within its layer keeps the existing same-frame
+    // rebuild, and following moves showed no measurable gain on device. The
+    // epsilon only absorbs floating-point rounding in the composed
+    // transforms, so any real press scale (e.g. 1.04) is still followed.
+    if ((scale - 1).abs() < 1e-9) {
+      return followed.isIdentity() ? followed : null;
+    }
+    final errorPixels = (scale - 1).abs() * deepest * devicePixelRatio;
+    if (errorPixels > maxFollowedScaleErrorPixels) return null;
+    return followed;
+  }
+
+  static bool _nearlyEqualRects(Rect a, Rect b) =>
+      (a.left - b.left).abs() < 1e-3 &&
+      (a.top - b.top).abs() < 1e-3 &&
+      (a.right - b.right).abs() < 1e-3 &&
+      (a.bottom - b.bottom).abs() < 1e-3;
 
   Picture _buildGeometryPicture(
     Rect geometryBounds,
@@ -530,6 +646,34 @@ class RenderedGeometryCache extends GeometryCache {
     matte.dispose();
   }
 }
+
+/// Whether [transform] is a single positive scale (equal on both axes) plus a
+/// translation — no rotation, skew or perspective.
+bool isUniformScaleAndTranslation(Matrix4 transform) {
+  final m = transform.storage;
+  final scale = m[0];
+  return scale > 0 &&
+      _nearly(m[5], scale) &&
+      _nearly(m[1], 0) &&
+      _nearly(m[4], 0) &&
+      _nearly(m[3], 0) &&
+      _nearly(m[7], 0) &&
+      _nearly(m[15], 1);
+}
+
+/// Whether [a] and [b] map the plane identically, up to floating-point
+/// rounding.
+bool nearlyEqualTransforms(Matrix4 a, Matrix4 b) {
+  final x = a.storage;
+  final y = b.storage;
+  for (final i in const [0, 1, 3, 4, 5, 7, 12, 13, 15]) {
+    if (!_nearly(x[i], y[i])) return false;
+  }
+  return true;
+}
+
+bool _nearly(double a, double b) =>
+    (a - b).abs() <= 1e-6 * math.max(1.0, math.max(a.abs(), b.abs()));
 
 extension on LiquidGlassSettings {
   bool requiresGeometryRebuild(LiquidGlassSettings? other) {
