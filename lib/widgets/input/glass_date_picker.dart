@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/utils/glass_localizations.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
 import '../../theme/glass_theme.dart';
 import '../../types/glass_quality.dart';
@@ -67,6 +68,9 @@ class GlassDatePicker extends StatefulWidget {
     this.monthNames,
     this.weekdayNames,
     this.dateFormatter,
+    this.timeLabel,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     this.settings,
     this.shape,
     this.quality,
@@ -89,6 +93,9 @@ class GlassDatePicker extends StatefulWidget {
     this.monthNames,
     this.weekdayNames,
     this.dateFormatter,
+    this.timeLabel,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     this.settings,
     this.shape,
     this.quality,
@@ -112,6 +119,9 @@ class GlassDatePicker extends StatefulWidget {
     this.monthNames,
     this.weekdayNames,
     this.dateFormatter,
+    this.timeLabel,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     this.settings,
     this.shape,
     this.quality,
@@ -135,6 +145,9 @@ class GlassDatePicker extends StatefulWidget {
     this.monthNames,
     this.weekdayNames,
     this.dateFormatter,
+    this.timeLabel,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     this.settings,
     this.shape,
     this.quality,
@@ -183,6 +196,17 @@ class GlassDatePicker extends StatefulWidget {
   /// Optional formatter for the compact date pill label (defaults to
   /// `'Oct 12, 2026'`).
   final String Function(DateTime)? dateFormatter;
+
+  /// Optional localized label for the graphical time row (defaults to `'Time'`).
+  final String? timeLabel;
+
+  /// Optional localized accessibility label for the previous-month chevron
+  /// (defaults to `'Previous month'`).
+  final String? previousMonthLabel;
+
+  /// Optional localized accessibility label for the next-month chevron
+  /// (defaults to `'Next month'`).
+  final String? nextMonthLabel;
 
   /// Liquid glass settings. Ignored when [surfaceStyle] is
   /// [GlassSurfaceStyle.solid].
@@ -416,7 +440,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
     return '$month ${dt.day}, ${dt.year}';
   }
 
-  String _formatTime(DateTime dt) {
+  String _formatTime(BuildContext context, DateTime dt) {
     if (widget.use24hFormat) {
       final h = dt.hour.toString().padLeft(2, '0');
       final m = dt.minute.toString().padLeft(2, '0');
@@ -424,7 +448,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
     } else {
       final hour12 = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
       final m = dt.minute.toString().padLeft(2, '0');
-      final period = dt.hour >= 12 ? 'PM' : 'AM';
+      final localizations = glassCupertinoLocalizationsOf(context);
+      final period = dt.hour >= 12
+          ? localizations.postMeridiemAbbreviation
+          : localizations.anteMeridiemAbbreviation;
       return '$hour12:$m $period';
     }
   }
@@ -472,6 +499,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
           alignment: Alignment.center,
           child: Text(
             text,
+            textDirection: isTime ? TextDirection.ltr : null,
             style: TextStyle(
               fontSize: 17,
               fontWeight: FontWeight.w400,
@@ -492,7 +520,8 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
       children: [
         if (showDatePill) pill(_formatDate(_selectedDateTime), isTime: false),
         if (showDatePill && showTimePill) const SizedBox(width: 4),
-        if (showTimePill) pill(_formatTime(_selectedDateTime), isTime: true),
+        if (showTimePill)
+          pill(_formatTime(context, _selectedDateTime), isTime: true),
       ],
     );
   }
@@ -658,6 +687,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
                                             arrowColor: CupertinoColors.label
                                                 .resolveFrom(popoverCtx),
                                             pickerOpen: _showMonthYear,
+                                            previousMonthLabel:
+                                                widget.previousMonthLabel,
+                                            nextMonthLabel:
+                                                widget.nextMonthLabel,
                                             onToggle: () {
                                               setState(() {
                                                 _showMonthYear =
@@ -866,6 +899,8 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
           '${_effectiveMonthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
       tint: _effectiveTint(context),
       pickerOpen: _showMonthYear,
+      previousMonthLabel: widget.previousMonthLabel,
+      nextMonthLabel: widget.nextMonthLabel,
       onToggle: () => setState(() {
         _showMonthYear = !_showMonthYear;
         if (!_showMonthYear) {
@@ -1103,79 +1138,105 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
     final hour = _selectedDateTime.hour;
     final minute = _selectedDateTime.minute;
     final effectiveTint = widget.tintColor ?? CupertinoColors.activeBlue;
+    final localizations = glassCupertinoLocalizationsOf(context);
+    final periodLabel = hour >= 12
+        ? localizations.postMeridiemAbbreviation
+        : localizations.anteMeridiemAbbreviation;
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          'Time',
-          style: TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w500,
-            color: CupertinoColors.label.resolveFrom(context),
+        Flexible(
+          child: Text(
+            widget.timeLabel ?? 'Time',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: CupertinoColors.label.resolveFrom(context),
+            ),
           ),
         ),
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Hour control
-            _buildTimeDigitPill(
-              context,
-              widget.use24hFormat
-                  ? hour.toString().padLeft(2, '0')
-                  : (hour % 12 == 0 ? 12 : hour % 12)
-                      .toString()
-                      .padLeft(2, '0'),
-              onIncrement: () => _onTimeChanged((hour + 1) % 24, minute),
-              onDecrement: () => _onTimeChanged((hour - 1 + 24) % 24, minute),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
-              child: Text(
-                ':',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+        const SizedBox(width: 8),
+        // iOS keeps digital time controls (HH : MM AM/PM) left-to-right even
+        // in RTL locales so hours remain on the left and minutes on the right.
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Hour control
+              _buildTimeDigitPill(
+                context,
+                widget.use24hFormat
+                    ? hour.toString().padLeft(2, '0')
+                    : (hour % 12 == 0 ? 12 : hour % 12)
+                        .toString()
+                        .padLeft(2, '0'),
+                onIncrement: () => _onTimeChanged((hour + 1) % 24, minute),
+                onDecrement: () => _onTimeChanged((hour - 1 + 24) % 24, minute),
               ),
-            ),
-            // Minute control
-            _buildTimeDigitPill(
-              context,
-              minute.toString().padLeft(2, '0'),
-              onIncrement: () => _onTimeChanged(
-                hour,
-                (minute + widget.minuteInterval) % 60,
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 2),
+                child: Text(
+                  ':',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                ),
               ),
-              onDecrement: () => _onTimeChanged(
-                hour,
-                (minute - widget.minuteInterval + 60) % 60,
+              // Minute control
+              _buildTimeDigitPill(
+                context,
+                minute.toString().padLeft(2, '0'),
+                onIncrement: () => _onTimeChanged(
+                  hour,
+                  (minute + widget.minuteInterval) % 60,
+                ),
+                onDecrement: () => _onTimeChanged(
+                  hour,
+                  (minute - widget.minuteInterval + 60) % 60,
+                ),
               ),
-            ),
-            if (!widget.use24hFormat) ...[
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: () {
-                  final newHour = hour >= 12 ? hour - 12 : hour + 12;
-                  _onTimeChanged(newHour, minute);
-                },
-                child: Container(
-                  height: 32,
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(6),
-                    color: effectiveTint.withValues(alpha: 0.15),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    hour >= 12 ? 'PM' : 'AM',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: effectiveTint,
+              if (!widget.use24hFormat) ...[
+                const SizedBox(width: 6),
+                Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      final newHour = hour >= 12 ? hour - 12 : hour + 12;
+                      _onTimeChanged(newHour, minute);
+                    },
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      child: Center(
+                        child: Container(
+                          height: 32,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(6),
+                            color: effectiveTint.withValues(alpha: 0.15),
+                          ),
+                          alignment: Alignment.center,
+                          child: Text(
+                            periodLabel,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: effectiveTint,
+                            ),
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ],
     );
@@ -1192,37 +1253,79 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
         ? CupertinoColors.systemGrey6.darkColor.withValues(alpha: 0.8)
         : CupertinoColors.systemGrey5.color.withValues(alpha: 0.8);
 
-    return Container(
-      height: 32,
-      padding: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(6),
-        color: pillBg,
-        border: Border.all(
-          color: isDark
-              ? CupertinoColors.white.withValues(alpha: 0.12)
-              : CupertinoColors.black.withValues(alpha: 0.08),
-          width: 0.5,
-        ),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+    // Two adjacent 44x44pt tap targets (left = decrement, right = increment)
+    // keep the visual 32pt pill compact while meeting the 44x44pt minimum
+    // touch-target size without overflowing narrow calendar widths.
+    return SizedBox(
+      width: 88,
+      height: 44,
+      child: Stack(
+        alignment: Alignment.center,
         children: [
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onDecrement,
-            child: const Icon(CupertinoIcons.minus, size: 12),
+          IgnorePointer(
+            child: Container(
+              height: 32,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(6),
+                color: pillBg,
+                border: Border.all(
+                  color: isDark
+                      ? CupertinoColors.white.withValues(alpha: 0.12)
+                      : CupertinoColors.black.withValues(alpha: 0.08),
+                  width: 0.5,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                digits,
+                style:
+                    const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+              ),
+            ),
           ),
-          const SizedBox(width: 6),
-          Text(
-            digits,
-            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(width: 6),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onIncrement,
-            child: const Icon(CupertinoIcons.plus, size: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onDecrement,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: EdgeInsets.only(left: 8),
+                          child: Icon(CupertinoIcons.minus, size: 12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onIncrement,
+                    child: const SizedBox(
+                      width: 44,
+                      height: 44,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Padding(
+                          padding: EdgeInsets.only(right: 8),
+                          child: Icon(CupertinoIcons.plus, size: 12),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -1244,6 +1347,8 @@ class GlassMultiDatePicker extends StatefulWidget {
     this.firstDayOfWeek = 7,
     this.monthNames,
     this.weekdayNames,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     this.settings,
     this.shape,
     this.quality,
@@ -1278,6 +1383,14 @@ class GlassMultiDatePicker extends StatefulWidget {
   /// Optional localized short weekday headers (7 entries ordered starting from
   /// [firstDayOfWeek]).
   final List<String>? weekdayNames;
+
+  /// Optional localized accessibility label for the previous-month chevron
+  /// (defaults to `'Previous month'`).
+  final String? previousMonthLabel;
+
+  /// Optional localized accessibility label for the next-month chevron
+  /// (defaults to `'Next month'`).
+  final String? nextMonthLabel;
 
   /// Liquid glass settings. Ignored when [surfaceStyle] is
   /// [GlassSurfaceStyle.solid].
@@ -1597,6 +1710,8 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
             label: '$monthName $year',
             tint: effectiveTint,
             pickerOpen: _showMonthYear,
+            previousMonthLabel: widget.previousMonthLabel,
+            nextMonthLabel: widget.nextMonthLabel,
             onToggle: () => setState(() {
               _showMonthYear = !_showMonthYear;
               if (!_showMonthYear) {
@@ -1701,6 +1816,9 @@ Future<DateTime?> showGlassDatePicker({
   bool use24hFormat = false,
   Color? tintColor,
   String title = 'Select Date',
+  String? timeLabel,
+  String? previousMonthLabel,
+  String? nextMonthLabel,
   LiquidGlassSettings? settings,
   GlassQuality? quality,
   GlassSurfaceStyle surfaceStyle = GlassSurfaceStyle.glass,
@@ -1794,6 +1912,9 @@ Future<DateTime?> showGlassDatePicker({
                 minuteInterval: minuteInterval,
                 use24hFormat: use24hFormat,
                 tintColor: tintColor,
+                timeLabel: timeLabel,
+                previousMonthLabel: previousMonthLabel,
+                nextMonthLabel: nextMonthLabel,
                 settings: settings,
                 quality: quality,
                 surfaceStyle: surfaceStyle,
@@ -1833,6 +1954,8 @@ class _CalendarHeader extends StatelessWidget {
     required this.tint,
     this.arrowColor,
     required this.pickerOpen,
+    this.previousMonthLabel,
+    this.nextMonthLabel,
     required this.onToggle,
     required this.onPrevious,
     required this.onNext,
@@ -1842,12 +1965,15 @@ class _CalendarHeader extends StatelessWidget {
   final Color tint;
   final Color? arrowColor;
   final bool pickerOpen;
+  final String? previousMonthLabel;
+  final String? nextMonthLabel;
   final VoidCallback onToggle;
   final VoidCallback onPrevious;
   final VoidCallback onNext;
 
   @override
   Widget build(BuildContext context) {
+    final isRtl = Directionality.of(context) == TextDirection.rtl;
     final titleColor =
         pickerOpen ? tint : CupertinoColors.label.resolveFrom(context);
     return SizedBox(
@@ -1879,7 +2005,7 @@ class _CalendarHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 6),
                     AnimatedRotation(
-                      turns: pickerOpen ? 0.25 : 0.0,
+                      turns: pickerOpen ? (isRtl ? -0.25 : 0.25) : 0.0,
                       duration: const Duration(milliseconds: 200),
                       child: SizedBox(
                         width: 8,
@@ -1890,6 +2016,7 @@ class _CalendarHeader extends StatelessWidget {
                             halfWidth: 2.2,
                             halfHeight: 4.2,
                             strokeWidth: 2.2,
+                            pointsLeft: isRtl,
                           ),
                         ),
                       ),
@@ -1900,26 +2027,37 @@ class _CalendarHeader extends StatelessWidget {
             ),
           ),
           if (!pickerOpen) ...[
-            _navButton(onPrevious, left: true),
-            const SizedBox(width: 15.5),
-            _navButton(onNext, left: false),
+            _navButton(onPrevious, isPrevious: true, isRtl: isRtl),
+            const SizedBox(width: 2),
+            _navButton(onNext, isPrevious: false, isRtl: isRtl),
           ],
         ],
       ),
     );
   }
 
-  Widget _navButton(VoidCallback onTap, {required bool left}) {
+  Widget _navButton(
+    VoidCallback onTap, {
+    required bool isPrevious,
+    required bool isRtl,
+  }) {
+    // In LTR: previous sits on the left pointing left, next on the right
+    // pointing right. In RTL the Row reverses their order so previous sits on
+    // the right and points right, and next sits on the left and points left.
+    final pointsLeft = isRtl ? !isPrevious : isPrevious;
     return Semantics(
       button: true,
-      label: left ? 'Previous month' : 'Next month',
+      label: isPrevious
+          ? (previousMonthLabel ?? 'Previous month')
+          : (nextMonthLabel ?? 'Next month'),
       child: GestureDetector(
         key: ValueKey<String>(
-            left ? 'glass_calendar_previous' : 'glass_calendar_next'),
+          isPrevious ? 'glass_calendar_previous' : 'glass_calendar_next',
+        ),
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: SizedBox(
-          width: 30,
+          width: 44,
           height: 44,
           child: CustomPaint(
             painter: _PickerChevronPainter(
@@ -1927,7 +2065,7 @@ class _CalendarHeader extends StatelessWidget {
               halfWidth: 4.5,
               halfHeight: 8.5,
               strokeWidth: 2.8,
-              pointsLeft: left,
+              pointsLeft: pointsLeft,
             ),
           ),
         ),

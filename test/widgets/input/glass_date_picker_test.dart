@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart' show MaterialApp;
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -1309,4 +1311,292 @@ void main() {
       expect(titleStyle.fontFamily, isNot('monospace'));
     });
   });
+
+  group('Issue #657 — Localization, RTL, and 44pt tap targets', () {
+    testWidgets(
+      'supports custom timeLabel, previousMonthLabel, nextMonthLabel, and '
+      'CupertinoLocalizations AM/PM in graphical and compact styles',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            CupertinoApp(
+              localizationsDelegates: const [
+                _ArabicPeriodCupertinoLocalizationsDelegate(),
+                DefaultWidgetsLocalizations.delegate,
+              ],
+              home: CupertinoPageScaffold(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlassDatePicker.graphical(
+                      initialDateTime: DateTime(2026, 6, 15, 9, 30),
+                      mode: GlassDatePickerMode.dateAndTime,
+                      use24hFormat: false,
+                      timeLabel: 'الوقت',
+                      previousMonthLabel: 'الشهر السابق',
+                      nextMonthLabel: 'الشهر التالي',
+                    ),
+                    GlassDatePicker.compact(
+                      initialDateTime: DateTime(2026, 6, 15, 14, 15),
+                      mode: GlassDatePickerMode.time,
+                      use24hFormat: false,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.text('الوقت'), findsOneWidget);
+          expect(find.text('Time'), findsNothing);
+          // 09:30 -> localized AM ('ص'); 14:15 -> localized PM ('م').
+          expect(find.text('ص'), findsOneWidget);
+          expect(find.text('AM'), findsNothing);
+          expect(find.text('2:15 م'), findsOneWidget);
+          expect(find.textContaining('PM'), findsNothing);
+
+          expect(find.bySemanticsLabel('الشهر السابق'), findsOneWidget);
+          expect(find.bySemanticsLabel('الشهر التالي'), findsOneWidget);
+
+          // Tapping the AM/PM pill switches to localized PM ('م').
+          await tester.tap(find.text('ص'));
+          await tester.pumpAndSettle();
+          expect(find.text('م'), findsOneWidget);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'GlassMultiDatePicker honours custom previousMonthLabel and '
+      'nextMonthLabel',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: CupertinoPageScaffold(
+                child: GlassMultiDatePicker(
+                  selectedDates: const {},
+                  displayedMonth: DateTime(2026, 6, 1),
+                  previousMonthLabel: 'Mois précédent',
+                  nextMonthLabel: 'Mois suivant',
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(find.bySemanticsLabel('Mois précédent'), findsOneWidget);
+          expect(find.bySemanticsLabel('Mois suivant'), findsOneWidget);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'RTL mirrors month navigation and disclosure chevrons while keeping '
+      'time controls left-to-right',
+      (tester) async {
+        await tester.pumpWidget(
+          CupertinoApp(
+            localizationsDelegates: const [
+              _ArabicPeriodCupertinoLocalizationsDelegate(),
+              DefaultWidgetsLocalizations.delegate,
+            ],
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: CupertinoPageScaffold(
+                child: Center(
+                  child: SizedBox(
+                    width: 340,
+                    child: GlassDatePicker.graphical(
+                      initialDateTime: DateTime(2026, 6, 15, 9, 30),
+                      mode: GlassDatePickerMode.dateAndTime,
+                      use24hFormat: false,
+                      timeLabel: 'الوقت',
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // In RTL, Previous sits to the RIGHT of Next.
+        final prevKey = find.byKey(
+          const ValueKey<String>('glass_calendar_previous'),
+        );
+        final nextKey = find.byKey(
+          const ValueKey<String>('glass_calendar_next'),
+        );
+        final prevRect = tester.getRect(prevKey);
+        final nextRect = tester.getRect(nextKey);
+        expect(prevRect.left, greaterThan(nextRect.left));
+
+        // Verify the actual painted chevron tips mirror in RTL: Previous tip
+        // points RIGHT (x > 22 at vertical midpoint y = 22), Next points LEFT.
+        Future<double> tipXOf(Finder buttonFinder) async {
+          final paint = tester.widget<CustomPaint>(
+            find.descendant(
+              of: buttonFinder,
+              matching: find.byType(CustomPaint),
+            ),
+          );
+          final recorder = ui.PictureRecorder();
+          paint.painter!.paint(Canvas(recorder), const Size(44, 44));
+          final picture = recorder.endRecording();
+          final image = await tester.runAsync(() => picture.toImage(44, 44));
+          final bytes = await tester.runAsync(() => image!.toByteData());
+          picture.dispose();
+          image!.dispose();
+          final data = bytes!.buffer.asUint8List();
+          var sumX = 0.0;
+          var count = 0;
+          const midY = 22;
+          for (var x = 0; x < 44; x++) {
+            final alpha = data[(midY * 44 + x) * 4 + 3];
+            if (alpha > 128) {
+              sumX += x;
+              count++;
+            }
+          }
+          expect(count, greaterThan(0));
+          return sumX / count;
+        }
+
+        expect(
+          await tipXOf(prevKey),
+          greaterThan(22.0),
+          reason: 'RTL Previous chevron must point right',
+        );
+        expect(
+          await tipXOf(nextKey),
+          lessThan(22.0),
+          reason: 'RTL Next chevron must point left',
+        );
+
+        // Tapping Previous in RTL still moves back to May 2026.
+        await tester.tap(prevKey);
+        await tester.pumpAndSettle();
+        expect(find.text('May 2026'), findsOneWidget);
+
+        // Disclosure chevron rotates -0.25 turns (counter-clockwise) in RTL so
+        // it opens downward from its left-pointing RTL rest orientation.
+        final closedRotation = tester.widget<AnimatedRotation>(
+          find.byType(AnimatedRotation),
+        );
+        expect(closedRotation.turns, 0.0);
+        await tester.tap(find.text('May 2026'));
+        await tester.pumpAndSettle();
+        final openRotation = tester.widget<AnimatedRotation>(
+          find.byType(AnimatedRotation),
+        );
+        expect(openRotation.turns, -0.25);
+
+        // Time label ('الوقت') sits to the right (RTL start), while the digital
+        // time controls stay LTR: hour (09) < minute (30) < period ('ص').
+        final labelRect = tester.getRect(find.text('الوقت'));
+        final hourRect = tester.getRect(find.text('09'));
+        final minuteRect = tester.getRect(find.text('30'));
+        final periodRect = tester.getRect(find.text('ص'));
+        expect(hourRect.left, lessThan(minuteRect.left));
+        expect(minuteRect.left, lessThan(periodRect.left));
+        expect(labelRect.left, greaterThan(periodRect.left));
+      },
+    );
+
+    testWidgets(
+      'time -/+ controls, AM/PM pill, and month arrows have >= 44x44pt tap '
+      'targets and do not overflow at 320pt width',
+      (tester) async {
+        DateTime? latest;
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: SizedBox(
+                  width: 320,
+                  child: GlassDatePicker.graphical(
+                    initialDateTime: DateTime(2026, 6, 15, 9, 30),
+                    mode: GlassDatePickerMode.dateAndTime,
+                    use24hFormat: false,
+                    timeLabel: 'Uhrzeit',
+                    onDateTimeChanged: (v) => latest = v,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        for (final icon in [CupertinoIcons.minus, CupertinoIcons.plus]) {
+          final detectors = find.ancestor(
+            of: find.byIcon(icon),
+            matching: find.byType(GestureDetector),
+          );
+          expect(detectors, findsNWidgets(2));
+          for (var i = 0; i < 2; i++) {
+            final size = tester.getSize(detectors.at(i));
+            expect(size.width, greaterThanOrEqualTo(44.0));
+            expect(size.height, greaterThanOrEqualTo(44.0));
+          }
+        }
+
+        final amPmDetector = find
+            .ancestor(
+              of: find.text('AM'),
+              matching: find.byType(GestureDetector),
+            )
+            .first;
+        final amPmSize = tester.getSize(amPmDetector);
+        expect(amPmSize.width, greaterThanOrEqualTo(44.0));
+        expect(amPmSize.height, greaterThanOrEqualTo(44.0));
+
+        for (final key in ['glass_calendar_previous', 'glass_calendar_next']) {
+          final navSize = tester.getSize(find.byKey(ValueKey<String>(key)));
+          expect(navSize.width, greaterThanOrEqualTo(44.0));
+          expect(navSize.height, greaterThanOrEqualTo(44.0));
+        }
+
+        // Verify tapping the enlarged hour + target increments the hour.
+        await tester.tap(find.byIcon(CupertinoIcons.plus).first);
+        await tester.pumpAndSettle();
+        expect(latest?.hour, 10);
+      },
+    );
+  });
+}
+
+class _ArabicPeriodCupertinoLocalizations
+    extends DefaultCupertinoLocalizations {
+  const _ArabicPeriodCupertinoLocalizations();
+
+  @override
+  String get anteMeridiemAbbreviation => 'ص';
+
+  @override
+  String get postMeridiemAbbreviation => 'م';
+}
+
+class _ArabicPeriodCupertinoLocalizationsDelegate
+    extends LocalizationsDelegate<CupertinoLocalizations> {
+  const _ArabicPeriodCupertinoLocalizationsDelegate();
+
+  @override
+  bool isSupported(Locale locale) => true;
+
+  @override
+  Future<CupertinoLocalizations> load(Locale locale) async =>
+      const _ArabicPeriodCupertinoLocalizations();
+
+  @override
+  bool shouldReload(_ArabicPeriodCupertinoLocalizationsDelegate old) => false;
 }

@@ -3,13 +3,14 @@
 ## Bug Fixes
 
 - **Even iOS 27 hairline outline on macOS and 1x / 2x displays (#658, #659, #664):** Fixed dashed hairline outlines on macOS Impeller (`GlassQuality.premium`) and dotted outlines along curved edges on 1x and 2x displays (`premium` and `standard`), while preserving crisp 3x outline width and position.
+- **`GlassDatePicker` localization, RTL layout, and 44 pt touch targets (#657):** Added optional `timeLabel`, `previousMonthLabel`, and `nextMonthLabel` parameters (including month navigation labels on `GlassMultiDatePicker`), localized `AM` / `PM` via `CupertinoLocalizations`, mirrored calendar navigation and disclosure chevrons in RTL while keeping digital times left-to-right, and enlarged time `−`/`+`, `AM`/`PM`, and month chevron touch areas to at least `44 × 44 pt`.
 
 ## Performance
 
 - **Solid `GlassModalSheet` fast path (#662):** Resting sheets with `surfaceStyle: GlassSurfaceStyle.solid` now bypass the unused glass shell, glow, opacity, and redundant superellipse clips across all quality tiers — compositing an opaque fill, optional light-mode drop shadow, and a single contour clip while preserving child scroll state across detents and morphs. Also skips starting the pointer-down saturation glow animation on solid sheets and omits the empty specular-rim clip on unlit minimal glass surfaces.
 - **Reduced GPU matte rebuilds during press-scale animations (#663, #665):** Uniform paint-only press scales inside blend groups (such as `GlassTabBar` taps) now reuse the cached geometry matte within a sub-pixel accuracy bound instead of rasterizing a new texture on every frame, settling cleanly once at rest without re-baking shadows during motion. On `GlassTabBar.minimizable`, a tap builds the bar matte up to `10` times instead of `37`, lowering transient GPU memory during tab switches.
 
-Thanks to [@Ahmadre](https://github.com/Ahmadre) (#658, #659) for the macOS and sub-3x hairline outline fix, [@joafc96](https://github.com/joafc96) (#663) for the press-scale geometry matte optimization, and [@yuanzhihong1](https://github.com/yuanzhihong1) (#662) for profiling and reporting solid modal sheet scrolling performance on Android.
+Thanks to [@Ahmadre](https://github.com/Ahmadre) (#658, #659) for the macOS and sub-3x hairline outline fix, [@joafc96](https://github.com/joafc96) (#663) for the press-scale geometry matte optimization, [@yuanzhihong1](https://github.com/yuanzhihong1) (#662) for profiling and reporting solid modal sheet scrolling performance on Android, and [@skaiya-ai](https://github.com/skaiya-ai) (#657) for reporting the `GlassDatePicker` localization, RTL, and touch-target issues.
 
 # 1.30.0
 
