@@ -2,11 +2,13 @@
 
 ## Bug Fixes
 
-- **Even iOS 27 hairline outline on macOS and on 1x / 2x displays:** The `rimShade` outline of `GlassQuality.premium` surfaces no longer shows as a dashed line on macOS, and the outline of `premium` and `standard` surfaces no longer breaks into dots along curved edges below 3x. At 3x the outline keeps its width and position to within a few hundredths of a point; on light backdrops the outermost pixel of a `standard` surface is slightly more solid.
+- **Even iOS 27 hairline outline on macOS and 1x / 2x displays (#658, #659, #664):** Fixed dashed hairline outlines on macOS Impeller (`GlassQuality.premium`) and dotted outlines along curved edges on 1x and 2x displays (`premium` and `standard`), while preserving crisp 3x outline width and position.
 
 ## Performance
 
-- **Paint-only press scale no longer rebuilds the geometry matte every frame:** Glass that is only scaled uniformly within its blend group (such as the `GlassTabBar` press swell) now keeps its geometry matte and draws it through that scale for as long as every edge, rim, and corner stays within half a physical pixel of a freshly built matte, then rebuilds it once where the glass comes to rest. A tab tap on `GlassTabBar.minimizable` now builds the bar's matte `10` times instead of on each of the `37` frames of the spring, reducing transient GPU texture memory during tab switches and route transitions. Size, shape, and position changes still rebuild as before.
+- **Reduced GPU matte rebuilds during press-scale animations (#663, #665):** Uniform paint-only press scales inside blend groups (such as `GlassTabBar` taps) now reuse the cached geometry matte within a sub-pixel accuracy bound instead of rasterizing a new texture on every frame, settling cleanly once at rest without re-baking shadows during motion. On `GlassTabBar.minimizable`, a tap builds the bar matte up to `10` times instead of `37`, lowering transient GPU memory during tab switches.
+
+Thanks to [@Ahmadre](https://github.com/Ahmadre) (#658, #659) for the macOS and sub-3x hairline outline fix, and [@joafc96](https://github.com/joafc96) (#663) for the press-scale geometry matte optimization.
 
 # 1.30.0
 
