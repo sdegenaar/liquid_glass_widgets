@@ -314,14 +314,23 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
   bool _shapeMatchesTransform(RenderObject shape, Matrix4? built) {
     if (built == null || !shape.attached) return false;
     try {
+      // A followed geometry is drawn through [followedTransform], so the
+      // shape must still sit where that transform puts it.
+      final followed = followedTransform;
+      if (followed != null) {
+        return nearlyEqualTransforms(
+          shape.getTransformTo(this),
+          followed.multiplied(built),
+        );
+      }
       return MatrixUtils.matrixEquals(shape.getTransformTo(this), built);
     } catch (_) {
       return false;
     }
   }
 
-  /// Whether [shape] sits in this group exactly where the cached matte was
-  /// built for it. False whenever that can't be told.
+  /// Whether [shape] sits in this group exactly where the cached matte is
+  /// drawn for it. False whenever that can't be told.
   bool _shapeAtCachedTransform(RenderObject shape) {
     final cached = geometry;
     if (cached == null || geometryState != LiquidGlassGeometryState.updated) {
@@ -646,9 +655,11 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
         continue;
       }
 
-      // Fetch the true live paint transform. Since paint-only animations
-      // (LiquidStretch, scale) bypass SDF geometry rebuilds, we must NOT use
-      // transforming caches derived from the old layout geometry.
+      // Fetch the true live paint transform. Paint-only animations
+      // (LiquidStretch, scale) bypass SDF geometry rebuilds — inside a group
+      // the cached geometry follows a uniform scale of all its shapes via
+      // [followedTransform] — so we must NOT use transforming caches derived
+      // from the old layout geometry.
       final transform = renderObject.getTransformTo(from);
 
       renderObject.paintFromLayer(context, transform, offset);

@@ -4,6 +4,10 @@
 
 - **Even iOS 27 hairline outline on macOS and on 1x / 2x displays:** The `rimShade` outline of `GlassQuality.premium` surfaces no longer shows as a dashed line on macOS, and the outline of `premium` and `standard` surfaces no longer breaks into dots along curved edges below 3x. At 3x the outline keeps its width and position to within a few hundredths of a point; on light backdrops the outermost pixel of a `standard` surface is slightly more solid.
 
+## Performance
+
+- **Paint-only press scale no longer rebuilds the geometry matte every frame:** Glass that is only scaled uniformly within its blend group (such as the `GlassTabBar` press swell) now keeps its geometry matte and draws it through that scale for as long as every edge, rim, and corner stays within half a physical pixel of a freshly built matte, then rebuilds it once where the glass comes to rest. A tab tap on `GlassTabBar.minimizable` now builds the bar's matte `10` times instead of on each of the `37` frames of the spring, reducing transient GPU texture memory during tab switches and route transitions. Size, shape, and position changes still rebuild as before.
+
 # 1.30.0
 
 Adds TipKit-calibrated `GlassTip` / `GlassTip.inline`, `GlassPalettePicker` and `GlassColorWell`, zero-boilerplate lazy shader initialization, a `33.5×` smaller Metal geometry shader with high-refresh-rate adaptive scaling, and transparent solid-surface swipe slots.
