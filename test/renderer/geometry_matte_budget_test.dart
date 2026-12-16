@@ -211,6 +211,102 @@ void main() {
     // A matte kept from before still draws the removed shape.
     expect(identical(layer.matte, matte), isFalse);
   });
+
+  group('macOS Impeller per-shape matte rasterization', () {
+    Future<_Layer> pumpFilled(
+      WidgetTester tester,
+      Size size, {
+      bool preRendered = false,
+    }) async {
+      await tester.pumpWidget(Align(
+        alignment: Alignment.topLeft,
+        child: _LayerWidget(
+          link: link,
+          renderShader: renderShader,
+          child: _ShapeWidget(
+            link: link,
+            geometryShader: geometryShader,
+            fillColor: const Color(0xFF4080C0),
+            preRendered: preRendered,
+            child: SizedBox.fromSize(size: size),
+          ),
+        ),
+      ));
+      return tester.allRenderObjects.whereType<_Layer>().single;
+    }
+
+    testWidgets(
+      'resting build preserves shape pixels and animating unrendered shape settles on macOS Impeller',
+      (tester) async {
+        final dpr = tester.view.devicePixelRatio;
+        final expectSeparate = ui.ImageFilter.isShaderFilterSupported;
+        expect(rasterizeGeometryMattesSeparately, expectSeparate);
+
+        // Resting build (capped == false): rasterizes shape separately on macOS
+        // Impeller and delivers its pixel data intact.
+        var layer = await pumpFilled(tester, const Size(100, 40));
+        expect(layer.matte.width, matteWidth(const Size(100, 40), dpr));
+        expect(tester.binding.hasScheduledFrame, isFalse);
+
+        final restingBytes = (await tester.runAsync(
+          () => layer.matte.toByteData(format: ui.ImageByteFormat.rawRgba),
+        ))!;
+        final cx = layer.matte.width ~/ 2;
+        final cy = layer.matte.height ~/ 2;
+        final offset = (cy * layer.matte.width + cx) * 4;
+        expect(restingBytes.getUint8(offset), 0x40);
+        expect(restingBytes.getUint8(offset + 1), 0x80);
+        expect(restingBytes.getUint8(offset + 2), 0xC0);
+        expect(restingBytes.getUint8(offset + 3), 0xFF);
+
+        // Consecutive rebuild while under pixel budget (capped == true):
+        // replays the UnrenderedGeometryCache during animation and schedules one
+        // settle frame on macOS Impeller.
+        layer = await pumpFilled(tester, const Size(120, 40));
+        expect(layer.matte.width, matteWidth(const Size(120, 40), dpr));
+        expect(tester.binding.hasScheduledFrame, expectSeparate);
+
+        if (expectSeparate) {
+          final animatingMatte = layer.matte;
+          await tester.pump();
+          expect(identical(layer.matte, animatingMatte), isFalse);
+          expect(layer.matte.width, matteWidth(const Size(120, 40), dpr));
+          expect(tester.binding.hasScheduledFrame, isFalse);
+        }
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'animating RenderedGeometryCache-only layer does not schedule a redundant settle on macOS Impeller',
+      (tester) async {
+        final dpr = tester.view.devicePixelRatio;
+
+        for (final width in [100.0, 120.0, 140.0]) {
+          final size = Size(width, 40);
+          final layer = await pumpFilled(tester, size, preRendered: true);
+          expect(layer.matte.width, matteWidth(size, dpr));
+        }
+        // Every shape was already a RenderedGeometryCache (no drawPicture replay),
+        // and the matte stayed under budget, so no settle frame is owed.
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    );
+
+    testWidgets(
+      'iOS Impeller never schedules separate-matte settle for small animating pills',
+      (tester) async {
+        expect(rasterizeGeometryMattesSeparately, isFalse);
+
+        for (final width in [100.0, 120.0, 140.0]) {
+          await pumpFilled(tester, Size(width, 40));
+        }
+        expect(tester.binding.hasScheduledFrame, isFalse);
+      },
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+    );
+  });
 }
 
 // The matte pipeline without the Impeller-only glass pass, which the Skia
@@ -266,7 +362,12 @@ class _Shape extends RenderLiquidGlassGeometry {
     required super.geometryShader,
     required super.settings,
     required super.devicePixelRatio,
+    this.fillColor,
+    this.preRendered = false,
   });
+
+  final Color? fillColor;
+  final bool preRendered;
 
   @override
   void performLayout() {
@@ -279,20 +380,25 @@ class _Shape extends RenderLiquidGlassGeometry {
     if (geometryState == LiquidGlassGeometryState.updated) return geometry;
     geometry?.dispose();
     final bounds = Offset.zero & size;
+    final matteBounds = Rect.fromLTWH(
+      0,
+      0,
+      bounds.width * devicePixelRatio,
+      bounds.height * devicePixelRatio,
+    );
     final recorder = ui.PictureRecorder();
-    Canvas(recorder);
-    geometry = UnrenderedGeometryCache(
+    final canvas = Canvas(recorder);
+    if (fillColor case final color?) {
+      canvas.drawRect(matteBounds, Paint()..color = color);
+    }
+    final unrendered = UnrenderedGeometryCache(
       matte: recorder.endRecording(),
       bounds: bounds,
-      matteBounds: Rect.fromLTWH(
-        0,
-        0,
-        bounds.width * devicePixelRatio,
-        bounds.height * devicePixelRatio,
-      ),
+      matteBounds: matteBounds,
       shapes: const [],
       path: Path(),
     );
+    geometry = preRendered ? unrendered.render() : unrendered;
     geometryState = LiquidGlassGeometryState.updated;
     renderLink?.notifyGeometryChanged(this);
     return geometry;
@@ -324,11 +430,15 @@ class _ShapeWidget extends SingleChildRenderObjectWidget {
   const _ShapeWidget({
     required this.link,
     required this.geometryShader,
+    this.fillColor,
+    this.preRendered = false,
     required super.child,
   });
 
   final GeometryRenderLink link;
   final ui.FragmentShader geometryShader;
+  final Color? fillColor;
+  final bool preRendered;
 
   @override
   _Shape createRenderObject(BuildContext context) => _Shape(
@@ -336,5 +446,7 @@ class _ShapeWidget extends SingleChildRenderObjectWidget {
         geometryShader: geometryShader,
         settings: const LiquidGlassSettings(thickness: 20, blur: 0),
         devicePixelRatio: MediaQuery.devicePixelRatioOf(context),
+        fillColor: fillColor,
+        preRendered: preRendered,
       );
 }

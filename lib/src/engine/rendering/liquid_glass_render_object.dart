@@ -2123,8 +2123,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       ..addAll([for (final (_, _, transform) in geometries) transform]);
 
     // Record canvas commands synchronously — pure CPU work.
-    final rasterizeShapes = !capped && rasterizeGeometryMattesSeparately;
-    final (picture, localBounds, imageSize) = _recordGeometryPicture(
+    final separateMattes = rasterizeGeometryMattesSeparately;
+    final rasterizeShapes = !capped && separateMattes;
+    final (picture, localBounds, imageSize, replayedUnrendered) =
+        _recordGeometryPicture(
       geometries,
       bounds,
       matteDevicePixelRatio,
@@ -2146,7 +2148,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       _matteBuiltBounds = localBounds;
       _geometryImageDevicePixelRatio = matteDevicePixelRatio;
       _geometryImageUnsettled = matteDevicePixelRatio < devicePixelRatio ||
-          (capped && rasterizeGeometryMattesSeparately);
+          (capped && separateMattes && replayedUnrendered);
       // No markNeedsPaint() needed — we are already inside paint().
       if (_geometryImageUnsettled) _scheduleGeometrySettle();
     } finally {
@@ -2215,8 +2217,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   bool needsGeometryUpdate = true;
 
   /// Records all geometry drawing commands into a [ui.Picture] synchronously.
-  /// Returns the picture, the LOCAL-SPACE bounding rect, and the physical
-  /// pixel size needed for rasterization at [matteDevicePixelRatio]. The
+  /// Returns the picture, the LOCAL-SPACE bounding rect, the physical pixel
+  /// size needed for rasterization at [matteDevicePixelRatio], and whether any
+  /// finite [UnrenderedGeometryCache] was replayed via `drawPicture`. The
   /// caller is responsible for disposing the picture after rasterization.
   ///
   /// With [rasterizeShapes], a shape whose matte is still a picture is
@@ -2235,7 +2238,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   ///   frame async lag, no correction needed.
   /// - Geometry rebuilds are only needed when the LOCAL shape changes
   ///   (layout/style), not for every position or jelly-scale animation frame.
-  (ui.Picture, Rect, Size) _recordGeometryPicture(
+  (ui.Picture, Rect, Size, bool) _recordGeometryPicture(
     List<(RenderLiquidGlassGeometry, GeometryCache, Matrix4)> geometries,
     Rect bounds,
     double matteDevicePixelRatio, {
@@ -2251,6 +2254,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
+    var replayedUnrendered = false;
 
     for (final (_, geometry, transform) in geometries) {
       canvas
@@ -2272,18 +2276,27 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
           final matteBounds = geometry.matteBounds;
           if (rasterizeShapes && matteBounds.isFinite) {
             // The recorded picture keeps the image alive, so this handle can
-            // go straight away.
-            final image = picture.toImageSync(
-              max(1, matteBounds.width.ceil()),
-              max(1, matteBounds.height.ceil()),
-            );
-            canvas.drawImage(
-              image,
-              Offset.zero,
-              Paint()..filterQuality = FilterQuality.medium,
-            );
-            image.dispose();
+            // go straight away. Fall back to replaying the picture if
+            // synchronous rasterization fails transiently (matching
+            // UnrenderedGeometryCache.render).
+            ui.Image? image;
+            try {
+              image = picture.toImageSync(
+                max(1, matteBounds.width.ceil()),
+                max(1, matteBounds.height.ceil()),
+              );
+              canvas.drawImage(
+                image,
+                Offset.zero,
+                Paint()..filterQuality = FilterQuality.medium,
+              );
+            } catch (_) {
+              canvas.drawPicture(picture);
+            } finally {
+              image?.dispose();
+            }
           } else {
+            if (matteBounds.isFinite) replayedUnrendered = true;
             canvas.drawPicture(picture);
           }
         case RenderedGeometryCache(matte: final image):
@@ -2302,7 +2315,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       canvas.restore();
     }
 
-    return (recorder.endRecording(), localBounds, size);
+    return (recorder.endRecording(), localBounds, size, replayedUnrendered);
   }
 }
 
