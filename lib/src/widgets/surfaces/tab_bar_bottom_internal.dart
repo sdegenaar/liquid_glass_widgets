@@ -360,6 +360,7 @@ class BottomBarTabItem extends StatelessWidget {
       tracksSelection: true,
       isSelected: semanticsSelected ?? selected,
       semanticLabel: tab.semanticLabel ?? tab.label ?? 'Tab',
+      semanticsIdentifier: tab.semanticsIdentifier,
       onKeyboardActivate: onTap ?? semanticOnTap,
       // The GestureDetector below is excluded from semantics, so the tap
       // action has to be declared here or the node carries none at all.

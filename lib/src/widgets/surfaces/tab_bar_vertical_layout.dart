@@ -638,6 +638,7 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
             button: true,
             selected: selected,
             label: tab.semanticLabel ?? tab.label,
+            identifier: tab.semanticsIdentifier,
             onTap: () => notifyTabChanged(slot),
             child: content,
           )

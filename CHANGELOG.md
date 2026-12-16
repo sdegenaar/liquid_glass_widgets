@@ -1,5 +1,9 @@
 # Unreleased
 
+## Features
+
+- **`GlassTab.semanticsIdentifier`:** Added an optional per-tab identifier for UI test automation (Android `resource-id`, iOS `accessibilityIdentifier`), set on the tab's own semantics node in `GlassTabBar.bottom`, `.inline`, `.searchable` and the vertical bar. It is never announced, and tabs without one are unchanged.
+
 ## Bug Fixes
 
 - **Even iOS 27 hairline outline on macOS and 1x / 2x displays (#658, #659, #664):** Fixed dashed hairline outlines on macOS Impeller (`GlassQuality.premium`) and dotted outlines along curved edges on 1x and 2x displays (`premium` and `standard`), while preserving crisp 3x outline width and position.

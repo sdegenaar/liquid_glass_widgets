@@ -46,6 +46,7 @@ class GlassFocusRegion extends StatefulWidget {
     this.canRequestFocus = true,
     this.autofocus = false,
     this.semanticLabel,
+    this.semanticsIdentifier,
     this.isButton = false,
     this.isSlider = false,
     this.tracksSelection = false,
@@ -87,6 +88,7 @@ class GlassFocusRegion extends StatefulWidget {
         canRequestFocus = false,
         autofocus = false,
         semanticLabel = null,
+        semanticsIdentifier = null,
         isButton = false,
         isSlider = false,
         tracksSelection = false,
@@ -149,6 +151,10 @@ class GlassFocusRegion extends StatefulWidget {
   /// name, on a single node. Leave it null when [child] should name the
   /// control itself (e.g. a list tile's title and subtitle).
   final String? semanticLabel;
+
+  /// A stable identifier for this region's semantics node, for UI test
+  /// automation. Never announced. If null, no identifier is set.
+  final String? semanticsIdentifier;
 
   /// Whether this region should announce as a button to screen readers.
   final bool isButton;
@@ -493,6 +499,7 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
           : (widget.isSelected ? true : null),
       toggled: widget.toggled,
       label: hasSemanticLabel ? widget.semanticLabel : null,
+      identifier: widget.semanticsIdentifier,
       value: widget.semanticValue,
       increasedValue: widget.semanticIncreasedValue,
       decreasedValue: widget.semanticDecreasedValue,
