@@ -1,4 +1,6 @@
-# Unreleased
+# 1.31.0
+
+Calibrates large-title inline reveal and navigation toolbar button morphs against live iOS 27 UIKit/SwiftUI, adds `GlassTab.semanticsIdentifier` for UI test automation, fixes moving glass-chrome hoist assertions, macOS and 1x/2x hairline outlines, and `GlassDatePicker` localization/RTL/tap targets, and accelerates resting solid `GlassModalSheet` and press-scale tab bar rendering.
 
 ## Features
 
