@@ -2,6 +2,7 @@
 
 ## Features
 
+- **`GlassTab.semanticsIdentifier` (#669, #670):** Added an optional per-tab identifier for UI test automation (Android `resource-id`, iOS `accessibilityIdentifier`), set on the tab's own semantics node in `GlassTabBar.bottom`, `.inline`, `.searchable`, `.minimizable`, and the vertical bar. It is never announced, and tabs without one are unchanged.
 - **Animated inline bar title reveal on large-title collapse (#660):** `GlassAppBar` paired with `GlassLargeTitleController` now animates its inline title in and out with native iOS 27 spring reveal/dismiss transitions (opacity fade, subtle upward glide, and blur sharpen) with scroll-threshold hysteresis, reduce-motion cross-dissolve support, and zero compositing overhead once settled.
 - **iOS 27-calibrated navigation toolbar morph & button reveal (#661):** Tuned `GlassNavigationShell` / `GlassAppBar.pinned` toolbar button morphs against live iOS 27 UIKit/SwiftUI — replacing the exaggerated bounce with a damped morph spring, capping horizontal capsule swell on wide multi-button and text pills, smoothly scaling and sharpening entering/exiting items (`0.20 ↔ 1.00`), and blooming budding separate capsules smoothly out of their partner instead of popping out at full size.
 

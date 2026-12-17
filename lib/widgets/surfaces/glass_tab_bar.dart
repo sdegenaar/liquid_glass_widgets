@@ -2011,6 +2011,7 @@ class GlassTab {
     this.activeIcon,
     this.label,
     this.semanticLabel,
+    this.semanticsIdentifier,
     this.glowColor,
     this.thickness,
   }) : assert(
@@ -2039,6 +2040,16 @@ class GlassTab {
 
   /// Semantic label for accessibility.
   final String? semanticLabel;
+
+  /// A stable identifier for this tab's semantics node, for UI test
+  /// automation (an Android `resource-id`, an iOS `accessibilityIdentifier`).
+  ///
+  /// Sets `Semantics.identifier` on the tab's own [Semantics] node, the one
+  /// that carries its label, selected state and tap action. Screen readers
+  /// never announce it, so it does not need to be localized.
+  ///
+  /// If null, the tab's semantics are unchanged.
+  final String? semanticsIdentifier;
 
   /// Color of the animated glow effect when this tab is selected.
   ///
