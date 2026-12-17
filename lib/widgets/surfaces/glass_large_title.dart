@@ -193,6 +193,7 @@ class GlassLargeTitleController extends ChangeNotifier {
     _rawScrollOffset = offset;
     _collapseProgress = newTitleProgress;
     _searchBarCollapseProgress = newSearchProgress;
+    updateLargeTitleInlineVisible(this, newTitleProgress);
 
     if (changed) notifyListeners();
   }
@@ -641,7 +642,10 @@ class _GlassTitleSliverState extends State<GlassLargeTitle> {
                     // read, so a screen reader neither reads the title twice
                     // nor stops on it after it has faded out behind the bar.
                     child: ExcludeSemantics(
-                      excluding: progress > largeTitleHandoverProgress,
+                      excluding: isLargeTitleInlineVisible(
+                        widget.controller,
+                        progress,
+                      ),
                       child: Semantics(
                         header: true,
                         headingLevel: 1,

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/widgets/surfaces/large_title_handover.dart';
 
 void main() {
   // ─────────────────────────────────────────────────────────────────────────
@@ -453,6 +454,242 @@ void main() {
           .toList();
       expect(zeroOpacities, isEmpty);
     });
+
+    testWidgets(
+      'crossing collapse threshold reveals inline title with spring fade, '
+      'vertical glide, and blur, then clears filter overhead at rest',
+      (tester) async {
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassScaffold(
+              appBar: GlassAppBar(
+                title: const Text('Inbox'),
+                largeTitleController: controller,
+              ),
+              body: CustomScrollView(
+                controller: controller.scrollController,
+                slivers: [
+                  const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                  GlassLargeTitle(text: 'Inbox', controller: controller),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => SizedBox(height: 44, child: Text('Row $i')),
+                      childCount: 40,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        Finder barTitle() => find.descendant(
+              of: find.byType(GlassAppBar),
+              matching: find.text('Inbox'),
+            );
+
+        Opacity barOpacity() => tester
+            .widgetList<Opacity>(
+              find.ancestor(of: barTitle(), matching: find.byType(Opacity)),
+            )
+            .first;
+
+        Transform barTransform() => tester
+            .widgetList<Transform>(
+              find.ancestor(of: barTitle(), matching: find.byType(Transform)),
+            )
+            .first;
+
+        ImageFiltered barBlur() => tester
+            .widgetList<ImageFiltered>(
+              find.ancestor(
+                of: barTitle(),
+                matching: find.byType(ImageFiltered),
+              ),
+            )
+            .first;
+
+        // Resting expanded: hidden with zero blur filter and zero translation.
+        expect(barOpacity().opacity, 0.0);
+        expect(barBlur().enabled, isFalse);
+        expect(barTransform().transform.getTranslation().y, 0.0);
+
+        // Jump past collapse threshold — reveal must animate, not snap to 1.0.
+        controller.scrollController.jumpTo(120);
+        await tester.pump();
+        expect(barOpacity().opacity, lessThan(0.1));
+
+        // Mid-reveal (~100 ms): partial opacity, upward glide from +15 pt,
+        // and active gaussian blur matching live iOS 27.0 HostedViewWrapper.
+        await tester.pump(const Duration(milliseconds: 100));
+        final midOpacity = barOpacity().opacity;
+        final midDy = barTransform().transform.getTranslation().y;
+        expect(midOpacity, greaterThan(0.25));
+        expect(midOpacity, lessThan(0.75));
+        expect(midDy, greaterThan(2.0));
+        expect(midDy, lessThan(14.0));
+        expect(barBlur().enabled, isTrue);
+
+        // Progress monotonically toward settled state without overshoot.
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(barOpacity().opacity, greaterThan(midOpacity));
+        expect(barOpacity().opacity, lessThanOrEqualTo(1.0));
+
+        // Once settled: bit-exact opacity 1.0, offset 0.0, blur disabled, and
+        // no active animation callbacks.
+        await tester.pumpAndSettle();
+        expect(barOpacity().opacity, 1.0);
+        expect(barTransform().transform.getTranslation().y, 0.0);
+        expect(barBlur().enabled, isFalse);
+        expect(tester.binding.transientCallbackCount, 0);
+
+        // Scrolling back to top animates dismissal smoothly instead of snapping.
+        controller.scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 150));
+        final dismissMidOpacity = barOpacity().opacity;
+        expect(dismissMidOpacity, greaterThan(0.2));
+        expect(dismissMidOpacity, lessThan(0.85));
+        expect(barTransform().transform.getTranslation().y, greaterThan(1.0));
+        expect(barBlur().enabled, isTrue);
+
+        await tester.pumpAndSettle();
+        expect(barOpacity().opacity, 0.0);
+        expect(barTransform().transform.getTranslation().y, 0.0);
+        expect(barBlur().enabled, isFalse);
+        expect(tester.binding.transientCallbackCount, 0);
+      },
+    );
+
+    testWidgets(
+      'mid-flight reversal and reduce-motion work smoothly without blur/offset',
+      (tester) async {
+        // 1. Mid-flight reversal preserves continuity.
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassScaffold(
+              appBar: GlassAppBar(
+                title: const Text('Mail'),
+                largeTitleController: controller,
+              ),
+              body: CustomScrollView(
+                controller: controller.scrollController,
+                slivers: [
+                  const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                  GlassLargeTitle(text: 'Mail', controller: controller),
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (_, i) => SizedBox(height: 44, child: Text('Row $i')),
+                      childCount: 40,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        Finder barTitle() => find.descendant(
+              of: find.byType(GlassAppBar),
+              matching: find.text('Mail'),
+            );
+        Opacity barOpacity() => tester
+            .widgetList<Opacity>(
+              find.ancestor(of: barTitle(), matching: find.byType(Opacity)),
+            )
+            .first;
+
+        controller.scrollController.jumpTo(120);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        final peakBeforeReverse = barOpacity().opacity;
+        expect(peakBeforeReverse, greaterThan(0.3));
+        expect(peakBeforeReverse, lessThan(0.9));
+
+        // Reverse scroll back to top mid-flight: must not snap immediately.
+        controller.scrollController.jumpTo(0);
+        await tester.pump();
+        expect(barOpacity().opacity, closeTo(peakBeforeReverse, 0.15));
+        await tester.pumpAndSettle();
+        expect(barOpacity().opacity, 0.0);
+
+        // 2. Reduce motion uses a plain cross-dissolve (no blur, no Y glide).
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(disableAnimations: true),
+            child: CupertinoApp(
+              home: GlassScaffold(
+                appBar: GlassAppBar(
+                  title: const Text('Mail'),
+                  largeTitleController: controller,
+                ),
+                body: CustomScrollView(
+                  controller: controller.scrollController,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                    GlassLargeTitle(text: 'Mail', controller: controller),
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate(
+                        (_, i) => SizedBox(height: 44, child: Text('Row $i')),
+                        childCount: 40,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        controller.scrollController.jumpTo(120);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final rmOpacity = barOpacity().opacity;
+        final rmDy = tester
+            .widgetList<Transform>(
+              find.ancestor(of: barTitle(), matching: find.byType(Transform)),
+            )
+            .first
+            .transform
+            .getTranslation()
+            .y;
+        final rmBlur = tester
+            .widgetList<ImageFiltered>(
+              find.ancestor(
+                of: barTitle(),
+                matching: find.byType(ImageFiltered),
+              ),
+            )
+            .first
+            .enabled;
+        expect(rmOpacity, greaterThan(0.1));
+        expect(rmOpacity, lessThan(1.0));
+        expect(rmDy, 0.0);
+        expect(rmBlur, isFalse);
+
+        await tester.pumpAndSettle();
+        expect(barOpacity().opacity, 1.0);
+      },
+    );
+
+    test('handover hysteresis prevents chatter across the 0.80..0.85 band', () {
+      final token = Object();
+      expect(updateLargeTitleInlineVisible(token, 0.0), isFalse);
+      expect(updateLargeTitleInlineVisible(token, 0.84), isFalse);
+      // Scrolling down past reveal threshold flips to inline title.
+      expect(updateLargeTitleInlineVisible(token, 0.85), isTrue);
+      // Dipping back inside hysteresis band keeps inline title active.
+      expect(updateLargeTitleInlineVisible(token, 0.82), isTrue);
+      expect(updateLargeTitleInlineVisible(token, 0.80), isTrue);
+      // Crossing below dismiss threshold hands back to large title.
+      expect(updateLargeTitleInlineVisible(token, 0.79), isFalse);
+      // Rising back inside band stays on large title until 0.85.
+      expect(updateLargeTitleInlineVisible(token, 0.82), isFalse);
+      expect(updateLargeTitleInlineVisible(token, 0.85), isTrue);
+    });
   });
   // ─────────────────────────────────────────────────────────────────────────
   // RTL layout — padding / alignment
@@ -769,7 +1006,12 @@ void main() {
 
         var sawLarge = false;
         var sawBar = false;
-        for (var offset = 0.0; offset <= 120; offset += 4) {
+        // Walk both down (collapse) and back up (expand through hysteresis).
+        final offsets = [
+          for (var offset = 0.0; offset <= 120; offset += 4) offset,
+          for (var offset = 116.0; offset >= 0; offset -= 4) offset,
+        ];
+        for (final offset in offsets) {
           controller.scrollController.jumpTo(offset);
           await tester.pump();
           final progress = controller.collapseProgress;
@@ -779,9 +1021,7 @@ void main() {
           final read = find.semantics.byLabel('Chats').evaluate().toList();
           expect(read, hasLength(1), reason: 'titles read $at');
 
-          // The large title until the bar title starts to fade in, the bar
-          // title from then on.
-          final barShows = progress > 0.5;
+          final barShows = isLargeTitleInlineVisible(controller, progress);
           final shown = barShows ? barTitle() : largeTitle();
           expect(
             tester.getSemantics(shown).id,
@@ -794,6 +1034,8 @@ void main() {
             sawLarge = true;
           }
         }
+        controller.scrollController.jumpTo(120);
+        await tester.pumpAndSettle();
         expect(controller.collapseProgress, 1.0);
         expect(sawLarge && sawBar, isTrue);
         // Collapsed, the bar title is the page's heading.
