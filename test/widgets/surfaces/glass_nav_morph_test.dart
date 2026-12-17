@@ -9,6 +9,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/widgets/effects/shared/glass_materialize_effect.dart';
 import 'package:liquid_glass_widgets/widgets/surfaces/shared/glass_nav_pinned_host.dart';
 
 const bool _trace = bool.fromEnvironment('GLASS_NAV_MORPH_TRACE');
@@ -78,10 +79,13 @@ void main() {
       const curve = GlassNavMorphCurve.instance;
       expect(curve.transform(0.0), 0.0);
       expect(curve.transform(1.0), 1.0);
-      // Overshoots the target on the way in.
+      // Overshoots the target subtly on the way in (calibrated to live iOS 27.0
+      // +2.27% overshoot, not the exaggerated +8.5% bounce).
       final peak = List.generate(100, (i) => curve.transform(i / 100))
           .reduce((a, b) => a > b ? a : b);
-      expect(peak, greaterThan(1.02), reason: 'the bounce must be visible');
+      expect(peak, greaterThan(1.02), reason: 'the settle must overshoot');
+      expect(peak, lessThan(1.03),
+          reason: 'overshoot must stay calibrated to iOS 27.0 (~2.0–2.3%)');
       if (_trace) {
         for (var i = 0; i <= 40; i++) {
           debugPrint('t=${(i / 40).toStringAsFixed(3)} '
@@ -97,6 +101,18 @@ void main() {
           List.generate(101, (i) => GlassNavPinnedMetrics.swellPulseAt(i / 100))
               .reduce((a, b) => a > b ? a : b);
       expect(peak, closeTo(GlassNavPinnedMetrics.swellAmount, 1e-6));
+    });
+
+    test('revealCurveAt is strictly monotone [0, 1] with zero bounce', () {
+      expect(GlassNavPinnedMetrics.revealCurveAt(0.0), 0.0);
+      expect(GlassNavPinnedMetrics.revealCurveAt(1.0), 1.0);
+      var prev = 0.0;
+      for (var i = 1; i <= 100; i++) {
+        final v = GlassNavPinnedMetrics.revealCurveAt(i / 100);
+        expect(v, greaterThanOrEqualTo(prev - 1e-9));
+        expect(v, lessThanOrEqualTo(1.0));
+        prev = v;
+      }
     });
   });
 
@@ -226,6 +242,193 @@ void main() {
         2 * GlassNavPinnedMetrics.slot,
       );
     });
+
+    testWidgets(
+      'wide multi-button capsule caps horizontal swell to iOS 27.0 point budget',
+      (tester) async {
+        // 3 icons (138 pt) -> 2 icons (92 pt): uncapped 20% swell would add
+        // +27.6 pt horizontally; iOS 27.0 caps horizontal inflation to +17.8 pt.
+        await tester.pumpWidget(shellApp(_Screen(
+          title: 'From',
+          actions: [
+            GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.add),
+              id: 'add',
+              onTap: () {},
+            ),
+            GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.search),
+              id: 'search',
+              onTap: () {},
+            ),
+            GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.ellipsis),
+              id: 'more',
+              onTap: () {},
+            ),
+          ],
+          next: _Screen(
+            title: 'To',
+            actions: [
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.add),
+                id: 'add',
+                onTap: () {},
+              ),
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.search),
+                id: 'search',
+                onTap: () {},
+              ),
+            ],
+          ),
+        )));
+        await tester.pumpAndSettle();
+        await tester.pump();
+
+        const rest3 = 3 * GlassNavPinnedMetrics.slot;
+        expect(tester.getSize(cluster()).width, rest3);
+
+        final samples = await trace(tester);
+        final peakWidth =
+            samples.map((s) => s.$2).reduce((a, b) => a > b ? a : b);
+        final peakHeightScale =
+            samples.map((s) => s.$3).reduce((a, b) => a > b ? a : b);
+
+        // Height still swells close to +20%, while horizontal inflation stays
+        // bounded by maxHorizontalSwell (+17.8 pt) rather than +27.6 pt.
+        expect(peakHeightScale, greaterThan(1.15));
+        expect(
+          peakWidth,
+          lessThanOrEqualTo(rest3 + GlassNavPinnedMetrics.maxHorizontalSwell),
+        );
+      },
+    );
+
+    testWidgets(
+      'entering item blooms from 0.20 scale with blur and settles clean at rest',
+      (tester) async {
+        await tester.pumpWidget(shellApp(_Screen(
+          title: 'From',
+          actions: [
+            GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.star),
+              id: 'star',
+              onTap: () {},
+            ),
+          ],
+          next: _Screen(
+            title: 'To',
+            actions: [
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.star),
+                id: 'star',
+                onTap: () {},
+              ),
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.bell),
+                id: 'bell',
+                onTap: () {},
+              ),
+            ],
+          ),
+        )));
+        await tester.pumpAndSettle();
+        await tester.pump();
+
+        await tester.tap(find.text('go'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+
+        // Mid-reveal: entering bell item is scaling up from 0.20 with active
+        // blur and partial opacity (smooth blurred bloom, zero bounce).
+        final bellChildFinder = find.ancestor(
+          of: find.descendant(
+            of: find.byType(GlassNavPinnedHost),
+            matching: find.byIcon(CupertinoIcons.bell),
+          ),
+          matching: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_ClusterChild',
+          ),
+        );
+        expect(bellChildFinder, findsOneWidget);
+        final midChild = tester.widget(bellChildFinder) as dynamic;
+        expect(midChild.scale as double, greaterThan(0.20));
+        expect(midChild.scale as double, lessThan(0.95));
+        expect(midChild.opacity as double, greaterThan(0.0));
+        expect(midChild.opacity as double, lessThan(0.95));
+        expect(midChild.blurSigma as double, greaterThan(0.5));
+
+        await tester.pumpAndSettle();
+        final settledChild = tester.widget(bellChildFinder) as dynamic;
+        expect(settledChild.scale as double, 1.0);
+        expect(settledChild.opacity as double, 1.0);
+        expect(settledChild.blurSigma as double, 0.0);
+      },
+    );
+
+    testWidgets(
+      'budding separate capsule blooms from 0.20 scale instead of popping solid',
+      (tester) async {
+        await tester.pumpWidget(shellApp(_Screen(
+          title: 'From',
+          actions: [
+            GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.star),
+              id: 'star',
+              onTap: () {},
+            ),
+          ],
+          next: _Screen(
+            title: 'To',
+            actions: [
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.star),
+                id: 'star',
+                onTap: () {},
+              ),
+              const GlassBarItem.spacer(),
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.bell),
+                id: 'bell',
+                onTap: () {},
+              ),
+            ],
+          ),
+        )));
+        await tester.pumpAndSettle();
+        await tester.pump();
+
+        await tester.tap(find.text('go'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 30));
+
+        Finder budEffectFinder() => find.ancestor(
+              of: find.descendant(
+                of: find.byType(GlassNavPinnedHost),
+                matching: find.byIcon(CupertinoIcons.bell),
+              ),
+              matching: find.byType(GlassMaterializeEffect),
+            );
+
+        // Early in the morph the bud stays tucked inside its partner at
+        // 0.20 scale and 0.0 materialize progress (no full-size bounce pop).
+        final early = tester.widget<GlassMaterializeEffect>(budEffectFinder());
+        expect(early.scaleFrom, GlassNavPinnedMetrics.budScaleFrom);
+        expect(early.progress, 0.0);
+
+        // Mid-emergence it blooms smoothly toward 1.0.
+        await tester.pump(const Duration(milliseconds: 160));
+        final mid = tester.widget<GlassMaterializeEffect>(budEffectFinder());
+        expect(mid.progress, greaterThan(0.0));
+        expect(mid.progress, lessThan(1.0));
+
+        await tester.pumpAndSettle();
+        final settled =
+            tester.widget<GlassMaterializeEffect>(budEffectFinder());
+        expect(settled.progress, 1.0);
+      },
+    );
   });
 }
 
