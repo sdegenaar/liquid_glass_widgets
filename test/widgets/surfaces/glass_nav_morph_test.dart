@@ -427,6 +427,18 @@ void main() {
         final settled =
             tester.widget<GlassMaterializeEffect>(budEffectFinder());
         expect(settled.progress, 1.0);
+
+        // Popping back merges the bud: it starts dissolving immediately instead
+        // of stalling solid at 1.0 while sliding into its partner.
+        await tester.tap(find.byIcon(CupertinoIcons.back));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final earlyMerge =
+            tester.widget<GlassMaterializeEffect>(budEffectFinder());
+        expect(earlyMerge.progress, lessThan(0.95));
+        expect(earlyMerge.progress, greaterThan(0.0));
+
+        await tester.pumpAndSettle();
       },
     );
   });

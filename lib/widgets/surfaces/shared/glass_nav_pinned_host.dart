@@ -3416,10 +3416,16 @@ class _PinnedGroupState extends State<_PinnedGroup> {
           );
     final double effectPhase;
     if (widget.buds) {
-      final budWindow = ((morphT - GlassNavPinnedMetrics.budRevealStart) /
-              (GlassNavPinnedMetrics.budRevealEnd -
-                  GlassNavPinnedMetrics.budRevealStart))
-          .clamp(0.0, 1.0);
+      const budSpan = GlassNavPinnedMetrics.budRevealEnd -
+          GlassNavPinnedMetrics.budRevealStart;
+      // Entering buds stay tucked at 0.20× during the partner's initial swell
+      // before blooming out over budRevealStart..budRevealEnd; merging buds
+      // reverse symmetrically, dissolving immediately over 0..budSpan as they
+      // tuck back inside the partner so they never collide at full size.
+      final budWindow = toItems.isNotEmpty
+          ? ((morphT - GlassNavPinnedMetrics.budRevealStart) / budSpan)
+              .clamp(0.0, 1.0)
+          : (morphT / budSpan).clamp(0.0, 1.0);
       final budCurve = GlassNavPinnedMetrics.revealCurveAt(budWindow);
       effectPhase = toItems.isNotEmpty ? budCurve : 1.0 - budCurve;
     } else if (phase <= 0.0 || phase >= 1.0 || state.crossFade) {
