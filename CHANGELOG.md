@@ -3,6 +3,7 @@
 ## Features
 
 - **Animated inline bar title reveal on large-title collapse (#660):** `GlassAppBar` paired with `GlassLargeTitleController` now animates its inline title in and out with native iOS 27 spring reveal/dismiss transitions (opacity fade, subtle upward glide, and blur sharpen) with scroll-threshold hysteresis, reduce-motion cross-dissolve support, and zero compositing overhead once settled.
+- **iOS 27-calibrated navigation toolbar morph & button reveal (#661):** Tuned `GlassNavigationShell` / `GlassAppBar.pinned` toolbar button morphs against live iOS 27 UIKit/SwiftUI — replacing the exaggerated bounce with a damped morph spring, capping horizontal capsule swell on wide multi-button and text pills, smoothly scaling and sharpening entering/exiting items (`0.20 ↔ 1.00`), and blooming budding separate capsules smoothly out of their partner instead of popping out at full size.
 
 ## Bug Fixes
 
@@ -14,7 +15,7 @@
 - **Solid `GlassModalSheet` fast path (#662):** Resting sheets with `surfaceStyle: GlassSurfaceStyle.solid` now bypass the unused glass shell, glow, opacity, and redundant superellipse clips across all quality tiers — compositing an opaque fill, optional light-mode drop shadow, and a single contour clip while preserving child scroll state across detents and morphs. Also skips starting the pointer-down saturation glow animation on solid sheets and omits the empty specular-rim clip on unlit minimal glass surfaces.
 - **Reduced GPU matte rebuilds during press-scale animations (#663, #665):** Uniform paint-only press scales inside blend groups (such as `GlassTabBar` taps) now reuse the cached geometry matte within a sub-pixel accuracy bound instead of rasterizing a new texture on every frame, settling cleanly once at rest without re-baking shadows during motion. On `GlassTabBar.minimizable`, a tap builds the bar matte up to `10` times instead of `37`, lowering transient GPU memory during tab switches.
 
-Thanks to [@Ahmadre](https://github.com/Ahmadre) (#658, #659) for the macOS and sub-3x hairline outline fix, [@joafc96](https://github.com/joafc96) (#663) for the press-scale geometry matte optimization, [@yuanzhihong1](https://github.com/yuanzhihong1) (#662) for profiling and reporting solid modal sheet scrolling performance on Android, [@skaiya-ai](https://github.com/skaiya-ai) (#657) for reporting the `GlassDatePicker` localization, RTL, and touch-target issues, and [@AlexT15-al](https://github.com/AlexT15-al) (#660) for requesting native iOS large-title collapse reveal calibration.
+Thanks to [@Ahmadre](https://github.com/Ahmadre) (#658, #659) for the macOS and sub-3x hairline outline fix, [@joafc96](https://github.com/joafc96) (#663) for the press-scale geometry matte optimization, [@yuanzhihong1](https://github.com/yuanzhihong1) (#662) for profiling and reporting solid modal sheet scrolling performance on Android, [@skaiya-ai](https://github.com/skaiya-ai) (#657) for reporting the `GlassDatePicker` localization, RTL, and touch-target issues, and [@AlexT15-al](https://github.com/AlexT15-al) (#660, #661) for requesting native iOS large-title collapse reveal and toolbar morph calibration.
 
 # 1.30.0
 
