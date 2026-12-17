@@ -544,10 +544,28 @@ void main() {
         expect(barBlur().enabled, isFalse);
         expect(tester.binding.transientCallbackCount, 0);
 
-        // Scrolling back to top animates dismissal smoothly instead of snapping.
+        // Scrolling back to top animates both inline dismissal (670 ms) and
+        // large-title handover fade-in (200 ms easeInOut) instead of snapping.
+        double largeTitleAlpha() => tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byType(GlassLargeTitle),
+                matching: find.text('Inbox'),
+              ),
+            )
+            .style!
+            .color!
+            .a;
+
         controller.scrollController.jumpTo(0);
         await tester.pump();
-        await tester.pump(const Duration(milliseconds: 150));
+        expect(largeTitleAlpha(), closeTo(0.0, 0.05));
+
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(largeTitleAlpha(), greaterThan(0.25));
+        expect(largeTitleAlpha(), lessThan(0.75));
+
+        await tester.pump(const Duration(milliseconds: 50));
         final dismissMidOpacity = barOpacity().opacity;
         expect(dismissMidOpacity, greaterThan(0.2));
         expect(dismissMidOpacity, lessThan(0.85));
@@ -555,6 +573,7 @@ void main() {
         expect(barBlur().enabled, isTrue);
 
         await tester.pumpAndSettle();
+        expect(largeTitleAlpha(), 1.0);
         expect(barOpacity().opacity, 0.0);
         expect(barTransform().transform.getTranslation().y, 0.0);
         expect(barBlur().enabled, isFalse);

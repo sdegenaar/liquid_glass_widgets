@@ -66,6 +66,12 @@ const Tolerance largeTitleInlineSpringTolerance = Tolerance(
   velocity: 0.05,
 );
 
+/// Duration of the large title's opacity cross-dissolve (`0 ↔ 1`) at the
+/// handover crossing, measured from live iOS 27.0 UIKit
+/// (`NavigationBarLargeTitleView` `CABasicAnimation(opacity)` = `200 ms`
+/// `easeInEaseOut` on both collapse and return).
+const Duration largeTitleHandoverFadeDuration = Duration(milliseconds: 200);
+
 /// Shared per-controller hysteresis state so [GlassLargeTitle] and
 /// [GlassAppBar] always agree atomically on which heading owns semantics and
 /// visibility across every scroll offset, including inside the hysteresis band.
