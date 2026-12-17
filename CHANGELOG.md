@@ -7,6 +7,7 @@
 
 ## Bug Fixes
 
+- **Glass chrome during page transitions:** Fixed a rendering assertion when moving glass app bars or tab bars during navigation while preserving their per-frame backdrop synchronization.
 - **Even iOS 27 hairline outline on macOS and 1x / 2x displays (#658, #659, #664):** Fixed dashed hairline outlines on macOS Impeller (`GlassQuality.premium`) and dotted outlines along curved edges on 1x and 2x displays (`premium` and `standard`), while preserving crisp 3x outline width and position.
 - **`GlassDatePicker` localization, RTL layout, and 44 pt touch targets (#657):** Added optional `timeLabel`, `previousMonthLabel`, and `nextMonthLabel` parameters (including month navigation labels on `GlassMultiDatePicker`), localized `AM` / `PM` via `CupertinoLocalizations`, mirrored calendar navigation and disclosure chevrons in RTL while keeping digital times left-to-right, and enlarged time `−`/`+`, `AM`/`PM`, and month chevron touch areas to at least `44 × 44 pt`.
 
