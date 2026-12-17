@@ -566,6 +566,18 @@ class _HoistContainerLayer extends OffsetLayer {
 
   final VoidCallback onBeforeAddToScene;
   final bool Function() hasHoisted;
+  Offset _offset = Offset.zero;
+
+  @override
+  Offset get offset => _offset;
+
+  @override
+  set offset(Offset value) {
+    if (value == _offset) return;
+    // OffsetLayer's setter marks dirty even when this layer must always composite.
+    if (!alwaysNeedsAddToScene) markNeedsAddToScene();
+    _offset = value;
+  }
 
   @override
   bool get alwaysNeedsAddToScene => hasHoisted();

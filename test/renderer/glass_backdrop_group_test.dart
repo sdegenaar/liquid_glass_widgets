@@ -727,6 +727,92 @@ void main() {
 
   group('hoisted Pass-2 glassKey gating and layer retention', () {
     testWidgets(
+        'moving a hoist slot keeps every-frame composite synchronization',
+        (tester) async {
+      const memberKey = Key('moving-hoisted-member');
+      final position = ValueNotifier(Offset.zero);
+      addTearDown(position.dispose);
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: GlassBackdropGroup(
+            child: ValueListenableBuilder(
+              valueListenable: position,
+              builder: (context, offset, child) => Padding(
+                padding: EdgeInsets.only(left: offset.dx, top: offset.dy),
+                child: const Stack(
+                  children: [
+                    Positioned.fill(child: GlassBackdropHoistSlot()),
+                    Offstage(child: _Member(key: memberKey)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final member = _layer(tester, memberKey);
+      final boundary = tester.renderObject<RenderGlassBackdropGroupBoundary>(
+        find.byType(GlassBackdropGroupBoundary),
+      );
+      final layerHandle = LayerHandle<OffsetLayer>()..layer = OffsetLayer();
+      addTearDown(() => layerHandle.layer = null);
+      final hoistedLayer = layerHandle.layer!;
+      var synchronized = 0;
+      boundary.setHoisted(
+        member,
+        hoistedLayer,
+        const Rect.fromLTWH(0, 0, 100, 44),
+        query: (slot, {required checkLayerAttached}) => (
+          rectInHost: const Rect.fromLTWH(0, 0, 100, 44),
+          hostTranslation: Offset.zero,
+          screenTransform: Matrix4.identity(),
+          passRect: null,
+          viewportClipInHost: null,
+        ),
+        apply: ({
+          required hostTranslation,
+          required screenTransform,
+          required passRect,
+          required viewportClipInHost,
+        }) =>
+            synchronized++,
+        hide: () => fail('The visible hoisted member must remain attached.'),
+      );
+      final container = hoistedLayer.parent;
+      if (container is! OffsetLayer) {
+        fail('The hoist container must be an OffsetLayer.');
+      }
+      expect(boundary.hasHoistedRegistrations, isTrue);
+      for (final offset in [
+        const Offset(40, 12),
+        const Offset(80, 24),
+        Offset.zero
+      ]) {
+        position.value = offset;
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+        expect(container.offset, offset);
+        expect(hoistedLayer.parent, same(container));
+        final before = synchronized;
+        container.buildScene(ui.SceneBuilder()).dispose();
+        container.buildScene(ui.SceneBuilder()).dispose();
+        expect(synchronized, before + 2);
+      }
+      boundary.removeHoisted(member);
+      expect(boundary.hasHoistedRegistrations, isFalse);
+      container.buildScene(ui.SceneBuilder()).dispose();
+      expect(container.debugSubtreeNeedsAddToScene, isFalse);
+      container.offset = const Offset(20, 6);
+      expect(container.debugSubtreeNeedsAddToScene, isTrue);
+      container.buildScene(ui.SceneBuilder()).dispose();
+      expect(container.debugSubtreeNeedsAddToScene, isFalse);
+      container.offset = const Offset(20, 6);
+      expect(container.debugSubtreeNeedsAddToScene, isFalse);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets(
       'boundary schedules member repaints only when hoistedCount crosses 1 <-> 2',
       (tester) async {
         const a = Key('ha'), b = Key('hb');
