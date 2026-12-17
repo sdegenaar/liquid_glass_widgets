@@ -2044,7 +2044,7 @@ class GlassTab {
   /// A stable identifier for this tab's semantics node, for UI test
   /// automation (an Android `resource-id`, an iOS `accessibilityIdentifier`).
   ///
-  /// Sets [SemanticsProperties.identifier] on the tab's own node, the one
+  /// Sets `Semantics.identifier` on the tab's own [Semantics] node, the one
   /// that carries its label, selected state and tap action. Screen readers
   /// never announce it, so it does not need to be localized.
   ///

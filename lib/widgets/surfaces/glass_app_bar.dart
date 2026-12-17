@@ -1,7 +1,10 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/physics.dart';
 
+import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import '../../src/widgets/surfaces/large_title_handover.dart';
@@ -699,8 +702,10 @@ class GlassAppBar extends StatelessWidget
   /// here. This method is responsible only for styling and the optional
   /// collapse-controller opacity animation.
   ///
-  /// With a controller the result is wrapped in a [ListenableBuilder] so only
-  /// the title opacity rebuilds on scroll, not the entire bar.
+  /// With a controller the result is wrapped in an internal reveal widget so
+  /// only the title's opacity, vertical offset, and blur animate when the
+  /// collapse handover threshold is crossed, without rebuilding the bar or the
+  /// title widget itself during scroll.
   ///
   /// In iPhone Duo's vertical bar strip ([inStrip]) a large title is drawn
   /// here rather than in the scroll view, in the large title's weight at
@@ -755,25 +760,158 @@ class GlassAppBar extends StatelessWidget
 
     if (largeTitleController == null || largeInStrip) return styledTitle;
 
-    return ListenableBuilder(
-      listenable: largeTitleController!,
-      builder: (context, _) {
-        final progress = largeTitleController!.collapseProgress;
-        // iOS 26 bar title behaviour: invisible during the first half of the
-        // collapse, then fades in with ease-out over the second half.
-        // This matches UIKit's two-phase crossfade where the bar title only
-        // appears once the large title is mostly gone.
-        // At zero opacity the title is out of the semantics tree, so up to
-        // the handover only the large title is read, and after it only this.
-        final barProgress = ((progress - largeTitleHandoverProgress) /
-                (1.0 - largeTitleHandoverProgress))
-            .clamp(0.0, 1.0);
-        final barOpacity = Curves.easeOut.transform(barProgress);
-        return Opacity(
-          opacity: barOpacity,
-          child: styledTitle,
-        );
-      },
+    return _LargeTitleInlineReveal(
+      controller: largeTitleController!,
+      child: styledTitle,
+    );
+  }
+}
+
+/// Animates the inline navigation bar title in and out when the paired
+/// [GlassLargeTitle] crosses the collapse handover threshold.
+///
+/// Mirrors live iOS 27.0 UIKit (`HostedViewWrapper`): crossing the threshold
+/// triggers a critically damped spring (`440 ms` reveal / `670 ms` dismiss)
+/// that drives opacity (`0 ↔ 1`), vertical glide (`+15 pt ↔ 0 pt`), and
+/// gaussian blur (`4.0 ↔ 0.0` sigma) in lockstep. At rest (`0.0` or `1.0`),
+/// the ticker is idle and no offscreen `OpacityLayer` or `ImageFilterLayer` is
+/// composited.
+class _LargeTitleInlineReveal extends StatefulWidget {
+  const _LargeTitleInlineReveal({
+    required this.controller,
+    required this.child,
+  });
+
+  final GlassLargeTitleController controller;
+  final Widget child;
+
+  @override
+  State<_LargeTitleInlineReveal> createState() =>
+      _LargeTitleInlineRevealState();
+}
+
+class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
+    with SingleTickerProviderStateMixin {
+  static final ImageFilter _identityFilter = ImageFilter.blur();
+
+  late bool _visible;
+  late final AnimationController _anim;
+
+  @override
+  void initState() {
+    super.initState();
+    _visible = isLargeTitleInlineVisible(
+      widget.controller,
+      widget.controller.collapseProgress,
+    );
+    _anim = AnimationController.unbounded(
+      vsync: this,
+      value: _visible ? 1.0 : 0.0,
+    );
+    widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(_LargeTitleInlineReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      final next = isLargeTitleInlineVisible(
+        widget.controller,
+        widget.controller.collapseProgress,
+      );
+      if (next != _visible) {
+        _visible = next;
+        _anim.stop();
+        _anim.value = next ? 1.0 : 0.0;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
+    _anim.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    final next = isLargeTitleInlineVisible(
+      widget.controller,
+      widget.controller.collapseProgress,
+    );
+    if (next == _visible) return;
+    final start = _anim.isAnimating ? _anim.value : (_visible ? 1.0 : 0.0);
+    final velocity = _anim.isAnimating ? _anim.velocity : 0.0;
+    _visible = next;
+    if (!mounted) return;
+    // Update ExcludeSemantics synchronously so the single-heading invariant
+    // with GlassLargeTitle holds on the exact threshold-crossing frame.
+    setState(() {});
+    final target = next ? 1.0 : 0.0;
+    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    if (reduceMotion) {
+      _anim.value = start.clamp(0.0, 1.0);
+      _anim.animateTo(
+        target,
+        duration: GlassDefaults.animationDurationFast,
+        curve: Curves.easeOut,
+      );
+      return;
+    }
+    final spring =
+        next ? largeTitleInlineRevealSpring : largeTitleInlineDismissSpring;
+    _anim.animateWith(
+      SpringSimulation(
+        spring,
+        start,
+        target,
+        velocity,
+        tolerance: largeTitleInlineSpringTolerance,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    return ExcludeSemantics(
+      excluding: !_visible,
+      child: AnimatedBuilder(
+        animation: _anim,
+        child: widget.child,
+        builder: (context, child) {
+          final t = _anim.isAnimating
+              ? _anim.value.clamp(0.0, 1.0)
+              : (_visible ? 1.0 : 0.0);
+          final dy = reduceMotion || t == 0.0 || t == 1.0
+              ? 0.0
+              : largeTitleInlineOffsetY * (1.0 - t);
+          final sigma = reduceMotion || t == 0.0 || t == 1.0
+              ? 0.0
+              : largeTitleInlineBlurSigma * (1.0 - t);
+          final blurActive = sigma > largeTitleInlineBlurThreshold;
+          return Transform.translate(
+            offset: Offset(0.0, dy),
+            child: Opacity(
+              opacity: t,
+              alwaysIncludeSemantics: true,
+              child: ImageFiltered(
+                enabled: blurActive,
+                imageFilter: blurActive
+                    ? ImageFilter.blur(
+                        sigmaX: sigma,
+                        sigmaY: sigma,
+                        tileMode: TileMode.decal,
+                      )
+                    : _identityFilter,
+                child: child,
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
