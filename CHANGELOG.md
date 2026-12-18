@@ -4,6 +4,10 @@
 
 - **Adaptive scroll-edge & `GlassAppBar` blur degradation (#674):** When `GlassAdaptiveScope` (`adaptiveQuality: true`) steps down to `GlassQuality.minimal`, `GlassScrollEdgeStyle.blur` automatically switches to `GlassScrollEdgeStyle.soft` without remounting scroll content. `GlassAppBar` also drops its scroll-under blur, yielding to `GlassScaffold`'s `.soft` fade under `automatic` or painting a translucent tint and hairline on standalone and explicit `fullBlur` bars.
 
+## Bug Fixes
+
+- **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
+
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
 # 1.31.0
