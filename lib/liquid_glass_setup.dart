@@ -114,6 +114,7 @@ class LiquidGlassWidgets {
   /// | `lightweight_glass.frag` | Standard single-pass glass layer |
   /// | `interactive_indicator.frag` | Custom refraction effect |
   /// | `progressive_blur.frag` | Graduated backdrop blur ([ProgressiveBlur]) |
+  /// | `progressive_blur_half_resolution.frag` | The same blur where it is strong, at half resolution |
   /// | `liquid_glass_geometry_blended.frag` | Geometry / SDF pass |
   /// | `liquid_glass_render.frag` | Final composite pass |
   /// | `lens_content_warp.frag` | Tab-bar / segmented-control lens content warp |

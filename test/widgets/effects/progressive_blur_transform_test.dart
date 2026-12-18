@@ -17,7 +17,6 @@ class _Host extends SingleChildRenderObjectWidget {
       RenderProgressiveBlur(
         hShader: program.fragmentShader(),
         vShader: program.fragmentShader(),
-        edgeShader: program.fragmentShader(),
         maxSigma: 12,
         falloff: 1,
         direction: ProgressiveBlurDirection.topToBottom,

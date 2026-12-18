@@ -9,6 +9,10 @@
 - **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
 - **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
 
+## Performance
+
+- **Faster `ProgressiveBlur` (Flutter 3.50 and later):** A strip now blurs its strong part on a half-resolution copy of the backdrop and its sharp end in a single pass, which roughly halves the GPU time of a blurred edge on an iPhone at 120 Hz. The blur looks the same, fine text and thin lines no longer show through as faint copies near the strong edge, and strips inside another backdrop layer or on older Flutter versions render as before.
+
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
 # 1.31.0
