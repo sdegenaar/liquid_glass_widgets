@@ -1,20 +1,29 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 /// Tests for [ProgressiveBlur].
 ///
-/// The real graduated blur is a GPU fragment shader, which the headless test
-/// backend does not compile — so `isShaderFilterSupported` is false here and the
-/// widget takes its documented **uniform-blur fallback** (`ClipRect` >
-/// `BackdropFilter`). These tests therefore assert the backend-independent
-/// contract: passthrough at `maxSigma <= 0`, a backdrop filter when blurring,
-/// no glass ancestor required, and an idempotent, non-throwing [preload].
+/// The real graduated blur is a GPU fragment shader, which the default headless
+/// test backend does not compile — so `isShaderFilterSupported` is false there
+/// and the widget takes its documented **uniform-blur fallback** (`ClipRect` >
+/// `BackdropFilter`). With `flutter test --enable-impeller` the shader path runs
+/// instead, and that one pushes its backdrop layer from a render object, with
+/// no `BackdropFilter` widget in the tree. These tests therefore assert the
+/// backend-independent contract and count backdrop layers, not widgets:
+/// passthrough at `maxSigma <= 0`, a backdrop filter when blurring (the shader
+/// path draws a strong strip in two parts, so it can be two), no glass
+/// ancestor required, and an idempotent, non-throwing [preload].
 ///
 /// The shader path's arithmetic is reachable through [progressiveBlurUniforms],
 /// which is where the region rectangle is decided — see the group at the
 /// bottom.
 void main() {
+  /// How many backdrop filters the frame composites, whichever path drew them.
+  int backdropFilters(WidgetTester tester) =>
+      tester.layers.whereType<BackdropFilterLayer>().length;
+
   Widget host(Widget child) => MaterialApp(
         home: Scaffold(
           body: Stack(
@@ -31,9 +40,9 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ProgressiveBlur), findsOneWidget);
-    // Either the shader filter or the uniform fallback — both draw through a
-    // single BackdropFilter inside a ClipRect.
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    // Either the shader filter or the uniform fallback — both draw through
+    // backdrop filters inside a ClipRect.
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
     expect(find.byType(ClipRect), findsWidgets);
   });
 
@@ -43,18 +52,18 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ProgressiveBlur), findsOneWidget);
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(backdropFilters(tester), 0);
   });
 
   testWidgets('dropping maxSigma to 0 removes the backdrop filter',
       (tester) async {
     await tester.pumpWidget(host(const ProgressiveBlur(maxSigma: 20)));
     await tester.pump();
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
 
     await tester.pumpWidget(host(const ProgressiveBlur(maxSigma: 0)));
     await tester.pump();
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(backdropFilters(tester), 0);
   });
 
   testWidgets('needs no LiquidGlassLayer / glass ancestor', (tester) async {
@@ -96,7 +105,7 @@ void main() {
   testWidgets('negative maxSigma is also a passthrough', (tester) async {
     await tester.pumpWidget(host(const ProgressiveBlur(maxSigma: -5)));
     await tester.pump();
-    expect(find.byType(BackdropFilter), findsNothing);
+    expect(backdropFilters(tester), 0);
   });
 
   testWidgets('custom falloff parameter renders without error', (tester) async {
@@ -105,7 +114,7 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(find.byType(BackdropFilter), findsOneWidget);
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
   });
 
   testWidgets('widget can be removed from tree without error', (tester) async {

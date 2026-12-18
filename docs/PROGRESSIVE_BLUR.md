@@ -105,8 +105,9 @@ ProgressiveBlur(
 
 ## Shader pre-warming
 
-`progressive_blur.frag` compiles lazily on first mount (rendering a calibrated
-uniform fallback until ready) and is also pre-warmed by
+`progressive_blur.frag` and `progressive_blur_half_resolution.frag` compile
+lazily on first mount (rendering a calibrated uniform fallback until ready) and
+are also pre-warmed by
 `LiquidGlassWidgets.initialize()` alongside the other library shaders.
 
 If you want to pre-warm `ProgressiveBlur` ahead of its first frame **without**
