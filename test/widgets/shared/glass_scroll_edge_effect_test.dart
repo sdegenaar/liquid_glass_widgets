@@ -1,7 +1,10 @@
+import 'dart:ui' show FrameTiming;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/utils/glass_quality_adapter.dart';
 
 void main() {
   group('GlassScrollEdgeEffect', () {
@@ -495,4 +498,327 @@ void main() {
       expect(updatedImage != initialImage, isTrue);
     });
   });
+
+  group('GlassScrollEdgeEffect — GlassAdaptiveScope degradation (#674)', () {
+    List<FrameTiming> makeFrames(int count, int rasterUs) => List.generate(
+          count,
+          (_) => FrameTiming(
+            vsyncStart: 0,
+            buildStart: 0,
+            buildFinish: 0,
+            rasterStart: 0,
+            rasterFinish: rasterUs,
+            rasterFinishWallTime: rasterUs,
+          ),
+        );
+
+    setUp(() {
+      GlassQualityAdapter.warmupFrames = 3;
+      GlassQualityAdapter.windowSize = 3;
+      GlassQualityAdapter.degradeWindowCount = 2;
+      GlassQualityAdapter.upgradeWindowCount = 2;
+      GlassQualityAdapter.cooldownDuration = Duration.zero;
+      GlassQualityAdapter.skipInitialFrames = 0;
+      GlassQualityAdapter.skipStaticProbeForTesting = true;
+      GlassQualityAdapter.clearSessionCache();
+    });
+
+    tearDown(() {
+      GlassQualityAdapter.skipStaticProbeForTesting = false;
+      GlassQualityAdapter.skipInitialFrames = 30;
+      GlassQualityAdapter.warmupFrames = 60;
+      GlassQualityAdapter.windowSize = 30;
+      GlassQualityAdapter.degradeWindowCount = 2;
+      GlassQualityAdapter.upgradeWindowCount = 10;
+      GlassQualityAdapter.cooldownDuration = const Duration(seconds: 8);
+      GlassQualityAdapter.clearSessionCache();
+    });
+
+    testWidgets(
+      'keeps ProgressiveBlur at premium/standard and degrades blur to soft at minimal',
+      (tester) async {
+        for (final tier in [GlassQuality.premium, GlassQuality.standard]) {
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: GlassAdaptiveScope(
+                key: ValueKey(tier),
+                initialQuality: tier,
+                child: const GlassScrollEdgeEffect(
+                  style: GlassScrollEdgeStyle.blur,
+                  child: SizedBox(key: Key('body')),
+                ),
+              ),
+            ),
+          );
+          expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+        }
+
+        // At minimal, blur degrades automatically to soft (zero ProgressiveBlur).
+        await tester.pumpWidget(
+          const CupertinoApp(
+            home: GlassAdaptiveScope(
+              key: ValueKey(GlassQuality.minimal),
+              initialQuality: GlassQuality.minimal,
+              child: GlassScrollEdgeEffect(
+                style: GlassScrollEdgeStyle.blur,
+                fadeColor: Color(0xFF112233),
+                child: SizedBox(key: Key('body')),
+              ),
+            ),
+          ),
+        );
+        expect(find.byType(ProgressiveBlur), findsNothing);
+        final effectFinder = find.byType(GlassScrollEdgeEffect);
+        expect(
+          find.descendant(
+              of: effectFinder, matching: find.byType(DecoratedBox)),
+          findsNWidgets(2),
+        );
+      },
+    );
+
+    testWidgets(
+      'live GlassAdaptiveScope degradation and recovery switches blur <-> soft '
+      'with texture capture and without remounting child',
+      (tester) async {
+        final scopeKey = GlobalKey();
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: Scaffold(
+              body: GlassAdaptiveScope(
+                key: scopeKey,
+                allowStepUp: true,
+                child: const LiquidGlassScope(
+                  child: Stack(
+                    children: [
+                      GlassBackgroundSource(
+                        child: SizedBox(
+                          width: 800,
+                          height: 600,
+                          child: ColoredBox(color: Color(0xFF224466)),
+                        ),
+                      ),
+                      GlassScrollEdgeEffect(
+                        style: GlassScrollEdgeStyle.blur,
+                        child: _ScrollEdgeStatefulChild(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        final childStateBefore = tester.state<_ScrollEdgeStatefulChildState>(
+          find.byType(_ScrollEdgeStatefulChild),
+        );
+        expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+
+        // Drive adapter through warm-up directly to minimal (> 28 ms P75).
+        // ignore: avoid_dynamic_calls
+        final adapter =
+            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
+        adapter.simulateFrameTimings(makeFrames(3, 35000));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ProgressiveBlur), findsNothing);
+        final effectFinder = find.byType(GlassScrollEdgeEffect);
+        final minimalPaints = tester.widgetList<CustomPaint>(
+          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
+        );
+        expect(minimalPaints.length, 2);
+        // ignore: avoid_dynamic_calls
+        final dynamic firstCapturedImage =
+            (minimalPaints.first.painter as dynamic).image;
+        expect(firstCapturedImage, isNotNull);
+        expect(
+          identical(
+            childStateBefore,
+            tester.state<_ScrollEdgeStatefulChildState>(
+              find.byType(_ScrollEdgeStatefulChild),
+            ),
+          ),
+          isTrue,
+        );
+
+        // Drive two fast windows to recover from minimal -> standard -> blur returns
+        // and the cached raster texture is disposed instead of pinned in GPU memory.
+        adapter.simulateFrameTimings(makeFrames(6, 2000));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+        expect(firstCapturedImage.debugDisposed, isTrue);
+        expect(
+          identical(
+            childStateBefore,
+            tester.state<_ScrollEdgeStatefulChildState>(
+              find.byType(_ScrollEdgeStatefulChild),
+            ),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'soft style does not trigger redundant background recaptures when '
+      'GlassAdaptiveScope updates phase or frostEnabled',
+      (tester) async {
+        final scopeKey = GlobalKey();
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: Scaffold(
+              body: GlassAdaptiveScope(
+                key: scopeKey,
+                frostStep: true,
+                child: const LiquidGlassScope(
+                  child: Stack(
+                    children: [
+                      GlassBackgroundSource(
+                        child: SizedBox(
+                          width: 800,
+                          height: 600,
+                          child: ColoredBox(color: Color(0xFF224466)),
+                        ),
+                      ),
+                      GlassScrollEdgeEffect(
+                        style: GlassScrollEdgeStyle.soft,
+                        child: SizedBox.expand(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final effectFinder = find.byType(GlassScrollEdgeEffect);
+        final initialPaint = tester.firstWidget<CustomPaint>(
+          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
+        );
+        // ignore: avoid_dynamic_calls
+        final dynamic initialImage = (initialPaint.painter as dynamic).image;
+        expect(initialImage, isNotNull);
+
+        // Complete Phase 2 warm-up (phase: warmup -> runtime) and toggle frost off.
+        // ignore: avoid_dynamic_calls
+        final adapter =
+            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
+        adapter.simulateFrameTimings(makeFrames(3, 5000)); // warmup -> premium
+        adapter.simulateFrameTimings(makeFrames(6, 30000)); // frost off
+        await tester.pumpAndSettle();
+
+        final updatedPaint = tester.firstWidget<CustomPaint>(
+          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
+        );
+        // ignore: avoid_dynamic_calls
+        final dynamic updatedImage = (updatedPaint.painter as dynamic).image;
+        expect(identical(updatedImage, initialImage), isTrue);
+        expect(initialImage.debugDisposed, isFalse);
+      },
+    );
+
+    testWidgets(
+      'soft style does not trigger redundant background recaptures when '
+      'GlassAdaptiveScope updates phase or frostEnabled',
+      (tester) async {
+        final scopeKey = GlobalKey();
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: Scaffold(
+              body: GlassAdaptiveScope(
+                key: scopeKey,
+                frostStep: true,
+                child: const LiquidGlassScope(
+                  child: Stack(
+                    children: [
+                      GlassBackgroundSource(
+                        child: SizedBox(
+                          width: 800,
+                          height: 600,
+                          child: ColoredBox(color: Color(0xFF224466)),
+                        ),
+                      ),
+                      GlassScrollEdgeEffect(
+                        style: GlassScrollEdgeStyle.soft,
+                        child: SizedBox.expand(),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final effectFinder = find.byType(GlassScrollEdgeEffect);
+        final initialPaint = tester.firstWidget<CustomPaint>(
+          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
+        );
+        // ignore: avoid_dynamic_calls
+        final dynamic initialImage = (initialPaint.painter as dynamic).image;
+        expect(initialImage, isNotNull);
+
+        // Complete Phase 2 warm-up (phase: warmup -> runtime) and toggle frost off.
+        // ignore: avoid_dynamic_calls
+        final adapter =
+            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
+        adapter.simulateFrameTimings(makeFrames(3, 5000)); // warmup -> premium
+        adapter.simulateFrameTimings(makeFrames(6, 30000)); // frost off
+        await tester.pumpAndSettle();
+
+        final updatedPaint = tester.firstWidget<CustomPaint>(
+          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
+        );
+        // ignore: avoid_dynamic_calls
+        final dynamic updatedImage = (updatedPaint.painter as dynamic).image;
+        expect(identical(updatedImage, initialImage), isTrue);
+        expect(initialImage.debugDisposed, isFalse);
+      },
+    );
+
+    testWidgets('preserves hard style height adjustment at minimal quality',
+        (tester) async {
+      await tester.pumpWidget(
+        const CupertinoApp(
+          home: GlassAdaptiveScope(
+            initialQuality: GlassQuality.minimal,
+            child: GlassScrollEdgeEffect(
+              topFadeHeight: 100,
+              style: GlassScrollEdgeStyle.hard,
+              fadeBottom: false,
+              child: SizedBox(),
+            ),
+          ),
+        ),
+      );
+
+      final effectFinder = find.byType(GlassScrollEdgeEffect);
+      final topOverlay = tester
+          .widgetList<Positioned>(
+            find.descendant(
+                of: effectFinder, matching: find.byType(Positioned)),
+          )
+          .firstWhere((p) => p.top == 0);
+      expect(topOverlay.height, 50);
+    });
+  });
+}
+
+class _ScrollEdgeStatefulChild extends StatefulWidget {
+  const _ScrollEdgeStatefulChild();
+
+  @override
+  State<_ScrollEdgeStatefulChild> createState() =>
+      _ScrollEdgeStatefulChildState();
+}
+
+class _ScrollEdgeStatefulChildState extends State<_ScrollEdgeStatefulChild> {
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

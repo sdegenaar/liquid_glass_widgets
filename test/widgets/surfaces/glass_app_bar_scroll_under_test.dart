@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/vertical_bar_regions.dart';
+import 'package:liquid_glass_widgets/utils/glass_quality_adapter.dart';
 
 import '../../shared/test_helpers.dart';
 
@@ -1332,6 +1333,445 @@ void main() {
         throwsAssertionError,
       );
     });
+  });
+
+  group('GlassAppBar — GlassAdaptiveScope minimal degradation (#674)', () {
+    List<ui.FrameTiming> makeFrames(int count, int rasterUs) => List.generate(
+          count,
+          (_) => ui.FrameTiming(
+            vsyncStart: 0,
+            buildStart: 0,
+            buildFinish: 0,
+            rasterStart: 0,
+            rasterFinish: rasterUs,
+            rasterFinishWallTime: rasterUs,
+          ),
+        );
+
+    setUp(() {
+      GlassQualityAdapter.warmupFrames = 3;
+      GlassQualityAdapter.windowSize = 3;
+      GlassQualityAdapter.degradeWindowCount = 2;
+      GlassQualityAdapter.upgradeWindowCount = 2;
+      GlassQualityAdapter.cooldownDuration = Duration.zero;
+      GlassQualityAdapter.skipInitialFrames = 0;
+      GlassQualityAdapter.skipStaticProbeForTesting = true;
+      GlassQualityAdapter.clearSessionCache();
+    });
+
+    tearDown(() {
+      GlassQualityAdapter.skipStaticProbeForTesting = false;
+      GlassQualityAdapter.skipInitialFrames = 30;
+      GlassQualityAdapter.warmupFrames = 60;
+      GlassQualityAdapter.windowSize = 30;
+      GlassQualityAdapter.degradeWindowCount = 2;
+      GlassQualityAdapter.upgradeWindowCount = 10;
+      GlassQualityAdapter.cooldownDuration = const Duration(seconds: 8);
+      GlassQualityAdapter.clearSessionCache();
+    });
+
+    testWidgets(
+      'GlassScaffold + automatic GlassAppBar yields blur to lightweight soft '
+      'top fade on live degradation to minimal without remounting body or title',
+      (tester) async {
+        final scopeKey = GlobalKey();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(402, 874),
+              devicePixelRatio: 3.0,
+              padding: EdgeInsets.only(top: 62, bottom: 34),
+            ),
+            child: CupertinoApp(
+              home: GlassAdaptiveScope(
+                key: scopeKey,
+                allowStepUp: true,
+                child: GlassTheme(
+                  data: const GlassThemeData.ios27(),
+                  child: GlassScaffold(
+                    appBar: const GlassAppBar(title: _StatefulTitle()),
+                    body: ListView.builder(
+                      controller: controller,
+                      itemCount: 40,
+                      itemExtent: 60,
+                      itemBuilder: (_, i) => Text('Item $i'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        controller.jumpTo(120.0);
+        await tester.pump();
+
+        final titleStateBefore = tester.state<_StatefulTitleState>(
+          find.byType(_StatefulTitle),
+        );
+        expect(findScrollUnderBackdropFilter(), findsOneWidget);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isFalse,
+        );
+
+        // Degrade to minimal during warm-up (> 28 ms P75).
+        // ignore: avoid_dynamic_calls
+        final adapter =
+            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
+        adapter.simulateFrameTimings(makeFrames(3, 35000));
+        await tester.pump();
+        await tester.pump();
+
+        // Scroll-under BackdropFilter is gone; GlassScaffold soft fade takes over.
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsNothing);
+        expect(findScrollUnderBackdropFilter(), findsNothing);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isTrue,
+        );
+        expect(find.byType(ProgressiveBlur), findsNothing);
+        // Scroll offset and app bar title state are preserved.
+        expect(controller.offset, closeTo(120.0, 1e-3));
+        expect(
+          identical(
+            titleStateBefore,
+            tester.state<_StatefulTitleState>(find.byType(_StatefulTitle)),
+          ),
+          isTrue,
+        );
+
+        // Recover to standard -> automatic scroll-under blur returns.
+        adapter.simulateFrameTimings(makeFrames(6, 2000));
+        await tester.pump();
+        await tester.pump();
+        controller.jumpTo(124.0);
+        await tester.pump();
+
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsOneWidget);
+        expect(findScrollUnderBackdropFilter(), findsOneWidget);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isFalse,
+        );
+        expect(
+          identical(
+            titleStateBefore,
+            tester.state<_StatefulTitleState>(find.byType(_StatefulTitle)),
+          ),
+          isTrue,
+        );
+      },
+    );
+
+    testWidgets(
+      'GlassScaffold(edgeStyle: blur) degrades to soft under minimal scope',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(402, 874),
+              devicePixelRatio: 3.0,
+              padding: EdgeInsets.only(top: 62, bottom: 34),
+            ),
+            child: CupertinoApp(
+              home: GlassAdaptiveScope(
+                initialQuality: GlassQuality.minimal,
+                child: GlassTheme(
+                  data: const GlassThemeData.ios27(),
+                  child: GlassScaffold(
+                    edgeStyle: GlassScrollEdgeStyle.blur,
+                    appBar: const GlassAppBar(title: Text('Blur Scaffold')),
+                    body: ListView.builder(
+                      controller: controller,
+                      itemCount: 30,
+                      itemExtent: 60,
+                      itemBuilder: (_, i) => Text('Row $i'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        controller.jumpTo(80.0);
+        await tester.pump();
+
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsNothing);
+        expect(find.byType(ProgressiveBlur), findsNothing);
+        final edge = tester.widget<GlassScrollEdgeEffect>(
+          find.byType(GlassScrollEdgeEffect),
+        );
+        expect(edge.fadeTop, isTrue);
+      },
+    );
+
+    testWidgets(
+      'standalone CupertinoPageScaffold GlassAppBar skips BackdropFilter at '
+      'minimal and lifts tint opacity for light, dark, and minimalOpacity',
+      (tester) async {
+        Future<BoxDecoration> pumpStandalone({
+          required Brightness brightness,
+          double? minimalOpacity,
+          Color? backdropTint,
+          bool reduceTransparency = false,
+        }) async {
+          final ctrl = ScrollController();
+          addTearDown(ctrl.dispose);
+
+          await tester.pumpWidget(
+            MediaQuery(
+              key: UniqueKey(),
+              data: MediaQueryData(
+                size: const Size(402, 874),
+                devicePixelRatio: 3.0,
+                padding: const EdgeInsets.only(top: 62, bottom: 34),
+                platformBrightness: brightness,
+              ),
+              child: CupertinoApp(
+                theme: CupertinoThemeData(brightness: brightness),
+                home: GlassAccessibilityScope(
+                  reduceTransparency: reduceTransparency,
+                  child: GlassAdaptiveScope(
+                    initialQuality: GlassQuality.minimal,
+                    minimalOpacity: minimalOpacity,
+                    child: GlassTheme(
+                      data: GlassThemeData(brightness: brightness),
+                      child: CupertinoPageScaffold(
+                        navigationBar: GlassAppBar(
+                          title: const Text('Standalone'),
+                          backdropTint: backdropTint,
+                        ),
+                        child: ListView.builder(
+                          controller: ctrl,
+                          itemCount: 30,
+                          itemExtent: 60,
+                          itemBuilder: (_, i) => Text('Row $i'),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          // Still invisible at scroll offset 0.
+          expect(findScrollUnderBackdropFilter(), findsNothing);
+          expect(findScrollUnderDecoratedBox(), findsNothing);
+
+          ctrl.jumpTo(50.0);
+          await tester.pump();
+
+          expect(findScrollUnderBackdropFilter(), findsNothing);
+          expect(findScrollUnderDecoratedBox(), findsOneWidget);
+          return tester
+              .widget<DecoratedBox>(findScrollUnderDecoratedBox())
+              .decoration as BoxDecoration;
+        }
+
+        final lightDec = await pumpStandalone(brightness: Brightness.light);
+        expect(
+          lightDec.color!.a,
+          closeTo(kGlassAppBarMinimalTintAlphaLight, 1e-2),
+        );
+        expect(
+          (lightDec.border! as Border).bottom.color.toARGB32(),
+          kGlassAppBarHairlineLight.toARGB32(),
+        );
+
+        final darkDec = await pumpStandalone(brightness: Brightness.dark);
+        expect(
+          darkDec.color!.a,
+          closeTo(kGlassAppBarMinimalTintAlphaDark, 1e-2),
+        );
+        expect(
+          (darkDec.border! as Border).bottom.color.toARGB32(),
+          kGlassAppBarHairlineDark.toARGB32(),
+        );
+
+        final customFloorDec = await pumpStandalone(
+          brightness: Brightness.light,
+          minimalOpacity: 0.75,
+        );
+        expect(customFloorDec.color!.a, closeTo(0.75, 1e-2));
+
+        // Reduce Transparency takes precedence over adaptive minimal defaults.
+        final rtDec = await pumpStandalone(
+          brightness: Brightness.light,
+          reduceTransparency: true,
+        );
+        expect(
+          rtDec.color!.toARGB32(),
+          kGlassAppBarReduceTransparencyTintLight.toARGB32(),
+        );
+        expect(
+          (rtDec.border! as Border).bottom.color.toARGB32(),
+          kGlassAppBarHairlineHighContrastLight.toARGB32(),
+        );
+      },
+    );
+
+    testWidgets(
+      'explicit fullBlur and edgeFade: false keep scroll-under tint surface '
+      'without BackdropFilter at minimal',
+      (tester) async {
+        final ctrl1 = ScrollController();
+        addTearDown(ctrl1.dispose);
+
+        // Explicit fullBlur inside GlassScaffold keeps top fade off and skips blur.
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(402, 874),
+              devicePixelRatio: 3.0,
+              padding: EdgeInsets.only(top: 62, bottom: 34),
+            ),
+            child: CupertinoApp(
+              home: GlassAdaptiveScope(
+                initialQuality: GlassQuality.minimal,
+                child: GlassTheme(
+                  data: const GlassThemeData.ios27(),
+                  child: GlassScaffold(
+                    appBar: const GlassAppBar(
+                      title: Text('Explicit FullBlur'),
+                      surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+                    ),
+                    body: ListView.builder(
+                      controller: ctrl1,
+                      itemCount: 30,
+                      itemExtent: 60,
+                      itemBuilder: (_, i) => Text('Row $i'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        ctrl1.jumpTo(40.0);
+        await tester.pump();
+
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsOneWidget);
+        expect(findScrollUnderBackdropFilter(), findsNothing);
+        expect(findScrollUnderDecoratedBox(), findsOneWidget);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isFalse,
+        );
+
+        // GlassScaffold(edgeFade: false) + automatic keeps fadeTop off and skips blur.
+        final ctrl2 = ScrollController();
+        addTearDown(ctrl2.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(402, 874),
+              devicePixelRatio: 3.0,
+              padding: EdgeInsets.only(top: 62, bottom: 34),
+            ),
+            child: CupertinoApp(
+              home: GlassAdaptiveScope(
+                initialQuality: GlassQuality.minimal,
+                child: GlassTheme(
+                  data: const GlassThemeData.ios27(),
+                  child: GlassScaffold(
+                    edgeFade: false,
+                    appBar: const GlassAppBar(title: Text('No Edge Fade')),
+                    body: ListView.builder(
+                      controller: ctrl2,
+                      itemCount: 30,
+                      itemExtent: 60,
+                      itemBuilder: (_, i) => Text('Row $i'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        ctrl2.jumpTo(40.0);
+        await tester.pump();
+
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsOneWidget);
+        expect(findScrollUnderBackdropFilter(), findsNothing);
+        expect(findScrollUnderDecoratedBox(), findsOneWidget);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isFalse,
+        );
+      },
+    );
+
+    testWidgets(
+      'backdropBlurSigma: 0.0 is neither suppressed nor opacity-lifted at minimal',
+      (tester) async {
+        final ctrl = ScrollController();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(402, 874),
+              devicePixelRatio: 3.0,
+              padding: EdgeInsets.only(top: 62, bottom: 34),
+            ),
+            child: CupertinoApp(
+              home: GlassAdaptiveScope(
+                initialQuality: GlassQuality.minimal,
+                child: GlassTheme(
+                  data: const GlassThemeData.ios27(),
+                  child: GlassScaffold(
+                    appBar: const GlassAppBar(
+                      title: Text('Zero Sigma'),
+                      backdropBlurSigma: 0.0,
+                      backdropTint: Color(0x40336699),
+                    ),
+                    body: ListView.builder(
+                      controller: ctrl,
+                      itemCount: 30,
+                      itemExtent: 60,
+                      itemBuilder: (_, i) => Text('Row $i'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        ctrl.jumpTo(50.0);
+        await tester.pump();
+
+        expect(find.byType(GlassAppBarScrollUnderSurface), findsOneWidget);
+        expect(findScrollUnderBackdropFilter(), findsNothing);
+        expect(
+          tester
+              .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+              .fadeTop,
+          isFalse,
+        );
+        final dec = tester
+            .widget<DecoratedBox>(findScrollUnderDecoratedBox())
+            .decoration as BoxDecoration;
+        expect(dec.color!.toARGB32(), const Color(0x40336699).toARGB32());
+      },
+    );
   });
 }
 

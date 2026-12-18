@@ -111,6 +111,15 @@ If you use `GlassPerformanceMonitor` directly outside `GlassAdaptiveScope`, call
 
 ---
 
+## Scroll Edges and App Bar Degradation at `minimal`
+
+When `GlassAdaptiveScope` steps down to `GlassQuality.minimal` on constrained or thermally throttled devices:
+
+- `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (and `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) automatically degrades to `GlassScrollEdgeStyle.soft`, removing `ProgressiveBlur` shader and `BackdropFilter` work during scroll without remounting the scroll body.
+- `GlassAppBar(surfaceStyle: GlassAppBarSurfaceStyle.automatic)` inside `GlassScaffold` automatically yields to the scaffold's lightweight `.soft` top fade (when top edge fading is enabled). Standalone `GlassAppBar` instances and explicit `GlassAppBarSurfaceStyle.fullBlur` bars skip their scroll-under `BackdropFilter` and paint a legible translucent tint + hairline (respecting `GlassAdaptiveScope.minimalOpacity` when set).
+
+---
+
 ## Pausing Measurement During Heavy App Work
 
 If your app performs heavy CPU/GPU work of its own (e.g., decoding a large file or loading an on-device model), pause frame measurement so the temporary slowdown is not mistaken for GPU pressure:

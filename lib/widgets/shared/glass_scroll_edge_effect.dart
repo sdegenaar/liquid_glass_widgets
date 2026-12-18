@@ -5,8 +5,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../theme/glass_theme.dart';
+import '../../types/glass_quality.dart';
 import '../effects/progressive_blur.dart';
 import '../interactive/liquid_glass_scope.dart';
+import 'glass_adaptive_scope.dart';
 
 /// Edge effect style matching iOS 26's `.scrollEdgeEffectStyle`.
 ///
@@ -28,6 +30,11 @@ enum GlassScrollEdgeStyle {
   /// Metal/Impeller this is GPU-only and cheap; on Skia/Android it carries
   /// a slightly higher overhead than [soft] or [hard]. On pages that use no
   /// other glass surfaces, [soft] remains a lighter alternative.
+  ///
+  /// **Adaptive degradation:** When an enclosing [GlassAdaptiveScope] steps
+  /// down to [GlassQuality.minimal], [GlassScrollEdgeEffect] automatically
+  /// degrades [blur] to [soft] so constrained devices avoid [ProgressiveBlur]
+  /// shader and backdrop-filter work during scroll.
   blur,
 
   /// A rounded, diffused fade — content dissolves into the backdrop.
@@ -164,8 +171,12 @@ class GlassScrollEdgeEffect extends StatefulWidget {
 
   /// The edge effect style.
   ///
-  /// Defaults to [GlassScrollEdgeStyle.blur], matching iOS 26's
-  /// `.scrollEdgeEffectStyle`.
+  /// Defaults to [GlassScrollEdgeStyle.soft], matching iOS 26's
+  /// `.scrollEdgeEffectStyle(.soft)`.
+  ///
+  /// When set to [GlassScrollEdgeStyle.blur] inside a [GlassAdaptiveScope],
+  /// automatically degrades to [GlassScrollEdgeStyle.soft] whenever the scope
+  /// steps down to [GlassQuality.minimal].
   final GlassScrollEdgeStyle style;
 
   /// Maximum blur sigma for [GlassScrollEdgeStyle.blur] at the strongest edge.
@@ -202,14 +213,40 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
   /// Tracks the last resolved brightness to detect theme changes in [didChangeDependencies].
   Brightness? _lastBrightness;
 
+  /// Tracks route visibility so background capture runs on route resume
+  /// without triggering redundant `toImage()` readbacks when unrelated
+  /// [GlassAdaptiveScopeData] fields (e.g. phase or frostEnabled) change.
+  bool _wasCurrentRoute = true;
+
+  /// Effective quality tier from an enclosing [GlassAdaptiveScope], if any.
+  GlassQuality? _adaptiveQuality;
+
   /// Shared [BackdropKey] so top and bottom [ProgressiveBlur] strips reuse one
   /// backdrop copy on Impeller instead of taking two separate full-screen reads.
   final BackdropKey _blurBackdropKey = BackdropKey();
 
+  GlassScrollEdgeStyle get _effectiveStyle =>
+      widget.style == GlassScrollEdgeStyle.blur &&
+              _adaptiveQuality == GlassQuality.minimal
+          ? GlassScrollEdgeStyle.soft
+          : widget.style;
+
+  /// Disposes any cached background texture and invalidates in-flight captures.
+  void _invalidateBackgroundImage() {
+    if (_backgroundImage == null && !_capturePending) return;
+    _captureGeneration++;
+    _backgroundImage?.dispose();
+    _backgroundImage = null;
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _backgroundKey = LiquidGlassScope.of(context);
+    final nextBackgroundKey = LiquidGlassScope.of(context);
+    final backgroundKeyChanged = _backgroundKey != nextBackgroundKey;
+    _backgroundKey = nextBackgroundKey;
+    _adaptiveQuality =
+        GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality;
 
     // Track brightness via the package's single brightness authority so that
     // theme mode switches (e.g. dark -> light in MaterialApp / CupertinoTheme)
@@ -219,25 +256,32 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
         _lastBrightness != null && _lastBrightness != currentBrightness;
     _lastBrightness = currentBrightness;
 
-    // For blur style, ProgressiveBlur captures the live backdrop dynamically
-    // via BackdropFilterLayer at paint time, so no static background image
-    // capture is needed.
-    if (widget.style == GlassScrollEdgeStyle.blur) return;
+    if (brightnessChanged || backgroundKeyChanged) {
+      _invalidateBackgroundImage();
+    }
 
     // Calling isCurrentOf registers a dependency on the ModalRoute, so Flutter
     // will call didChangeDependencies again whenever isCurrent changes — i.e.
     // when a route is pushed on top of us, or when we resume after a pop.
-    // All three cases (first mount / route resume / dep changed while visible)
-    // are handled identically: schedule a capture on the next frame.
-    if (!(ModalRoute.isCurrentOf(context) ?? true)) return;
+    final isCurrent = ModalRoute.isCurrentOf(context) ?? true;
+    final routeResumed = !_wasCurrentRoute && isCurrent;
+    _wasCurrentRoute = isCurrent;
 
-    if (brightnessChanged) {
-      _captureGeneration++;
-      _backgroundImage?.dispose();
-      _backgroundImage = null;
+    // For blur style, ProgressiveBlur captures the live backdrop dynamically
+    // via BackdropFilterLayer at paint time, so no static background image
+    // capture is needed. Release any cached texture (e.g. after recovering
+    // from GlassQuality.minimal back to blur) so GPU memory is not retained.
+    if (_effectiveStyle == GlassScrollEdgeStyle.blur) {
+      _invalidateBackgroundImage();
+      return;
     }
+
+    if (!isCurrent) return;
     if (!widget.fadeTop && !widget.fadeBottom) return;
-    _scheduleCapture();
+
+    if (_backgroundImage == null || routeResumed) {
+      _scheduleCapture();
+    }
   }
 
   @override
@@ -245,19 +289,19 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
     super.didUpdateWidget(oldWidget);
     final bool wasActive = oldWidget.fadeTop || oldWidget.fadeBottom;
     final bool isActive = widget.fadeTop || widget.fadeBottom;
-    final bool styleBecameRaster = widget.style != GlassScrollEdgeStyle.blur &&
-        oldWidget.style == GlassScrollEdgeStyle.blur;
+    final bool wasBlur = oldWidget.style == GlassScrollEdgeStyle.blur &&
+        _adaptiveQuality != GlassQuality.minimal;
+    final bool isBlur = _effectiveStyle == GlassScrollEdgeStyle.blur;
+    final bool styleBecameRaster = !isBlur && wasBlur;
     final bool fadeColorChanged = widget.fadeColor != oldWidget.fadeColor;
     final bool becameActive = isActive && !wasActive;
 
-    if (fadeColorChanged) {
-      _captureGeneration++;
-      _backgroundImage?.dispose();
-      _backgroundImage = null;
+    if (fadeColorChanged || isBlur) {
+      _invalidateBackgroundImage();
     }
 
     if (isActive &&
-        widget.style != GlassScrollEdgeStyle.blur &&
+        !isBlur &&
         (styleBecameRaster || fadeColorChanged || becameActive)) {
       _scheduleCapture();
     }
@@ -272,6 +316,11 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
   }
 
   void _captureBackground() {
+    if (_effectiveStyle == GlassScrollEdgeStyle.blur ||
+        (!widget.fadeTop && !widget.fadeBottom)) {
+      _recaptureRequested = false;
+      return;
+    }
     if (_backgroundKey == null) {
       _hasAttemptedCapture = true;
       return;
@@ -402,8 +451,9 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
     required Size screenSize,
     required bool hasTexture,
   }) {
+    final effectiveStyle = _effectiveStyle;
     // Ignore the visual layer unless the opt-in absorber is enabled.
-    if (widget.style == GlassScrollEdgeStyle.blur) {
+    if (effectiveStyle == GlassScrollEdgeStyle.blur) {
       return Positioned(
         top: isTop ? 0 : null,
         bottom: isTop ? null : 0,
@@ -453,11 +503,11 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
                       image: _backgroundImage!,
                       isTop: isTop,
                       screenHeight: screenSize.height,
-                      style: widget.style,
+                      style: effectiveStyle,
                     ),
                   ),
                 )
-              : _buildColorOverlay(isTop: isTop),
+              : _buildColorOverlay(isTop: isTop, style: effectiveStyle),
         ),
       ),
     );
@@ -468,15 +518,18 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
   /// Only valid for [GlassScrollEdgeStyle.soft] and [GlassScrollEdgeStyle.hard].
   /// The [GlassScrollEdgeStyle.blur] branch in [_buildOverlay] returns a
   /// [ProgressiveBlur] directly and never reaches this method.
-  Widget _buildColorOverlay({required bool isTop}) {
+  Widget _buildColorOverlay({
+    required bool isTop,
+    required GlassScrollEdgeStyle style,
+  }) {
     assert(
-      widget.style != GlassScrollEdgeStyle.blur,
+      style != GlassScrollEdgeStyle.blur,
       '_buildColorOverlay must not be called for GlassScrollEdgeStyle.blur. '
       'The blur branch in _buildOverlay should return early with ProgressiveBlur.',
     );
     final color =
         widget.fadeColor ?? CupertinoTheme.of(context).scaffoldBackgroundColor;
-    final curve = _kFadeCurves[widget.style]!;
+    final curve = _kFadeCurves[style]!;
     return DecoratedBox(
       decoration: BoxDecoration(
         gradient: LinearGradient(
@@ -496,7 +549,7 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
     // a steeper gradient curve — so it's a different *shape*, not just a
     // compressed version of soft.
     final adjusted =
-        widget.style == GlassScrollEdgeStyle.hard ? height * 0.5 : height;
+        _effectiveStyle == GlassScrollEdgeStyle.hard ? height * 0.5 : height;
     // Clamp to 40% of available height to avoid overlapping zones.
     return adjusted.clamp(0.0, boundsHeight * 0.4);
   }

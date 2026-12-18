@@ -36,7 +36,11 @@ enum GlassAppBarSurfaceStyle {
   ///   [GlassAppBar.backgroundColor] is transparent, the bar is not rendered
   ///   inside iPhone Duo's vertical strip or status row, and any enclosing
   ///   [GlassScaffold] extends its body behind the bar without explicitly
-  ///   customizing top scroll-edge fading.
+  ///   customizing top scroll-edge fading. When an enclosing
+  ///   `GlassAdaptiveScope` steps down to `GlassQuality.minimal`, yields to
+  ///   [GlassScaffold]'s lightweight `.soft` top fade (when edge fading is
+  ///   enabled) or skips the [BackdropFilter] blur in favour of a translucent
+  ///   tint and hairline.
   /// - Under [GlassStyle.ios26] and [GlassStyle.classic], resolves to
   ///   [transparent], matching native iOS 26 where top scroll edges stay soft
   ///   and borderless.
@@ -53,7 +57,10 @@ enum GlassAppBarSurfaceStyle {
   ///
   /// The surface paints as a sibling behind the bar's title and glass buttons
   /// (never wrapping the buttons in a backdrop filter), spans the status bar
-  /// and toolbar bounds, and respects [GlassAccessibilityData.reduceTransparency].
+  /// and toolbar bounds, respects [GlassAccessibilityData.reduceTransparency],
+  /// and skips its [BackdropFilter] (falling back to a translucent tint and
+  /// hairline) when an enclosing `GlassAdaptiveScope` steps down to
+  /// `GlassQuality.minimal`.
   ///
   /// When [GlassAppBar.automaticSurfaceVisibility] is `true` (the default),
   /// the surface stays completely invisible at scroll offset 0 (zero backdrop

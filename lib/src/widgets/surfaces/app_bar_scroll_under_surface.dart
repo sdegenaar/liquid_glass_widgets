@@ -23,9 +23,11 @@ import '../../renderer/glass_backdrop_group.dart';
 import '../../renderer/glass_backdrop_group_boundary.dart'
     show GlassBackdropHoistOptOut, GlassBackdropHoistSlot;
 import '../../../theme/glass_theme.dart';
+import '../../../theme/glass_theme_helpers.dart';
 import '../../../types/glass_quality.dart';
 import '../../../types/glass_style.dart';
 import '../../../widgets/shared/glass_accessibility_scope.dart';
+import '../../../widgets/shared/glass_adaptive_scope.dart';
 import '../../../widgets/shared/glass_isolation_scope.dart';
 import '../../../widgets/surfaces/glass_app_bar.dart'
     show GlassAppBarSurfaceStyle;
@@ -54,6 +56,16 @@ const Color kGlassAppBarReduceTransparencyTintLight = Color(0xF5F8F8F8);
 
 /// High-opacity dark fallback fill when Reduce Transparency is active.
 const Color kGlassAppBarReduceTransparencyTintDark = Color(0xF51C1C1E);
+
+/// Light-mode minimum translucent tint alpha when [GlassAdaptiveScope]
+/// degrades to [GlassQuality.minimal] and skips the scroll-under
+/// [BackdropFilter].
+const double kGlassAppBarMinimalTintAlphaLight = 0.90;
+
+/// Dark-mode minimum translucent tint alpha when [GlassAdaptiveScope]
+/// degrades to [GlassQuality.minimal] and skips the scroll-under
+/// [BackdropFilter].
+const double kGlassAppBarMinimalTintAlphaDark = 0.88;
 
 /// Light-mode hairline bottom border colour measured from iOS 27.0
 /// `UIKit.ScrollEdgeEffectView` (`#000000 @ 0.10`).
@@ -287,6 +299,12 @@ class _GlassAppBarScrollUnderSurfaceState
     final bool isDark = brightness == Brightness.dark;
     final bool reduceTransparency =
         GlassAccessibilityData.of(context).reduceTransparency;
+    final GlassAdaptiveScopeData? adaptiveData =
+        GlassAdaptiveScopeData.maybeOf(context);
+    final bool adaptiveDropsBlur =
+        adaptiveData?.effectiveQuality == GlassQuality.minimal &&
+            widget.blurSigma > 0.0;
+    final bool skipBackdropBlur = reduceTransparency || adaptiveDropsBlur;
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     final double hairlineWidth = dpr > 0.0 ? 1.0 / dpr : 0.5;
 
@@ -308,6 +326,18 @@ class _GlassAppBarScrollUnderSurfaceState
             ? kGlassAppBarReduceTransparencyTintDark
             : kGlassAppBarReduceTransparencyTintLight;
       }
+    } else if (adaptiveDropsBlur) {
+      final Color rawTint = explicitTint ??
+          (isDark ? kGlassAppBarBlurTintDark : kGlassAppBarBlurTintLight);
+      final double minAlpha = adaptiveData?.minimalOpacity ??
+          (isDark
+              ? kGlassAppBarMinimalTintAlphaDark
+              : kGlassAppBarMinimalTintAlphaLight);
+      baseTint = GlassThemeHelpers.applyMinimalOpacityFloor(
+        rawTint,
+        isDark: isDark,
+        minAlpha: minAlpha,
+      );
     } else {
       baseTint = explicitTint ??
           (isDark ? kGlassAppBarBlurTintDark : kGlassAppBarBlurTintLight);
@@ -367,7 +397,7 @@ class _GlassAppBarScrollUnderSurfaceState
           );
 
           final double sigma =
-              reduceTransparency ? 0.0 : widget.blurSigma * visibility;
+              skipBackdropBlur ? 0.0 : widget.blurSigma * visibility;
           if (sigma <= 0.0) {
             return decorated;
           }

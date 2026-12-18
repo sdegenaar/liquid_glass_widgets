@@ -20,6 +20,7 @@ import '../../types/glass_quality.dart';
 import '../../types/glass_style.dart';
 import '../../theme/glass_theme_data.dart';
 import '../shared/glass_accessibility_scope.dart';
+import '../shared/glass_adaptive_scope.dart';
 import '../shared/glass_content_aware_scope.dart';
 import '../shared/glass_isolation_scope.dart';
 import '../shared/glass_page.dart';
@@ -308,7 +309,10 @@ class GlassScaffold extends StatelessWidget {
   /// Set to [GlassScrollEdgeStyle.blur] for a stronger hardware-accelerated
   /// progressive Gaussian frost. This is a design enhancement beyond the
   /// iOS 26 system default — opt in explicitly when you want a more aggressive
-  /// frosted-glass edge look. Note it adds a [BackdropFilterLayer] per edge.
+  /// frosted-glass edge look. Note it adds a [BackdropFilterLayer] per edge;
+  /// when an enclosing [GlassAdaptiveScope] steps down to
+  /// [GlassQuality.minimal], [GlassScrollEdgeStyle.blur] automatically
+  /// degrades to [GlassScrollEdgeStyle.soft].
   ///
   /// Set to [GlassScrollEdgeStyle.hard] for a crisp cutoff, matching iOS 26's
   /// `.scrollEdgeEffectStyle(.hard)`.
@@ -506,15 +510,25 @@ class GlassScaffold extends StatelessWidget {
     // default GlassScaffold + GlassAppBar never renders a soft fade leaking
     // below the bar's crisp hairline border, while honoring callers that
     // explicitly customized GlassScaffold's top edge (`topEdgeFade: true`,
-    // `edgeStyle: .blur`/`.hard`, or a custom `topEdgeFadeExtent`) and
+    // `edgeStyle: .blur`/`.hard`, or a custom `topEdgeFadeExtent`),
     // suppressing automatic blur when `extendBody: false` (where body content
-    // is laid out strictly below the app bar and never scrolls behind it).
+    // is laid out strictly below the app bar and never scrolls behind it), and
+    // handing automatic scroll-under blur back to the lightweight `.soft` top
+    // fade when an enclosing `GlassAdaptiveScope` steps down to
+    // `GlassQuality.minimal`.
+    final adaptiveQuality =
+        GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality;
+    final adaptiveSuppressesBarFullBlur =
+        adaptiveQuality == GlassQuality.minimal &&
+            (topEdgeFade ?? edgeFade) &&
+            (bar is! GlassAppBar || bar.backdropBlurSigma > 0.0);
     final scaffoldExplicitTopEdge = topEdgeFade == true ||
         (topEdgeFade == null &&
             edgeFade &&
             (edgeStyle != GlassScrollEdgeStyle.soft ||
                 topEdgeFadeExtent != 20.0));
-    final suppressAutomaticBarFullBlur = !extendBody || scaffoldExplicitTopEdge;
+    final suppressAutomaticBarFullBlur =
+        !extendBody || scaffoldExplicitTopEdge || adaptiveSuppressesBarFullBlur;
     final resolvedStyle =
         themeOverride?.style ?? GlassThemeData.of(context).style;
     final barOwnsFullBlurSurface = bar is GlassAppBar &&
