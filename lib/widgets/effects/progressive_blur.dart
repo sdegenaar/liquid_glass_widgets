@@ -102,6 +102,11 @@ class ProgressiveBlur extends StatefulWidget {
   /// copy on Impeller.
   final BackdropKey? backdropKey;
 
+  /// Whether strong blur is computed at half resolution. Tests and benchmarks
+  /// turn it off to compare against the full-resolution blur.
+  @visibleForTesting
+  static bool debugHalfResolution = true;
+
   // ── Shader program: compiled once, process-wide ───────────────────────────
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
@@ -168,6 +173,10 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   // Two instances of the same program: one blurs along X, the other along Y.
   ui.FragmentShader? _hShader;
   ui.FragmentShader? _vShader;
+  // And a second pair for the sharp end of the strip, see
+  // [_RenderProgressiveBlur.paint].
+  ui.FragmentShader? _hEdgeShader;
+  ui.FragmentShader? _vEdgeShader;
 
   @override
   void initState() {
@@ -189,6 +198,8 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
     if (p != null && _hShader == null) {
       _hShader = p.fragmentShader(); // coverage:ignore-line
       _vShader = p.fragmentShader(); // coverage:ignore-line
+      _hEdgeShader = p.fragmentShader(); // coverage:ignore-line
+      _vEdgeShader = p.fragmentShader(); // coverage:ignore-line
     }
   }
 
@@ -196,6 +207,8 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   void dispose() {
     _hShader?.dispose(); // coverage:ignore-line
     _vShader?.dispose(); // coverage:ignore-line
+    _hEdgeShader?.dispose(); // coverage:ignore-line
+    _vEdgeShader?.dispose(); // coverage:ignore-line
     super.dispose();
   }
 
@@ -242,6 +255,8 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
       child: _ProgressiveBlurLayer(
         hShader: h,
         vShader: v,
+        hEdgeShader: _hEdgeShader!,
+        vEdgeShader: _vEdgeShader!,
         maxSigma: widget.maxSigma,
         falloff: widget.falloff,
         direction: widget.direction,
@@ -258,6 +273,15 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
 /// FP16-safe sentinel used for unbounded max clip coordinates in
 /// `progressive_blur.frag` (`min(uSize, boxMax)` clamps it to the pass size).
 const double _kUnboundedClipPx = 32768.0;
+
+/// Sigma, in device pixels, from which the blur is computed at half
+/// resolution. Below it text is still readable and would turn visibly softer.
+const double _kHalfResolutionSigmaPx = 6.0;
+
+/// Variance, in device pixels squared, that averaging 2x2 pixels (1/4) and
+/// scaling back up bilinearly (2/3) add to the blur. The gaussian is narrowed
+/// by it, so both resolutions come out equally soft.
+const double _kHalfResolutionVariancePx = 0.92;
 
 /// Computes the Lamé corner `(zonePx, exponent)` used by
 /// `shaders/progressive_blur.frag` to bound separable blur taps inside a
@@ -602,6 +626,8 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
   const _ProgressiveBlurLayer({
     required this.hShader,
     required this.vShader,
+    required this.hEdgeShader,
+    required this.vEdgeShader,
     required this.maxSigma,
     required this.falloff,
     required this.direction,
@@ -613,6 +639,8 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
 
   final ui.FragmentShader hShader;
   final ui.FragmentShader vShader;
+  final ui.FragmentShader hEdgeShader;
+  final ui.FragmentShader vEdgeShader;
   final double maxSigma;
   final double falloff;
   final ProgressiveBlurDirection direction;
@@ -625,6 +653,8 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
       _RenderProgressiveBlur(
         hShader: hShader,
         vShader: vShader,
+        hEdgeShader: hEdgeShader,
+        vEdgeShader: vEdgeShader,
         maxSigma: maxSigma,
         falloff: falloff,
         direction: direction,
@@ -641,6 +671,8 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
       renderObject.update(
         hShader: hShader,
         vShader: vShader,
+        hEdgeShader: hEdgeShader,
+        vEdgeShader: vEdgeShader,
         maxSigma: maxSigma,
         falloff: falloff,
         direction: direction,
@@ -659,6 +691,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
   _RenderProgressiveBlur({
     required ui.FragmentShader hShader,
     required ui.FragmentShader vShader,
+    required ui.FragmentShader hEdgeShader,
+    required ui.FragmentShader vEdgeShader,
     required double maxSigma,
     required double falloff,
     required ProgressiveBlurDirection direction,
@@ -667,6 +701,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
     bool skipParentClip = false,
   })  : _hShader = hShader,
         _vShader = vShader,
+        _hEdgeShader = hEdgeShader,
+        _vEdgeShader = vEdgeShader,
         _maxSigma = maxSigma,
         _falloff = falloff,
         _direction = direction,
@@ -676,6 +712,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
 
   ui.FragmentShader _hShader;
   ui.FragmentShader _vShader;
+  ui.FragmentShader _hEdgeShader;
+  ui.FragmentShader _vEdgeShader;
   double _maxSigma;
   double _falloff;
   ProgressiveBlurDirection _direction;
@@ -684,6 +722,11 @@ class _RenderProgressiveBlur extends RenderProxyBox
   bool _skipParentClip;
 
   ui.ImageFilter? _cachedFilter;
+  ui.ImageFilter? _cachedEdgeFilter;
+  bool? _cachedSplit;
+  Offset? _cachedOffset;
+  Offset? _cachedWholeTexelsPx;
+  BackdropKey? _ownBackdropKey;
   Offset? _cachedOriginPx;
   Size? _cachedSize;
   _SamplingClipPx? _cachedClip;
@@ -695,6 +738,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
   void update({
     required ui.FragmentShader hShader,
     required ui.FragmentShader vShader,
+    required ui.FragmentShader hEdgeShader,
+    required ui.FragmentShader vEdgeShader,
     required double maxSigma,
     required double falloff,
     required ProgressiveBlurDirection direction,
@@ -704,6 +749,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
   }) {
     if (identical(_hShader, hShader) &&
         identical(_vShader, vShader) &&
+        identical(_hEdgeShader, hEdgeShader) &&
+        identical(_vEdgeShader, vEdgeShader) &&
         _maxSigma == maxSigma &&
         _falloff == falloff &&
         _direction == direction &&
@@ -714,6 +761,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
     }
     _hShader = hShader;
     _vShader = vShader;
+    _hEdgeShader = hEdgeShader;
+    _vEdgeShader = vEdgeShader;
     _maxSigma = maxSigma;
     _falloff = falloff;
     _direction = direction;
@@ -727,6 +776,9 @@ class _RenderProgressiveBlur extends RenderProxyBox
   // The mixin owns `layer` (its transform-tracking layer), so the backdrop
   // layer lives in its own handle.
   final _blur = LayerHandle<BackdropFilterLayer>();
+  final _edgeBlur = LayerHandle<BackdropFilterLayer>();
+  final _strongClip = LayerHandle<ClipRectLayer>();
+  final _edgeClip = LayerHandle<ClipRectLayer>();
 
   @override
   void onTransformChanged() => markNeedsPaint();
@@ -738,7 +790,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
   /// Physical-pixel origin and enclosing clip contour inside the Impeller
   /// compositor pass that this [BackdropFilterLayer] actually samples from —
   /// matching `FlutterFragCoord()` inside `progressive_blur.frag`.
-  (Offset originPx, _SamplingClipPx clip) _computePassGeometry() {
+  (
+    Offset originPx,
+    _SamplingClipPx clip,
+    Offset passSizePx,
+    Offset wholeTexelsPx,
+  ) _computePassGeometry() {
     final dpr = _devicePixelRatio;
     final filterTransform = findEnclosingImageFilterTransform(this);
     final filterChild = filterTransform?.child;
@@ -759,7 +816,28 @@ class _RenderProgressiveBlur extends RenderProxyBox
       filterChild: filterChild,
       passOriginPx: passOriginPx,
     );
-    return (originPx, clip);
+    // The size of the pass, and how far it reaches in whole half-resolution
+    // texels. With an odd size the last texel is half content and half
+    // nothing, and no tap may read it. Only the size of the root pass is
+    // known: an enclosing pass is sized by the engine, and there the blur
+    // stays at full resolution.
+    Offset passSizePx = const Offset(_kUnboundedClipPx, _kUnboundedClipPx);
+    var wholeTexelsPx = passSizePx;
+    if (passRect == null) {
+      RenderObject? node = parent;
+      while (node != null && node is! RenderView) {
+        node = node.parent;
+      }
+      if (node is RenderView) {
+        final view = node.flutterView.physicalSize;
+        passSizePx = Offset(view.width, view.height);
+        wholeTexelsPx = Offset(
+          (view.width / 2).floorToDouble() * 2,
+          (view.height / 2).floorToDouble() * 2,
+        );
+      }
+    }
+    return (originPx, clip, passSizePx, wholeTexelsPx);
   }
 
   /// Intersects enclosing clip ancestors inside the current backdrop pass so
@@ -976,12 +1054,16 @@ class _RenderProgressiveBlur extends RenderProxyBox
     if (!attached || _cachedOriginPx == null || !hasSize) return true;
     final Offset currentOriginPx;
     final _SamplingClipPx currentClip;
+    final Offset currentWholeTexelsPx;
     try {
-      (currentOriginPx, currentClip) = _computePassGeometry();
+      (currentOriginPx, currentClip, _, currentWholeTexelsPx) =
+          _computePassGeometry();
     } catch (_) {
       return true;
     }
-    if (currentOriginPx == _cachedOriginPx && currentClip == _cachedClip) {
+    if (currentOriginPx == _cachedOriginPx &&
+        currentClip == _cachedClip &&
+        currentWholeTexelsPx == _cachedWholeTexelsPx) {
       return true;
     }
     final binding = SchedulerBinding.instance;
@@ -999,7 +1081,11 @@ class _RenderProgressiveBlur extends RenderProxyBox
   @override
   void dispose() {
     _blur.layer = null;
+    _edgeBlur.layer = null;
+    _strongClip.layer = null;
+    _edgeClip.layer = null;
     _cachedFilter = null;
+    _cachedEdgeFilter = null;
     super.dispose();
   }
 
@@ -1017,27 +1103,132 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // is expressed in (root screen space when top-level, or relative to the
     // nearest enclosing BackdropFilter / own-layer glass / ShaderMask /
     // translucent Opacity / saveLayer clip / ImageFilterLayer subpass).
-    final (originPx, clip) = _computePassGeometry();
-    var filter = _cachedFilter;
-    if (filter == null ||
+    final (originPx, clip, passSizePx, wholeTexelsPx) = _computePassGeometry();
+    final dpr = _devicePixelRatio;
+    final maxSigmaPx = _maxSigma * dpr;
+
+    // Where the blur is strong, nothing finer than a few pixels survives it, so
+    // that part is blurred at half resolution: a quarter of the pixels in both
+    // passes and half the taps for the same gaussian. Towards the sharp end
+    // half resolution would soften text that is still readable, so the part of
+    // the strip below [_kHalfResolutionSigmaPx] keeps the full resolution.
+    // Both parts replace what is under them and meet on a pixel border.
+    final split = ProgressiveBlur.debugHalfResolution &&
+        passSizePx.dx < _kUnboundedClipPx &&
+        maxSigmaPx >= 2 * _kHalfResolutionSigmaPx &&
+        _falloff > 0;
+    final vertical = _direction == ProgressiveBlurDirection.topToBottom ||
+        _direction == ProgressiveBlurDirection.bottomToTop;
+    final strongFirst = _direction == ProgressiveBlurDirection.topToBottom ||
+        _direction == ProgressiveBlurDirection.leftToRight;
+    final extent = vertical ? size.height : size.width;
+    var strongPart = Offset.zero & size;
+    var edgePart = Rect.zero;
+    if (split) {
+      // Length of the part whose sigma is at least the threshold, ending on an
+      // even pixel of the pass so that it covers whole half-resolution texels.
+      final g = 1 -
+          math
+              .pow(_kHalfResolutionSigmaPx / maxSigmaPx, 1 / _falloff)
+              .toDouble();
+      final startPx = vertical ? originPx.dy : originPx.dx;
+      final double length;
+      if (strongFirst) {
+        final endPx = ((startPx + g * extent * dpr) / 2).round() * 2.0;
+        length = ((endPx - startPx) / dpr).clamp(0.0, extent);
+      } else {
+        final endPx = startPx + extent * dpr;
+        final beginPx = ((endPx - g * extent * dpr) / 2).round() * 2.0;
+        length = ((endPx - beginPx) / dpr).clamp(0.0, extent);
+      }
+      final cut = strongFirst ? length : extent - length;
+      final before = vertical
+          ? Rect.fromLTRB(0, 0, size.width, cut)
+          : Rect.fromLTRB(0, 0, cut, size.height);
+      final after = vertical
+          ? Rect.fromLTRB(0, cut, size.width, size.height)
+          : Rect.fromLTRB(cut, 0, size.width, size.height);
+      strongPart = strongFirst ? before : after;
+      edgePart = strongFirst ? after : before;
+    }
+
+    if (_cachedFilter == null ||
+        _cachedSplit != split ||
         _cachedOriginPx != originPx ||
+        _cachedWholeTexelsPx != wholeTexelsPx ||
+        _cachedOffset != offset ||
         _cachedSize != size ||
         _cachedClip != clip) {
-      _configure(_hShader, 0, originPx, clip);
-      _configure(_vShader, 1, originPx, clip);
+      final scale = split ? 0.5 : 1.0;
+      final limit = split
+          ? wholeTexelsPx
+          : const Offset(_kUnboundedClipPx, _kUnboundedClipPx);
+      _configure(_hShader, 0, originPx, clip,
+          scale: scale, limit: limit, passSizePx: passSizePx);
+      _configure(_vShader, 1, originPx, clip,
+          scale: scale, limit: limit, passSizePx: passSizePx);
       // Separable 2-pass: horizontal (inner) then vertical (outer) = a clean
       // 2-D gaussian.
-      filter = _cachedFilter = ui.ImageFilter.compose(
-        outer: createShaderImageFilter(
-          _vShader,
-          filterQuality: ui.FilterQuality.low,
-        ),
-        inner: createShaderImageFilter(
-          _hShader,
-          filterQuality: ui.FilterQuality.low,
-        ),
-      );
+      ui.ImageFilter passes(ui.FragmentShader h, ui.FragmentShader v) =>
+          ui.ImageFilter.compose(
+            outer: createShaderImageFilter(
+              v,
+              filterQuality: ui.FilterQuality.low,
+            ),
+            inner: createShaderImageFilter(
+              h,
+              filterQuality: ui.FilterQuality.low,
+            ),
+          );
+      var filter = passes(_hShader, _vShader);
+      if (split) {
+        // Halve the backdrop, blur it, and bring the result back to size. The
+        // matrices count in this layer's coordinates and scale about the point
+        // that is pixel (0, 0) of the pass, so one texel of the half-size copy
+        // covers two whole pixels of the pass, as the uniforms assume.
+        final zero = offset - originPx / dpr;
+        // Scaled back up, the result lands one pixel to the right of and below
+        // its place (the same at 1x, 2x and 3x), so it is moved back by it.
+        final back = -1 / dpr;
+        filter = ui.ImageFilter.compose(
+          outer: ui.ImageFilter.matrix(
+            (Matrix4.translationValues(zero.dx + back, zero.dy + back, 0)
+                  ..scaleByDouble(2, 2, 1, 1)
+                  ..translateByDouble(-zero.dx, -zero.dy, 0, 1))
+                .storage,
+            filterQuality: ui.FilterQuality.low,
+          ),
+          inner: ui.ImageFilter.compose(
+            outer: filter,
+            inner: ui.ImageFilter.matrix(
+              (Matrix4.translationValues(zero.dx, zero.dy, 0)
+                    ..scaleByDouble(0.5, 0.5, 1, 1)
+                    ..translateByDouble(-zero.dx, -zero.dy, 0, 1))
+                  .storage,
+              filterQuality: ui.FilterQuality.low,
+            ),
+          ),
+        );
+        // The sharp end only has to blur itself, plus what its second pass
+        // reads beyond it.
+        final reach = 3 * _kHalfResolutionSigmaPx + 2;
+        final active = Rect.fromLTWH(
+          originPx.dx + edgePart.left * dpr,
+          originPx.dy + edgePart.top * dpr,
+          edgePart.width * dpr,
+          edgePart.height * dpr,
+        ).inflate(reach);
+        _configure(_hEdgeShader, 0, originPx, clip, active: active);
+        _configure(_vEdgeShader, 1, originPx, clip, active: active);
+        _cachedEdgeFilter = passes(_hEdgeShader, _vEdgeShader);
+      } else {
+        _cachedEdgeFilter = null;
+      }
+      _cachedFilter = filter;
+      _cachedSplit = split;
       _cachedOriginPx = originPx;
+      _cachedOffset = offset;
+      _cachedWholeTexelsPx = wholeTexelsPx;
       _cachedSize = size;
       _cachedClip = clip;
     }
@@ -1047,45 +1238,91 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // blur of text is translucent, and drawn over the text it left the sharp
     // glyphs visible.
     final blur = (_blur.layer ??= BackdropFilterLayer())
-      ..backdropKey = _backdropKey
       ..blendMode = BlendMode.src
-      ..filter = filter;
-    // `super.paint` pushes the tracking layer and paints the child.
-    context.pushLayer(blur, super.paint, offset);
+      ..filter = _cachedFilter;
+    final edgeFilter = _cachedEdgeFilter;
+    if (edgeFilter == null) {
+      _strongClip.layer = null;
+      _edgeClip.layer = null;
+      _edgeBlur.layer = null;
+      blur.backdropKey = _backdropKey;
+      // `super.paint` pushes the tracking layer and paints the child.
+      context.pushLayer(blur, super.paint, offset);
+      return;
+    }
+    // Both parts have to blur the same backdrop, not one the result of the
+    // other, so they always share a key.
+    final key = _backdropKey ?? (_ownBackdropKey ??= BackdropKey());
+    blur.backdropKey = key;
+    final edgeBlur = (_edgeBlur.layer ??= BackdropFilterLayer())
+      ..backdropKey = key
+      ..blendMode = BlendMode.src
+      ..filter = edgeFilter;
+    _strongClip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      strongPart,
+      (context, offset) => context.pushLayer(blur, super.paint, offset),
+      oldLayer: _strongClip.layer,
+    );
+    _edgeClip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      edgePart,
+      (context, offset) => context.pushLayer(edgeBlur, _paintNothing, offset),
+      oldLayer: _edgeClip.layer,
+    );
   }
+
+  static void _paintNothing(PaintingContext context, Offset offset) {}
 
   void _configure(
     ui.FragmentShader shader,
     double axis,
     Offset originPx,
-    _SamplingClipPx clip,
-  ) {
+    _SamplingClipPx clip, {
+    double scale = 1,
+    Offset limit = const Offset(_kUnboundedClipPx, _kUnboundedClipPx),
+    Offset passSizePx = const Offset(_kUnboundedClipPx, _kUnboundedClipPx),
+    Rect active = Rect.zero,
+  }) {
     final dpr = _devicePixelRatio;
+    final s = scale;
     shader
-      ..setFloat(2, _maxSigma * dpr)
+      ..setFloat(2, _maxSigma * dpr * s)
       ..setFloat(3, _falloff)
       ..setFloat(4, _direction._uniform)
       ..setFloat(5, axis)
-      ..setFloat(6, originPx.dx)
-      ..setFloat(7, originPx.dy)
-      ..setFloat(8, size.width * dpr)
-      ..setFloat(9, size.height * dpr)
-      ..setFloat(10, clip.bounds.left)
-      ..setFloat(11, clip.bounds.top)
-      ..setFloat(12, clip.bounds.right)
-      ..setFloat(13, clip.bounds.bottom)
-      ..setFloat(14, clip.cornerRect.left)
-      ..setFloat(15, clip.cornerRect.top)
-      ..setFloat(16, clip.cornerRect.right)
-      ..setFloat(17, clip.cornerRect.bottom)
-      ..setFloat(18, clip.zoneTL)
-      ..setFloat(19, clip.zoneTR)
-      ..setFloat(20, clip.zoneBR)
-      ..setFloat(21, clip.zoneBL)
+      ..setFloat(6, originPx.dx * s)
+      ..setFloat(7, originPx.dy * s)
+      ..setFloat(8, size.width * dpr * s)
+      ..setFloat(9, size.height * dpr * s)
+      ..setFloat(10, clip.bounds.left * s)
+      ..setFloat(11, clip.bounds.top * s)
+      ..setFloat(12, clip.bounds.right * s)
+      ..setFloat(13, clip.bounds.bottom * s)
+      ..setFloat(14, clip.cornerRect.left * s)
+      ..setFloat(15, clip.cornerRect.top * s)
+      ..setFloat(16, clip.cornerRect.right * s)
+      ..setFloat(17, clip.cornerRect.bottom * s)
+      ..setFloat(18, clip.zoneTL * s)
+      ..setFloat(19, clip.zoneTR * s)
+      ..setFloat(20, clip.zoneBR * s)
+      ..setFloat(21, clip.zoneBL * s)
       ..setFloat(22, clip.expTL)
       ..setFloat(23, clip.expTR)
       ..setFloat(24, clip.expBR)
-      ..setFloat(25, clip.expBL);
+      ..setFloat(25, clip.expBL)
+      ..setFloat(26, active.left)
+      ..setFloat(27, active.top)
+      ..setFloat(28, active.right)
+      ..setFloat(29, active.bottom)
+      ..setFloat(30, limit.dx * s)
+      ..setFloat(31, limit.dy * s)
+      ..setFloat(32, s < 1 ? _kHalfResolutionVariancePx * s * s : 0)
+      ..setFloat(33, s)
+      ..setFloat(34, passSizePx.dx * s)
+      ..setFloat(35, passSizePx.dy * s);
   }
 }
 // coverage:ignore-end
