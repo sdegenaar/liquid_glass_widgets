@@ -327,8 +327,17 @@ void main() {
         () {
       expect(progBlur, contains('const float kMaxStride = 2.0;'));
       expect(progBlur, contains('float reach = 3.0 * sigma;'));
-      expect(progBlur, contains('bool pairs = reach > 24.0;'));
-      expect(progBlur, contains('float stride = pairs ? kMaxStride : 1.0;'));
+      expect(
+        progBlur,
+        contains('bool pairs = reach > 24.0 && uLinear > 0.5;'),
+      );
+      expect(
+        progBlur,
+        contains(
+          'float stride = pairs ? kMaxStride : '
+          'clamp(reach / 24.0, 1.0, kMaxStride);',
+        ),
+      );
       expect(
         progBlur,
         contains('float taps = min(ceil(reach / stride), float(kMaxTaps));'),

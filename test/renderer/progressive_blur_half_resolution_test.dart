@@ -208,7 +208,8 @@ void main() {
           final half = await capture(tester, build, halfResolution: true);
           final (psnr, outside) =
               compare(full, half, size, stripRect(direction, size, dpr));
-          expect(psnr, greaterThan(48));
+          // At 1x the row or column that an odd size leaves over weighs more.
+          expect(psnr, greaterThan(dpr < 2 ? 46 : 48));
           expect(outside, 0);
         },
       );
