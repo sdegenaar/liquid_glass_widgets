@@ -6,6 +6,10 @@
 
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
+## Bug Fixes
+
+- **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
+
 # 1.31.0
 
 Calibrates large-title inline reveal and navigation toolbar button morphs against live iOS 27 UIKit/SwiftUI, adds `GlassTab.semanticsIdentifier` for UI test automation, fixes moving glass-chrome hoist assertions, macOS and 1x/2x hairline outlines, and `GlassDatePicker` localization/RTL/tap targets, and accelerates resting solid `GlassModalSheet` and press-scale tab bar rendering.
