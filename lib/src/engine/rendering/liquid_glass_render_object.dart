@@ -956,6 +956,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       final followedScale = entry.$1.followedTransform?.storage[0] ?? 1.0;
       if (shapes.isNotEmpty) {
         for (final shape in shapes) {
+          if (shape.isCutout) continue;
           final s = shape.shapeBounds.shortestSide * followedScale;
           if (s > maxShortest) maxShortest = s;
         }
@@ -1130,6 +1131,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       final shapes = _shapesWithGeometry[i].$2.shapes;
       if (shapes.isNotEmpty) {
         for (final shape in shapes) {
+          if (shape.isCutout) continue;
           deepest =
               max(deepest, shape.shapeBounds.shortestSide * builtScale / 2);
         }

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/overlays/overlay_escape_scope.dart';
+import '../../src/widgets/overlays/overlay_scroll_boundary.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
@@ -783,126 +784,128 @@ class _GlassEditMenuState extends State<GlassEditMenu>
       reduceMotion: reduceMotion,
     );
 
-    return OverlayEscapeScope(
-      active: _isExpanded || widget.onDismiss != null,
-      onDismiss:
-          (_isExpanded || widget.onDismiss != null) ? _handleEscape : null,
-      child: ListenableBuilder(
-        listenable: Listenable.merge(<Listenable>[
-          _openController,
-          _expandController,
-        ]),
-        builder: (context, _) {
-          final openT = _openController.value;
-          final expandT = _expandController.value.clamp(0.0, 1.0);
-          final scale = lerpDouble(0.84, 1.0, openT)!.clamp(0.5, 1.12);
-          final visibility = openT.clamp(0.0, 1.0);
+    return OverlayScrollNotificationBoundary(
+      child: OverlayEscapeScope(
+        active: _isExpanded || widget.onDismiss != null,
+        onDismiss:
+            (_isExpanded || widget.onDismiss != null) ? _handleEscape : null,
+        child: ListenableBuilder(
+          listenable: Listenable.merge(<Listenable>[
+            _openController,
+            _expandController,
+          ]),
+          builder: (context, _) {
+            final openT = _openController.value;
+            final expandT = _expandController.value.clamp(0.0, 1.0);
+            final scale = lerpDouble(0.84, 1.0, openT)!.clamp(0.5, 1.12);
+            final visibility = openT.clamp(0.0, 1.0);
 
-          final currentWidth =
-              lerpDouble(pillWidth, effectiveMenuWidth, expandT)!;
-          final currentHeight = lerpDouble(
-            GlassEditMenu.kPillHeight,
-            verticalHeight,
-            expandT,
-          )!;
-          final currentRadius = lerpDouble(
-            GlassEditMenu.kPillRadius,
-            GlassEditMenu.kMenuBorderRadius,
-            expandT,
-          )!;
+            final currentWidth =
+                lerpDouble(pillWidth, effectiveMenuWidth, expandT)!;
+            final currentHeight = lerpDouble(
+              GlassEditMenu.kPillHeight,
+              verticalHeight,
+              expandT,
+            )!;
+            final currentRadius = lerpDouble(
+              GlassEditMenu.kPillRadius,
+              GlassEditMenu.kMenuBorderRadius,
+              expandT,
+            )!;
 
-          final Widget body;
-          if (expandT <= 0.001) {
-            body = pillContent;
-          } else if (expandT >= 0.999) {
-            body = verticalContent;
-          } else {
-            final pillOpacity = (1.0 - expandT * 2.0).clamp(0.0, 1.0);
-            final menuOpacity = ((expandT - 0.35) / 0.65).clamp(0.0, 1.0);
-            final morphAlignment =
-                isRtl ? Alignment.topLeft : Alignment.topRight;
-            body = Stack(
-              fit: StackFit.expand,
-              clipBehavior: Clip.hardEdge,
-              children: [
-                if (pillOpacity > 0.0)
-                  Opacity(
-                    opacity: pillOpacity,
-                    child: ClipRect(
-                      child: OverflowBox(
-                        alignment: morphAlignment,
-                        minWidth: pillWidth,
-                        maxWidth: pillWidth,
-                        minHeight: GlassEditMenu.kPillHeight,
-                        maxHeight: GlassEditMenu.kPillHeight,
-                        child: pillContent,
+            final Widget body;
+            if (expandT <= 0.001) {
+              body = pillContent;
+            } else if (expandT >= 0.999) {
+              body = verticalContent;
+            } else {
+              final pillOpacity = (1.0 - expandT * 2.0).clamp(0.0, 1.0);
+              final menuOpacity = ((expandT - 0.35) / 0.65).clamp(0.0, 1.0);
+              final morphAlignment =
+                  isRtl ? Alignment.topLeft : Alignment.topRight;
+              body = Stack(
+                fit: StackFit.expand,
+                clipBehavior: Clip.hardEdge,
+                children: [
+                  if (pillOpacity > 0.0)
+                    Opacity(
+                      opacity: pillOpacity,
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: morphAlignment,
+                          minWidth: pillWidth,
+                          maxWidth: pillWidth,
+                          minHeight: GlassEditMenu.kPillHeight,
+                          maxHeight: GlassEditMenu.kPillHeight,
+                          child: pillContent,
+                        ),
                       ),
                     ),
-                  ),
-                if (menuOpacity > 0.0)
-                  Opacity(
-                    opacity: menuOpacity,
-                    child: ClipRect(
-                      child: OverflowBox(
-                        alignment: morphAlignment,
-                        minWidth: effectiveMenuWidth,
-                        maxWidth: effectiveMenuWidth,
-                        minHeight: 0.0,
-                        maxHeight: verticalHeight,
-                        child: verticalContent,
+                  if (menuOpacity > 0.0)
+                    Opacity(
+                      opacity: menuOpacity,
+                      child: ClipRect(
+                        child: OverflowBox(
+                          alignment: morphAlignment,
+                          minWidth: effectiveMenuWidth,
+                          maxWidth: effectiveMenuWidth,
+                          minHeight: 0.0,
+                          maxHeight: verticalHeight,
+                          child: verticalContent,
+                        ),
                       ),
                     ),
-                  ),
-              ],
-            );
-          }
+                ],
+              );
+            }
 
-          return CustomSingleChildLayout(
-            delegate: _GlassEditMenuLayoutDelegate(
-              anchors: widget.anchors,
-              topLimit: topLimit,
-              bottomLimit: bottomLimit,
-              leftLimit: mediaPadding.left + widget.edgePadding,
-              rightLimit:
-                  mediaSize.width - mediaPadding.right - widget.edgePadding,
-              verticalGap: widget.verticalGap,
-              pillWidth: pillWidth,
-              expandT: expandT,
-              isRtl: isRtl,
-            ),
-            child: TextFieldTapRegion(
-              child: Semantics(
-                container: true,
-                explicitChildNodes: true,
-                label: widget.semanticLabel ?? 'Edit menu',
-                child: Transform.scale(
-                  scale: scale,
-                  child: GlassBackdropGroup(
-                    enabled: false,
-                    child: GlassMaterializeScope(
-                      glassProgress: visibility,
-                      contentOpacity: visibility,
-                      contentSigma: (1.0 - visibility) * 2.0,
-                      child: SizedBox(
-                        width: currentWidth,
-                        height: currentHeight,
-                        child: AdaptiveGlass(
-                          shape: LiquidRoundedSuperellipse(
-                            borderRadius: currentRadius,
+            return CustomSingleChildLayout(
+              delegate: _GlassEditMenuLayoutDelegate(
+                anchors: widget.anchors,
+                topLimit: topLimit,
+                bottomLimit: bottomLimit,
+                leftLimit: mediaPadding.left + widget.edgePadding,
+                rightLimit:
+                    mediaSize.width - mediaPadding.right - widget.edgePadding,
+                verticalGap: widget.verticalGap,
+                pillWidth: pillWidth,
+                expandT: expandT,
+                isRtl: isRtl,
+              ),
+              child: TextFieldTapRegion(
+                child: Semantics(
+                  container: true,
+                  explicitChildNodes: true,
+                  label: widget.semanticLabel ?? 'Edit menu',
+                  child: Transform.scale(
+                    scale: scale,
+                    child: GlassBackdropGroup(
+                      enabled: false,
+                      child: GlassMaterializeScope(
+                        glassProgress: visibility,
+                        contentOpacity: visibility,
+                        contentSigma: (1.0 - visibility) * 2.0,
+                        child: SizedBox(
+                          width: currentWidth,
+                          height: currentHeight,
+                          child: AdaptiveGlass(
+                            shape: LiquidRoundedSuperellipse(
+                              borderRadius: currentRadius,
+                            ),
+                            settings: effectiveSettings,
+                            quality: effectiveQuality,
+                            useOwnLayer: true,
+                            child: body,
                           ),
-                          settings: effectiveSettings,
-                          quality: effectiveQuality,
-                          useOwnLayer: true,
-                          child: body,
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

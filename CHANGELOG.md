@@ -2,7 +2,19 @@
 
 ## Features
 
+- **Smooth boolean glass cutouts (`AdaptiveGlass.cutout`):** Added `AdaptiveGlass.cutout` for smoothly carving shapes (notches, liquid portals, docked-button cradles, or scroll-merging bridges) out of sibling shapes inside an `AdaptiveLiquidGlassLayer` / `LiquidGlassBlendGroup` on Impeller (`GlassQuality.premium`), preserving full refraction, chromatic aberration, and specular rim highlights along the carved contour. Degrades cleanly to a pass-through child on non-Impeller backends, `GlassQuality.minimal`, and outside a blend group, with zero overhead for groups without cutouts.
 - **Adaptive scroll-edge & `GlassAppBar` blur degradation (#674):** When `GlassAdaptiveScope` (`adaptiveQuality: true`) steps down to `GlassQuality.minimal`, `GlassScrollEdgeStyle.blur` automatically switches to `GlassScrollEdgeStyle.soft` without remounting scroll content. `GlassAppBar` also drops its scroll-under blur, yielding to `GlassScaffold`'s `.soft` fade under `automatic` or painting a translucent tint and hairline on standalone and explicit `fullBlur` bars.
+- **`GlassAppBar.scrollController` (#676):** Added an optional `scrollController` parameter to `GlassAppBar` and `GlassAppBar.pinned` (automatically using `largeTitleController.scrollController` when present) so scroll-under blur restores immediately over already-scrolled kept-alive views such as `IndexedStack` tabs and ignores sibling or nested scrollables.
+
+## Bug Fixes
+
+- **Clean frost and blur clipping around `AdaptiveGlass.cutout` curves:** Smooth-subtracted cutouts now clip frost and backdrop blur tightly to the blended silhouette rather than the unblended difference bounds, eliminating darkened or blurred edges outside carved curves on light, dark, and clear glass.
+- **Overlay scroll isolation for `GlassAppBar` (#676):** Opening or scrolling a `GlassMenu`, `GlassPopover`, `GlassTip`, or `GlassEditMenu` no longer wipes or triggers `GlassAppBar`'s scroll-under blur surface.
+- **Circular clip preservation after closing `GlassTabBarTrailingButton.menu` (#676):** Fixed an Impeller clipping regression where long-pressing a circular menu trigger button after opening and closing its menu once could paint its press highlight as an unclipped square outside the circle.
+- **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
+- **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
+- **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
+- **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
 
 ## Bug Fixes
 

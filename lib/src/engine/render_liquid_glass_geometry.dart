@@ -261,15 +261,36 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
   Path getPath(
     List<ShapeGeometry> geometries,
   ) {
-    final path = Path();
+    var hasCutout = false;
     for (final shape in geometries) {
-      path.addPath(
+      if (shape.isCutout) {
+        hasCutout = true;
+        break;
+      }
+    }
+    if (!hasCutout) {
+      final path = Path();
+      for (final shape in geometries) {
+        path.addPath(
+          shape.renderObject.getPath(),
+          Offset.zero,
+          matrix4: shape.shapeToGeometry?.storage,
+        );
+      }
+      return path;
+    }
+
+    final posPath = Path();
+    final cutPath = Path();
+    for (final shape in geometries) {
+      final target = shape.isCutout ? cutPath : posPath;
+      target.addPath(
         shape.renderObject.getPath(),
         Offset.zero,
         matrix4: shape.shapeToGeometry?.storage,
       );
     }
-    return path;
+    return Path.combine(PathOperation.difference, posPath, cutPath);
   }
 
   /// Whether the cached [geometry] still matches the current shapes and their
@@ -390,6 +411,7 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
       if (!identical(was.renderObject, shape.renderObject) ||
           was.shape != shape.shape ||
           was.glassContainsChild != shape.glassContainsChild ||
+          was.isCutout != shape.isCutout ||
           wasTransform == null ||
           transform == null) {
         return null;
@@ -406,7 +428,9 @@ abstract class RenderLiquidGlassGeometry extends RenderProxyBox {
           )) {
         return null;
       }
-      deepest = math.max(deepest, was.shapeBounds.shortestSide / 2);
+      if (!was.isCutout) {
+        deepest = math.max(deepest, was.shapeBounds.shortestSide / 2);
+      }
     }
     final scale = followed!.storage[0];
     // Absorb floating-point residuals from [Matrix4.tryInvert] when shapes
@@ -755,6 +779,7 @@ class ShapeGeometry {
     required this.glassContainsChild,
     required this.shapeBounds,
     this.shapeToGeometry,
+    this.isCutout = false,
   })  : rawCornerRadius = _getRadiusFromGlassShape(shape),
         rawBottomCornerRadius = _getBottomRadiusFromGlassShape(shape),
         rawShapeType = RawShapeType.fromLiquidGlassShape(shape);
@@ -815,6 +840,14 @@ class ShapeGeometry {
 
   final bool glassContainsChild;
 
+  /// Whether this shape acts as a smooth boolean cutout in the blend group.
+  final bool isCutout;
+
+  /// Signed shader type index: positive for additive shapes, negated for
+  /// subtractive cutouts (`sdf.glsl` `sceneSDF`).
+  double get signedShaderIndex =>
+      isCutout ? -rawShapeType.shaderIndex : rawShapeType.shaderIndex;
+
   /// Bounds in geometry-local coordinates (for painting)
   final Rect shapeBounds;
 
@@ -828,6 +861,7 @@ class ShapeGeometry {
         other.renderObject == renderObject &&
         other.shape == shape &&
         other.glassContainsChild == glassContainsChild &&
+        other.isCutout == isCutout &&
         other.shapeBounds == shapeBounds;
   }
 
@@ -836,6 +870,7 @@ class ShapeGeometry {
         renderObject,
         shape,
         glassContainsChild,
+        isCutout,
         shapeBounds,
       );
 }

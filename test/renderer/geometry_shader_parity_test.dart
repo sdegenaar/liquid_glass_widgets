@@ -199,5 +199,67 @@ void main() {
       // Far exterior outside arrow flank -> transparent
       expect(px(buf, w, 30, 20)[3], equals(0));
     });
+
+    test(
+        'smooth boolean subtraction (negative type cutouts) carves liquid bridge with continuous normals',
+        () async {
+      const w = 320;
+      const h = 240;
+      const blend = 36.0;
+      final buf = await renderGeometry(
+        width: w,
+        height: h,
+        thickness: 18.0,
+        blend: blend,
+        dpr: 2.0,
+        shapes: const [
+          // Slot 0: positive full-width glass sheet (type=3 roundrect)
+          [3.0, 160.0, 120.0, 320.0, 320.0, 0.0, 0.0],
+          // Slot 1: left horizontal capsule cutout (type=-3) protruding to x=100
+          [-3.0, 10.0, 120.0, 180.0, 44.0, 22.0, 22.0],
+          // Slot 2: right horizontal capsule cutout (type=-3) protruding to x=220
+          [-3.0, 310.0, 120.0, 180.0, 44.0, 22.0, 22.0],
+        ],
+      );
+
+      // 1. Center bridge (x=160, y=120) between the two cutouts must be solid glass.
+      expect(px(buf, w, 160, 120)[3], equals(255));
+      // 2. Top & bottom slabs (x=160, y=30 and y=210) must be solid flat glass.
+      expect(px(buf, w, 160, 30)[3], equals(255));
+      expect(px(buf, w, 160, 210)[3], equals(255));
+      // 3. Inside left & right carved teardrop pockets must be transparent.
+      expect(px(buf, w, 40, 120)[3], equals(0));
+      expect(px(buf, w, 280, 120)[3], equals(0));
+      // 4. Glass rim right past left teardrop apex (x=104, y=120) must have
+      //    outward normal pointing LEFT into the void (nx < 0 -> R < 115).
+      final leftApexRim = px(buf, w, 104, 120);
+      expect(leftApexRim[3], equals(255));
+      expect(leftApexRim[0], lessThan(115));
+      // 5. Glass rim right past right teardrop apex (x=216, y=120) must have
+      //    outward normal pointing RIGHT into the void (nx > 0 -> R > 140).
+      final rightApexRim = px(buf, w, 216, 120);
+      expect(rightApexRim[3], equals(255));
+      expect(rightApexRim[0], greaterThan(140));
+      // 6. Smooth fillet corner at (x=10, y=90) — carved away into rounded corner
+      //    (above y=98 flat cutout top, near x=0 wall -> alpha < 255).
+      expect(px(buf, w, 4, 92)[3], lessThan(128));
+    });
+
+    test('solo cutout shape without any positive shape renders transparent',
+        () async {
+      const w = 120;
+      const h = 120;
+      final buf = await renderGeometry(
+        width: w,
+        height: h,
+        thickness: 16.0,
+        blend: 20.0,
+        dpr: 2.0,
+        shapes: const [
+          [-3.0, 60.0, 60.0, 60.0, 60.0, 16.0, 16.0],
+        ],
+      );
+      expect(px(buf, w, 60, 60)[3], equals(0));
+    });
   });
 }

@@ -213,6 +213,8 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
       return ClipRect(
         child: BackdropFilter(
           backdropGroupKey: widget.backdropKey,
+          // Replace, as on the shader path; see _RenderProgressiveBlur.paint.
+          blendMode: BlendMode.src,
           filter: ui.ImageFilter.blur(
             sigmaX: widget.maxSigma * 0.6,
             sigmaY: widget.maxSigma * 0.6,
@@ -1040,8 +1042,13 @@ class _RenderProgressiveBlur extends RenderProxyBox
       _cachedClip = clip;
     }
 
+    // The blurred copy replaces what is under it. In a layer that starts out
+    // transparent (a clip with antiAliasWithSaveLayer, as modal sheets use) the
+    // blur of text is translucent, and drawn over the text it left the sharp
+    // glyphs visible.
     final blur = (_blur.layer ??= BackdropFilterLayer())
       ..backdropKey = _backdropKey
+      ..blendMode = BlendMode.src
       ..filter = filter;
     // `super.paint` pushes the tracking layer and paints the child.
     context.pushLayer(blur, super.paint, offset);

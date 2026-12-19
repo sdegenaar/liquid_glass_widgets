@@ -260,6 +260,14 @@ float smoothUnion(float d1, float d2, float k) {
     return min(d1, d2) - e * e * 0.25 / max(k, 1e-5);
 }
 
+// Branchless smooth boolean subtraction: carves dCut out of dPos with a
+// smooth fillet of radius k (equivalent to smoothMax(dPos, -dCut, k)).
+// When k=0: e=0, result = max(dPos, -dCut) identically.
+float smoothSubtraction(float dPos, float dCut, float k) {
+    float e = max(k - abs(dPos + dCut), 0.0);
+    return max(dPos, -dCut) + e * e * 0.25 / max(k, 1e-5);
+}
+
 // ── Shape distance + unit outward normal helpers ──────────────────────────────
 // Returns vec3(signedDistance, normal.x, normal.y) for O(N) 2-nearest
 // normal-weighted metaball smooth-union (CoreAnimation CASDFLayer law:
@@ -380,6 +388,7 @@ vec2 nativePlatterNormal(
 // writes rBottom == rTop), so this dispatch is back-compat: routing through
 // `sdfRRectAsym` with equal radii is bit-identical to `sdfRRect`.
 float getShapeSDF(float type, vec2 p, vec2 center, vec2 size, float rTop, float rBottom) {
+    if (type < 0.0) return 1e9;
     if      (type == 1.0) return sdfSquircleAsym(p - center, size / 2.0, rTop, rBottom);
     else if (type == 2.0) return sdfEllipse  (p - center, size / 2.0);
     else if (type == 3.0) return sdfRRectAsym(p - center, size / 2.0, rTop, rBottom);
@@ -474,26 +483,54 @@ float sdf0(vec2 p) { return SDF_SHAPE_N(0); }
     if ((S).x < near1.x) { near2 = near1; near1 = (S); } \
     else if ((S).x < near2.x) { near2 = (S); }
 
+#define TRACK_CUT2(S) \
+    if ((S).x < cut1.x) { cut2 = cut1; cut1 = (S); } \
+    else if ((S).x < cut2.x) { cut2 = (S); }
+
 float sceneSDF(vec2 p, int n, float k) {
     if (n <= 0) return 1e9;
     if (n == 1) return sdf0(p);
 
     vec3 near1 = vec3(1e9, 0.0, 1.0);
     vec3 near2 = vec3(1e9, 0.0, 1.0);
+    vec3 cut1 = vec3(1e9, 0.0, 1.0);
+    vec3 cut2 = vec3(1e9, 0.0, 1.0);
+    bool hasCut = false;
 
     for (int i = 0; i < LGR_SDF_LOOP_MAX; ++i) {
         if (i >= n) break;
         SdfShape shape = shapeAt(i);
-        vec3 candidate = getShapeSDFGrad(shape.type, p, shape.center,
+        bool isCut = shape.type < 0.0;
+        vec3 candidate = getShapeSDFGrad(abs(shape.type), p, shape.center,
                                          shape.size, shape.rTop, shape.rBottom);
-        TRACK_NEAR2(candidate);
+        if (isCut) {
+            hasCut = true;
+            TRACK_CUT2(candidate);
+        } else {
+            TRACK_NEAR2(candidate);
+        }
     }
 
-    if (k <= 0.0) return near1.x;
-    float normalWeight = clamp(0.5 * (1.0 - dot(near1.yz, near2.yz)), 0.0, 1.0);
-    // Smoothly revert to isotropic k when shapes overlap deeply so interior
-    // medial-axis normal flips never introduce creases in finite-difference normals.
-    float exteriorGate = smoothstep(-k, 0.0, max(near1.x, near2.x));
-    float effectiveWeight = mix(1.0, normalWeight, exteriorGate);
-    return smoothUnion(near1.x, near2.x, k * effectiveWeight);
+    if (!hasCut) {
+        if (k <= 0.0) return near1.x;
+        float normalWeight = clamp(0.5 * (1.0 - dot(near1.yz, near2.yz)), 0.0, 1.0);
+        // Smoothly revert to isotropic k when shapes overlap deeply so interior
+        // medial-axis normal flips never introduce creases in finite-difference normals.
+        float exteriorGate = smoothstep(-k, 0.0, max(near1.x, near2.x));
+        float effectiveWeight = mix(1.0, normalWeight, exteriorGate);
+        return smoothUnion(near1.x, near2.x, k * effectiveWeight);
+    }
+
+    if (near1.x > 1e8) return 1e9;
+    if (k <= 0.0) return max(near1.x, -cut1.x);
+
+    float posNW = clamp(0.5 * (1.0 - dot(near1.yz, near2.yz)), 0.0, 1.0);
+    float posGate = smoothstep(-k, 0.0, max(near1.x, near2.x));
+    float dPos = smoothUnion(near1.x, near2.x, k * mix(1.0, posNW, posGate));
+
+    float cutNW = clamp(0.5 * (1.0 - dot(cut1.yz, cut2.yz)), 0.0, 1.0);
+    float cutGate = smoothstep(-k, 0.0, max(cut1.x, cut2.x));
+    float dCut = smoothUnion(cut1.x, cut2.x, k * mix(1.0, cutNW, cutGate));
+
+    return smoothSubtraction(dPos, dCut, k);
 }
