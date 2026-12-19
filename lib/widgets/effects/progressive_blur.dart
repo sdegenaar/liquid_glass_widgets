@@ -155,6 +155,20 @@ class ProgressiveBlur extends StatefulWidget {
     // resolve.
     const path = 'packages/liquid_glass_widgets/shaders/progressive_blur.frag';
     const testPath = 'shaders/progressive_blur.frag';
+    // The half-resolution program is only ever used where shader filters
+    // exist. It loads alongside the main one so that it adds no start-up time.
+    final half = ui.ImageFilter.isShaderFilterSupported
+        ? _loadProgram(
+            'packages/liquid_glass_widgets/shaders/'
+                'progressive_blur_half_resolution.frag',
+            'shaders/progressive_blur_half_resolution.frag',
+          ).then<ui.FragmentProgram?>((program) => program,
+            onError: (Object e) {
+            // Without it the blur is computed at full resolution throughout.
+            debugPrint('progressive_blur_half_resolution.frag load failed: $e');
+            return null;
+          })
+        : Future<ui.FragmentProgram?>.value();
     try {
       _program = await _loadProgram(path, testPath);
     } catch (e) {
@@ -165,16 +179,7 @@ class ProgressiveBlur extends StatefulWidget {
       );
       return;
     }
-    try {
-      _halfResolutionProgram = await _loadProgram(
-        'packages/liquid_glass_widgets/shaders/'
-            'progressive_blur_half_resolution.frag',
-        'shaders/progressive_blur_half_resolution.frag',
-      );
-    } catch (e) {
-      // Without it the blur is computed at full resolution throughout.
-      debugPrint('progressive_blur_half_resolution.frag load failed: $e');
-    }
+    _halfResolutionProgram = await half;
   }
 
   static Future<ui.FragmentProgram> _loadProgram(
@@ -863,10 +868,14 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // texels. With an odd size the last texel is half content and half
     // nothing, and no tap may read it. Only the size of the root pass is
     // known: an enclosing pass is sized by the engine, and there the blur
-    // stays at full resolution.
+    // stays at full resolution. It also stays at full resolution while an
+    // ancestor scales, rotates or skews the strip (a route being pushed back,
+    // a hero zoom, a FittedBox) or filters it through a transform: the
+    // half-resolution texels are laid out along the pixels of the pass, which
+    // the strip then no longer follows.
     Offset passSizePx = const Offset(_kUnboundedClipPx, _kUnboundedClipPx);
     var wholeTexelsPx = passSizePx;
-    if (passRect == null) {
+    if (passRect == null && filterTransform == null && _isOnlyTranslated()) {
       RenderObject? node = parent;
       while (node != null && node is! RenderView) {
         node = node.parent;
@@ -881,6 +890,22 @@ class _RenderProgressiveBlur extends RenderProxyBox
       }
     }
     return (originPx, clip, passSizePx, wholeTexelsPx);
+  }
+
+  /// Whether a logical pixel of this strip is a logical pixel of the view:
+  /// no ancestor scales, rotates or skews it.
+  bool _isOnlyTranslated() {
+    final transform = getTransformTo(null);
+    final origin = MatrixUtils.transformPoint(transform, Offset.zero);
+    final x =
+        MatrixUtils.transformPoint(transform, const Offset(1, 0)) - origin;
+    final y =
+        MatrixUtils.transformPoint(transform, const Offset(0, 1)) - origin;
+    const tolerance = 1e-6;
+    return (x.dx - 1).abs() < tolerance &&
+        x.dy.abs() < tolerance &&
+        y.dx.abs() < tolerance &&
+        (y.dy - 1).abs() < tolerance;
   }
 
   /// Intersects enclosing clip ancestors inside the current backdrop pass so
@@ -1162,7 +1187,7 @@ class _RenderProgressiveBlur extends RenderProxyBox
     final halfH = _halfHShader;
     final halfV = _halfVShader;
     final edge = _edgeShader;
-    final split = ProgressiveBlur.debugHalfResolution &&
+    final wanted = ProgressiveBlur.debugHalfResolution &&
         halfH != null &&
         halfV != null &&
         edge != null &&
@@ -1177,7 +1202,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
     final extent = vertical ? size.height : size.width;
     var strongPart = Offset.zero & size;
     var edgePart = Rect.zero;
-    if (split) {
+    var tooShort = false;
+    if (wanted) {
       // Length of the part whose sigma is at least the threshold, ending on an
       // even pixel of the pass so that it covers whole half-resolution texels.
       final g = 1 -
@@ -1203,7 +1229,19 @@ class _RenderProgressiveBlur extends RenderProxyBox
           : Rect.fromLTRB(cut, 0, size.width, size.height);
       strongPart = strongFirst ? before : after;
       edgePart = strongFirst ? after : before;
+      // The cut lands on an even pixel, so a very short strip can leave one
+      // part with nothing in it. A layer for no pixels is not worth pushing,
+      // and the whole strip is then one pass as before.
+      final shortest = 2 / dpr - 1e-6;
+      final strongLength = vertical ? strongPart.height : strongPart.width;
+      final edgeLength = vertical ? edgePart.height : edgePart.width;
+      if (strongLength < shortest || edgeLength < shortest) {
+        tooShort = true;
+        strongPart = Offset.zero & size;
+        edgePart = Rect.zero;
+      }
     }
+    final split = wanted && !tooShort;
 
     if (_cachedFilter == null ||
         _cachedSplit != split ||

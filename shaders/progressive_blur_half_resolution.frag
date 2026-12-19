@@ -170,6 +170,10 @@ vec4 blurBothAxes(vec2 fragPx, float sigma, vec2 safeMin, vec2 safeMax,
   uvOrigin.y = 1.0 - uvOrigin.y;
   uvScale.y = -uvScale.y;
 #endif
+  // The rows this column may read. They are the same for every tap.
+  vec2 rows = corners
+      ? columnLimits(centre.x, safeMin, safeMax, cornerAaInset)
+      : vec2(safeMin.y, safeMax.y);
   vec4 acc = vec4(0.0);
   float wsum = 0.0;
   for (int jj = 0; jj <= 2 * kMaxPairs; jj++) {
@@ -190,9 +194,6 @@ vec4 blurBothAxes(vec2 fragPx, float sigma, vec2 safeMin, vec2 safeMax,
       wa = 1.0;
       wb = 0.0;
     }
-    vec2 rows = corners
-        ? columnLimits(centre.x, safeMin, safeMax, cornerAaInset)
-        : vec2(safeMin.y, safeMax.y);
     wa *= step(rows.x, ya) * step(ya, rows.y);
     wb *= step(rows.x, yb) * step(yb, rows.y);
     float wy = wa + wb;

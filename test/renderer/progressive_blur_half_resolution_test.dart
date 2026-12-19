@@ -70,6 +70,8 @@ void main() {
     double scroll = 0,
     Offset inset = Offset.zero,
     bool ownPass = false,
+    double scale = 1,
+    double strip = _strip,
   }) {
     final vertical = direction == ProgressiveBlurDirection.topToBottom ||
         direction == ProgressiveBlurDirection.bottomToTop;
@@ -90,13 +92,16 @@ void main() {
             ProgressiveBlurDirection.rightToLeft => Alignment.centerRight,
           },
           child: SizedBox(
-            width: vertical ? double.infinity : _strip,
-            height: vertical ? _strip : double.infinity,
+            width: vertical ? double.infinity : strip,
+            height: vertical ? strip : double.infinity,
             child: ProgressiveBlur(direction: direction),
           ),
         ),
       ],
     );
+    if (scale != 1) {
+      content = Transform.scale(scale: scale, child: content);
+    }
     if (ownPass) {
       content = BackdropFilter(
         filter: ui.ImageFilter.blur(sigmaX: 0.01, sigmaY: 0.01),
@@ -334,6 +339,61 @@ void main() {
           compare(full, half, size, stripRect(direction, size, dpr));
       expect(psnr, double.infinity);
       expect(outside, 0);
+    },
+  );
+
+  // The half-resolution texels follow the pixels of the pass. A strip that an
+  // ancestor scales (a route pushed back behind a sheet, a hero zoom) no
+  // longer does, so it is blurred as one pass at full resolution.
+  testWidgets(
+    'keeps the full resolution under a scaled ancestor',
+    skip: skip,
+    (tester) async {
+      const dpr = 3.0;
+      const size = Size(1176, 1803);
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.runAsync(ProgressiveBlur.preload);
+      ProgressiveBlur.debugEveryTexel = false;
+
+      const direction = ProgressiveBlurDirection.topToBottom;
+      Widget build(GlobalKey root) => scene(root, direction, scale: 0.9);
+      final full = await capture(tester, build, halfResolution: false);
+      final half = await capture(tester, build, halfResolution: true);
+      expect(backdropLayers(tester), 1);
+      final (psnr, _) =
+          compare(full, half, size, stripRect(direction, size, dpr));
+      expect(psnr, double.infinity);
+    },
+  );
+
+  // The cut between the two parts lands on an even pixel. In a strip of a
+  // pixel or two that leaves one part empty, and no layer is pushed for it.
+  testWidgets(
+    'draws a strip too short to split as one layer',
+    skip: skip,
+    (tester) async {
+      const dpr = 3.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(1176, 1803);
+      addTearDown(tester.view.reset);
+      await tester.runAsync(ProgressiveBlur.preload);
+
+      for (final strip in [1 / 3, 2 / 3, 1.0, 4 / 3]) {
+        for (final direction in ProgressiveBlurDirection.values) {
+          await capture(
+            tester,
+            (root) => scene(root, direction, strip: strip),
+            halfResolution: true,
+          );
+          expect(
+            backdropLayers(tester),
+            1,
+            reason: '$direction, strip of $strip',
+          );
+        }
+      }
     },
   );
 }
