@@ -29,6 +29,7 @@
 precision highp float;
 
 #include <flutter/runtime_effect.glsl>
+#include "gles_compat.glsl"
 
 // Slots 0-1: uSize — size of the filtered texture in physical pixels. Set by
 // the engine.
@@ -101,6 +102,10 @@ vec4 sampleLensUV(vec2 source, vec2 uv, float aaScale) {
     if (sourceMask <= 0.0) {
         return vec4(0.0);
     }
+    // Flutter's older GLES render targets have a bottom-left texture origin.
+    #ifdef LGR_GLES_FLIP_SAMPLE_Y
+        uv.y = 1.0 - uv.y;
+    #endif
     return texture(uTexture, clamp(uv, vec2(0.0), vec2(1.0))) * sourceMask;
 }
 
