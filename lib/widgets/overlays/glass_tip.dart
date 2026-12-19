@@ -14,6 +14,7 @@ import '../../src/utils/glass_localizations.dart';
 import '../../src/widgets/overlays/arrowed_popover_chrome.dart';
 import '../../src/widgets/overlays/arrowed_popover_layout.dart';
 import '../../src/widgets/overlays/overlay_escape_scope.dart';
+import '../../src/widgets/overlays/overlay_scroll_boundary.dart';
 import '../../src/widgets/overlays/overlay_semantics_host.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
@@ -988,7 +989,7 @@ class _GlassTipState extends State<GlassTip>
       overlayLocation: widget.useRootOverlay
           ? OverlayChildLocation.rootOverlay
           : OverlayChildLocation.nearestOverlay,
-      overlayChildBuilder: _buildPopoverOverlay,
+      overlayChildBuilder: _buildBoundedPopoverOverlay,
       child: widget.child!,
     );
   }
@@ -1143,6 +1144,12 @@ class _GlassTipState extends State<GlassTip>
   }
 
   // ── Popover Tip overlay build ──────────────────────────────────────────────
+
+  Widget _buildBoundedPopoverOverlay(BuildContext context) {
+    return OverlayScrollNotificationBoundary(
+      child: _buildPopoverOverlay(context),
+    );
+  }
 
   Widget _buildPopoverOverlay(BuildContext context) {
     if (_anchorSize == null) return const SizedBox.shrink();
