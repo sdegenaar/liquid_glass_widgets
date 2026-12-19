@@ -11,14 +11,11 @@
 - **Clean frost and blur clipping around `AdaptiveGlass.cutout` curves:** Smooth-subtracted cutouts now clip frost and backdrop blur tightly to the blended silhouette rather than the unblended difference bounds, eliminating darkened or blurred edges outside carved curves on light, dark, and clear glass.
 - **Overlay scroll isolation for `GlassAppBar` (#676):** Opening or scrolling a `GlassMenu`, `GlassPopover`, `GlassTip`, or `GlassEditMenu` no longer wipes or triggers `GlassAppBar`'s scroll-under blur surface.
 - **Circular clip preservation after closing `GlassTabBarTrailingButton.menu` (#676):** Fixed an Impeller clipping regression where long-pressing a circular menu trigger button after opening and closing its menu once could paint its press highlight as an unclipped square outside the circle.
+- **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
 - **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
 - **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
 - **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
 - **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
-
-## Bug Fixes
-
-- **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
 
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
