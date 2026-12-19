@@ -154,6 +154,31 @@ class AdaptiveGlass extends StatelessWidget {
     );
   }
 
+  /// Static helper that registers a smooth boolean cutout inside an enclosing
+  /// [AdaptiveLiquidGlassLayer] / [LiquidGlassBlendGroup].
+  ///
+  /// On Impeller with [GlassQuality.premium], [shape] is smoothly subtracted
+  /// from the group's positive glass shapes in the SDF geometry pass
+  /// (`smoothMax(dPos, -dCut, blend)`), giving the carved edge full Snell's-law
+  /// refraction, chromatic dispersion, and specular Fresnel highlights.
+  ///
+  /// On non-Impeller backends (Skia/Web), non-premium tiers, or outside a
+  /// [LiquidGlassBlendGroup], this renders [child] directly without painting a
+  /// glass surface.
+  static Widget cutout({
+    required LiquidShape shape,
+    Widget child = const SizedBox.shrink(),
+    GlassQuality quality = GlassQuality.premium,
+    Key? key,
+  }) {
+    return _AdaptiveGlassCutout(
+      key: key,
+      shape: shape,
+      quality: quality,
+      child: child,
+    );
+  }
+
   /// Static helper that renders an iOS 26 vibrancy fill for nested glass.
   ///
   /// Returns a [_VibrancyFill]: a translucent tinted surface with specular rim
@@ -1351,4 +1376,30 @@ LiquidGlassSettings _withoutNativeMaterial(LiquidGlassSettings settings) {
         (settings.ambientStrength + settings.bodyShade.clamp(0.0, 1.0))
             .clamp(0.0, 1.0),
   );
+}
+
+class _AdaptiveGlassCutout extends StatelessWidget {
+  const _AdaptiveGlassCutout({
+    required this.shape,
+    required this.quality,
+    required this.child,
+    super.key,
+  });
+
+  final LiquidShape shape;
+  final GlassQuality quality;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final canUsePremiumShader = !kIsWeb &&
+        quality == GlassQuality.premium &&
+        AdaptiveGlass._canUseImpeller;
+    if (!canUsePremiumShader) return child;
+    if (LiquidGlassBlendGroup.maybeOf(context) == null) return child;
+    return LiquidGlass.cutout(
+      shape: shape,
+      child: child,
+    );
+  }
 }
