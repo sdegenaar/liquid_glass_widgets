@@ -248,5 +248,51 @@ void main() {
       await tester.pumpAndSettle();
       expect(ro.maybeRebuildGeometry()?.shapes.length, 2);
     });
+
+    testWidgets(
+        'AdaptiveGlass.cutout degrades cleanly outside Impeller and registers cutout inside blend group',
+        (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: AdaptiveLiquidGlassLayer(
+            quality: GlassQuality.premium,
+            blendAmount: 32,
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: AdaptiveGlass.grouped(
+                    shape: const LiquidRoundedRectangle(borderRadius: 0),
+                    quality: GlassQuality.premium,
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+                Positioned(
+                  left: -40,
+                  top: 100,
+                  width: 140,
+                  height: 44,
+                  child: AdaptiveGlass.cutout(
+                    shape: const LiquidRoundedRectangle(borderRadius: 22),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+
+      if (!ImageFilter.isShaderFilterSupported) return;
+      final ro = tester.renderObject<RenderLiquidGlassBlendGroup>(
+        find.byType(LiquidGlassBlendGroup),
+      );
+      final (bounds, shapes, _) = ro.gatherShapeData();
+      expect(shapes.length, 2);
+      expect(shapes.where((s) => s.isCutout).length, 1);
+      // Cutout extending to x=-40 must NOT expand the group matte bounds leftward.
+      expect(bounds.left, greaterThan(-20));
+    });
   });
 }

@@ -11,6 +11,7 @@
 //   - Normal computed via dFdx/dFdy on the SDF field for accurate blend zones.
 //   - MAX_SHAPES reduced from 64 to 16 to fit Impeller uniform buffer limits.
 //   - Native iOS 27 edge (uNativeEdge) under a rim outline.
+//   - Smooth boolean subtraction cutouts via negative shape type in sdf.glsl.
 //
 // Geometry precomputation shader for blended liquid glass shapes
 // This shader pre-computes the surface normal and encodes it into a texture.

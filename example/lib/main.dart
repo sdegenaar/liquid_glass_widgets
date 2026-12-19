@@ -35,6 +35,8 @@ import 'package:liquid_glass_widgets_example/demos/tab_bar_menu_demo.dart'
     show TabBarMenuDemoPage;
 import 'package:liquid_glass_widgets_example/demos/lists_pickers_and_nav_demo.dart'
     show ListsPickersAndNavDemoPage;
+import 'package:liquid_glass_widgets_example/demos/timetable_liquid_merge_demo.dart'
+    show TimetableLiquidMergeDemo;
 import 'package:liquid_glass_widgets_example/pages/containers_page.dart';
 import 'package:liquid_glass_widgets_example/pages/feedback_page.dart';
 import 'package:liquid_glass_widgets_example/pages/input_page.dart';
@@ -681,6 +683,19 @@ class _DemosTab extends StatelessWidget {
                       Color(0xFF007AFF),
                     ],
                     destination: const AppleMailHomeScreen(),
+                  ),
+                  SizedBox(height: 14),
+
+                  _LargeDemoCard(
+                    title: 'Liquid Timetable',
+                    subtitle:
+                        'GPU SDF scroll-merge (AdaptiveGlass.cutout), progressive blur bar, swipe actions & morph sheet',
+                    icon: CupertinoIcons.calendar_today,
+                    gradient: const [
+                      Color(0xFF1F2B6C),
+                      Color(0xFFF0544F),
+                    ],
+                    destination: const TimetableLiquidMergeDemo(),
                   ),
                   SizedBox(height: 14),
 

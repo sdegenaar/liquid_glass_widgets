@@ -49,6 +49,7 @@ class LiquidGlass extends StatelessWidget {
     this.clipBehavior = Clip.hardEdge,
     super.key,
   })  : grouped = false,
+        isCutout = false,
         blendGroupLink = null,
         clipExpansion = EdgeInsets.zero,
         shadows = const <BoxShadow>[],
@@ -73,6 +74,26 @@ class LiquidGlass extends StatelessWidget {
         shadows = const <BoxShadow>[],
         _captureImage = null,
         _captureOriginInScreenSpace = Offset.zero,
+        isCutout = false,
+        grouped = true;
+
+  /// Creates a smooth boolean cutout inside a [LiquidGlassBlendGroup].
+  ///
+  /// Carves [shape] out of the positive glass shapes in the enclosing blend
+  /// group using GPU SDF smooth subtraction. Does not paint glass content.
+  const LiquidGlass.cutout({
+    required this.shape,
+    this.child = const SizedBox.shrink(),
+    this.blendGroupLink,
+    super.key,
+  })  : ownLayerConfig = null,
+        clipExpansion = EdgeInsets.zero,
+        shadows = const <BoxShadow>[],
+        _captureImage = null,
+        _captureOriginInScreenSpace = Offset.zero,
+        glassContainsChild = false,
+        clipBehavior = Clip.none,
+        isCutout = true,
         grouped = true;
 
   /// Creates a new [LiquidGlass] that creates its own [LiquidGlassLayer].
@@ -97,6 +118,7 @@ class LiquidGlass extends StatelessWidget {
   })  : ownLayerConfig = settings,
         _captureImage = captureImage,
         _captureOriginInScreenSpace = captureOriginInScreenSpace,
+        isCutout = false,
         grouped = false;
 
   /// The child of this widget.
@@ -127,6 +149,10 @@ class LiquidGlass extends StatelessWidget {
 
   /// Whether this glass is part of a blend group.
   final bool grouped;
+
+  /// Whether this shape acts as a smooth boolean cutout inside a
+  /// [LiquidGlassBlendGroup].
+  final bool isCutout;
 
   /// The link to this glass's blend group if it is part of one.
   final GlassGroupLink? blendGroupLink;
@@ -229,21 +255,24 @@ class LiquidGlass extends StatelessWidget {
       shape: shape,
       glassContainsChild: glassContainsChild,
       glassVisible: isGlassVisible,
-      child: ClipPath(
-        clipper: ShapeBorderClipper(shape: shape),
-        clipBehavior: clipBehavior,
-        // [LOCAL PATCH]: the materialize content channel — a lagged fade and
-        // gaussian blur so the icon sharpens after the glass has resolved.
-        // The visibility Opacity below it already tracks the glass channel,
-        // because `settings` comes from the (possibly transformed) scope.
-        child: GlassMaterializeScope.wrapContent(
-          context,
-          Opacity(
-            opacity: settings.visibility.clamp(0, 1),
-            child: child,
-          ),
-        ),
-      ),
+      isCutout: isCutout,
+      child: isCutout
+          ? child
+          : ClipPath(
+              clipper: ShapeBorderClipper(shape: shape),
+              clipBehavior: clipBehavior,
+              // [LOCAL PATCH]: the materialize content channel — a lagged fade and
+              // gaussian blur so the icon sharpens after the glass has resolved.
+              // The visibility Opacity below it already tracks the glass channel,
+              // because `settings` comes from the (possibly transformed) scope.
+              child: GlassMaterializeScope.wrapContent(
+                context,
+                Opacity(
+                  opacity: settings.visibility.clamp(0, 1),
+                  child: child,
+                ),
+              ),
+            ),
     );
   }
 }
@@ -255,6 +284,7 @@ class _RawLiquidGlass extends SingleChildRenderObjectWidget {
     required this.glassContainsChild,
     required this.blendGroupLink,
     required this.glassVisible,
+    required this.isCutout,
   });
 
   final LiquidShape shape;
@@ -265,6 +295,8 @@ class _RawLiquidGlass extends SingleChildRenderObjectWidget {
 
   final bool glassVisible;
 
+  final bool isCutout;
+
   @override
   RenderObject createRenderObject(BuildContext context) {
     return RenderLiquidGlass(
@@ -272,6 +304,7 @@ class _RawLiquidGlass extends SingleChildRenderObjectWidget {
       glassContainsChild: glassContainsChild,
       blendGroupLink: blendGroupLink,
       glassVisible: glassVisible,
+      isCutout: isCutout,
     );
   }
 
@@ -284,7 +317,8 @@ class _RawLiquidGlass extends SingleChildRenderObjectWidget {
       ..shape = shape
       ..glassContainsChild = glassContainsChild
       ..blendGroupLink = blendGroupLink
-      ..glassVisible = glassVisible;
+      ..glassVisible = glassVisible
+      ..isCutout = isCutout;
   }
 }
 
@@ -295,8 +329,10 @@ class RenderLiquidGlass extends RenderProxyBox
     required bool glassContainsChild,
     required GlassGroupLink? blendGroupLink,
     bool glassVisible = true,
+    bool isCutout = false,
   })  : _shape = shape,
         _glassVisible = glassVisible,
+        _isCutout = isCutout,
         _glassContainsChild = glassContainsChild,
         _blendGroupLink = blendGroupLink;
 
@@ -324,6 +360,15 @@ class RenderLiquidGlass extends RenderProxyBox
     if (_glassVisible == value) return;
     _glassVisible = value;
     if (!value) transformLayerHandle.layer = null;
+    if (attached) _updateBlendGroupLink();
+    markNeedsPaint();
+  }
+
+  bool _isCutout;
+  bool get isCutout => _isCutout;
+  set isCutout(bool value) {
+    if (_isCutout == value) return;
+    _isCutout = value;
     if (attached) _updateBlendGroupLink();
     markNeedsPaint();
   }
