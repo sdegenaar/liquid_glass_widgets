@@ -178,6 +178,7 @@ class GlassAppBar extends StatelessWidget
     this.backdropTint,
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
+    this.scrollController,
     this.toolbarHeight = 44.0,
     this.padding = const EdgeInsets.symmetric(horizontal: 8),
     this.buttonSettings,
@@ -241,6 +242,7 @@ class GlassAppBar extends StatelessWidget
     this.backdropTint,
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
+    this.scrollController,
     this.toolbarHeight = 44.0,
     EdgeInsetsGeometry? padding,
     this.buttonSettings,
@@ -357,12 +359,30 @@ class GlassAppBar extends StatelessWidget
   final BorderSide? bottomBorder;
 
   /// Predicate filtering which [ScrollNotification]s drive
-  /// [automaticSurfaceVisibility].
+  /// [automaticSurfaceVisibility] when neither [scrollController] nor
+  /// [largeTitleController] is provided.
   ///
   /// Defaults to [defaultScrollNotificationPredicate] (`notification.depth == 0`).
   /// Override when wrapping the body in a nested scroll container such as a
-  /// `TabBarView` or `NestedScrollView`.
+  /// `TabBarView` or `NestedScrollView`, or supply [scrollController] directly
+  /// to bind the bar to a specific [Scrollable].
   final ScrollNotificationPredicate notificationPredicate;
+
+  /// Optional [ScrollController] that drives [GlassAppBarSurfaceStyle.fullBlur]
+  /// when [automaticSurfaceVisibility] is `true`.
+  ///
+  /// When provided (or when [largeTitleController] is provided, whose
+  /// [GlassLargeTitleController.scrollController] is used by default), the
+  /// scroll-under surface reads the controller's live scroll extent immediately
+  /// on mount and update — restoring the blurred bar on frame 0 when remounting
+  /// over an already-scrolled view (such as kept-alive [IndexedStack] tabs) —
+  /// and ignores scroll notifications from unrelated scrollables (sibling tabs,
+  /// nested lists, or overlays).
+  ///
+  /// When both [scrollController] and [largeTitleController] are `null`, the
+  /// bar observes the enclosing [ScrollNotificationObserver] filtered by
+  /// [notificationPredicate].
+  final ScrollController? scrollController;
 
   /// The height of the toolbar row (excluding [bottom]).
   ///
@@ -678,6 +698,9 @@ class GlassAppBar extends StatelessWidget
           GlassScaffoldTopEdgePolicy.suppressesAutomaticFullBlurOf(context),
     );
 
+    final ScrollController? effectiveScrollController =
+        scrollController ?? largeTitleController?.scrollController;
+
     // Coordinate the optional iOS 27 scroll-under blurred surface with the
     // bar's GlassBackdropGroup and scoped Pass-1 hoisting: at scroll offset 0
     // (or non-fullBlur styles) bar buttons join an enclosing GlassScaffold
@@ -693,6 +716,7 @@ class GlassAppBar extends StatelessWidget
       backdropTint: backdropTint,
       bottomBorder: bottomBorder,
       notificationPredicate: notificationPredicate,
+      scrollController: effectiveScrollController,
       groupBackdrop: groupBackdrop,
       hasOpaqueBackground: backgroundColor.a > 0,
       content: content,

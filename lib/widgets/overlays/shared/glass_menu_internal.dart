@@ -2365,16 +2365,18 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     //
     // Escape does what a barrier tap does (see OverlayEscapeScope), so a menu
     // without a barrier leaves it to its external owner as well.
-    return OverlayEscapeScope(
-      active: widget.showDismissBarrier && !_morphController.isClosing,
-      onDismiss: _dismissFromKeyboard,
-      child: OverlaySemanticsHost(
-        enabled: widget.showDismissBarrier,
-        child: Semantics(
-          textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-          child: GlassBackdropGroup(
-            enabled: false,
-            child: overlay,
+    return OverlayScrollNotificationBoundary(
+      child: OverlayEscapeScope(
+        active: widget.showDismissBarrier && !_morphController.isClosing,
+        onDismiss: _dismissFromKeyboard,
+        child: OverlaySemanticsHost(
+          enabled: widget.showDismissBarrier,
+          child: Semantics(
+            textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
+            child: GlassBackdropGroup(
+              enabled: false,
+              child: overlay,
+            ),
           ),
         ),
       ),

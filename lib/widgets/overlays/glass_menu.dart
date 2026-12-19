@@ -25,6 +25,7 @@ import '../../theme/glass_theme.dart';
 import '../shared/glass_accessibility_scope.dart';
 import '../../src/widgets/overlays/glass_menu_scope.dart';
 import '../../src/widgets/overlays/overlay_escape_scope.dart';
+import '../../src/widgets/overlays/overlay_scroll_boundary.dart';
 import '../../src/widgets/overlays/overlay_semantics_host.dart';
 
 part 'shared/glass_menu_internal.dart';

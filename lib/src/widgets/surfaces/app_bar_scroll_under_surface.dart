@@ -155,13 +155,72 @@ Color _resolveColorForBrightness(
   };
 }
 
+double _extentUnderBarFromMetrics(ScrollMetrics metrics) {
+  if (metrics.axis != Axis.vertical) return 0.0;
+  final double extent = switch (metrics.axisDirection) {
+    AxisDirection.down => metrics.extentBefore,
+    AxisDirection.up => metrics.extentAfter,
+    AxisDirection.left || AxisDirection.right => 0.0,
+  };
+  return extent > 0.0 ? extent : 0.0;
+}
+
+double _extentUnderBarFromController(ScrollController controller) {
+  if (!controller.hasClients) return 0.0;
+  double maxExtent = 0.0;
+  for (final ScrollPosition position in controller.positions) {
+    if (!position.hasPixels || !position.hasContentDimensions) continue;
+    final double extent = _extentUnderBarFromMetrics(position);
+    if (extent > maxExtent) maxExtent = extent;
+  }
+  return maxExtent;
+}
+
+double _computeScrollUnderVisibility({
+  required bool automaticVisibility,
+  required double extentUnderBar,
+  required double appearanceExtent,
+}) {
+  if (!automaticVisibility) return 1.0;
+  if (appearanceExtent <= 0.0) return extentUnderBar > 0.0 ? 1.0 : 0.0;
+  return (extentUnderBar / appearanceExtent).clamp(0.0, 1.0);
+}
+
+ScrollPosition? _positionForScrollNotification(
+  ScrollNotification notification,
+) {
+  final BuildContext? ctx = notification.context;
+  if (ctx == null || !ctx.mounted) return null;
+  if (ctx is StatefulElement && ctx.state is ScrollableState) {
+    return (ctx.state as ScrollableState).position;
+  }
+  return Scrollable.maybeOf(ctx)?.position;
+}
+
+bool _controllerOwnsNotification(
+  ScrollController controller,
+  ScrollNotification notification,
+) {
+  if (!controller.hasClients) return false;
+  final ScrollPosition? position = _positionForScrollNotification(notification);
+  if (position == null) return false;
+  for (final ScrollPosition attached in controller.positions) {
+    if (identical(attached, position)) return true;
+  }
+  return false;
+}
+
 /// Sibling background surface painted behind [GlassAppBar]'s content and glass
 /// buttons when [GlassAppBarSurfaceStyle.fullBlur] is active.
 ///
-/// Subscribes to the enclosing [ScrollNotificationObserver] and updates only
-/// its own [ValueListenableBuilder] during the `0..appearanceExtent` scroll
-/// ramp — zero rebuilds on [GlassAppBar] itself, zero `BackdropFilter` mounted
-/// at scroll offset 0, and zero rebuilds once fully scrolled under.
+/// When [scrollController] is provided, reads the live scroll extent directly
+/// on mount, update, and scroll changes (and accepts only scroll-metrics
+/// notifications owned by [scrollController]'s attached positions). Otherwise
+/// subscribes to the enclosing [ScrollNotificationObserver] filtered by
+/// [notificationPredicate]. Updates only its own [ValueListenableBuilder]
+/// during the `0..appearanceExtent` scroll ramp — zero rebuilds on
+/// [GlassAppBar] itself, zero `BackdropFilter` mounted at scroll offset 0,
+/// and zero rebuilds once fully scrolled under.
 class GlassAppBarScrollUnderSurface extends StatefulWidget {
   const GlassAppBarScrollUnderSurface({
     super.key,
@@ -171,6 +230,7 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
     required this.tint,
     required this.bottomBorder,
     required this.notificationPredicate,
+    this.scrollController,
     this.onSurfaceActiveChanged,
   });
 
@@ -180,6 +240,7 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
   final Color? tint;
   final BorderSide? bottomBorder;
   final ScrollNotificationPredicate notificationPredicate;
+  final ScrollController? scrollController;
 
   /// Fired strictly when the surface crosses `visibility == 0.0 ↔ > 0.0` so
   /// [GlassAppBarBackdropHost] can hoist bar chrome into the enclosing
@@ -195,11 +256,31 @@ class GlassAppBarScrollUnderSurface extends StatefulWidget {
 class _GlassAppBarScrollUnderSurfaceState
     extends State<GlassAppBarScrollUnderSurface> {
   ScrollNotificationObserverState? _scrollNotificationObserver;
-  late final ValueNotifier<double> _visibility = ValueNotifier<double>(
-    widget.automaticVisibility ? 0.0 : 1.0,
-  );
-  late bool _lastReportedActive = !widget.automaticVisibility;
+  ScrollController? _attachedScrollController;
+  late final ValueNotifier<double> _visibility;
+  late bool _lastReportedActive;
   double _lastExtentUnderBar = 0.0;
+  bool _postFrameSyncScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final ScrollController? controller =
+        widget.automaticVisibility ? widget.scrollController : null;
+    _lastExtentUnderBar =
+        controller != null ? _extentUnderBarFromController(controller) : 0.0;
+    final double initialVisibility = _computeScrollUnderVisibility(
+      automaticVisibility: widget.automaticVisibility,
+      extentUnderBar: _lastExtentUnderBar,
+      appearanceExtent: widget.appearanceExtent,
+    );
+    _visibility = ValueNotifier<double>(initialVisibility);
+    _lastReportedActive = initialVisibility > 0.0;
+    _syncScrollController();
+    if (controller != null) {
+      _schedulePostFrameControllerSync();
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -210,11 +291,32 @@ class _GlassAppBarScrollUnderSurfaceState
   @override
   void didUpdateWidget(GlassAppBarScrollUnderSurface oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.automaticVisibility != oldWidget.automaticVisibility) {
+    final bool automaticChanged =
+        widget.automaticVisibility != oldWidget.automaticVisibility;
+    final bool controllerChanged =
+        !identical(widget.scrollController, oldWidget.scrollController);
+    final bool extentChanged =
+        widget.appearanceExtent != oldWidget.appearanceExtent;
+
+    if (automaticChanged) {
       _syncScrollObserver();
     }
-    if (widget.automaticVisibility != oldWidget.automaticVisibility ||
-        widget.appearanceExtent != oldWidget.appearanceExtent) {
+    if (automaticChanged || controllerChanged) {
+      _syncScrollController();
+    }
+    if (controllerChanged ||
+        (automaticChanged &&
+            widget.automaticVisibility &&
+            widget.scrollController != null)) {
+      final ScrollController? controller =
+          widget.automaticVisibility ? widget.scrollController : null;
+      _lastExtentUnderBar =
+          controller != null ? _extentUnderBarFromController(controller) : 0.0;
+      if (controller != null) {
+        _schedulePostFrameControllerSync();
+      }
+    }
+    if (automaticChanged || controllerChanged || extentChanged) {
       _recomputeVisibility(notifyActive: false);
       _lastReportedActive = _visibility.value > 0.0;
     }
@@ -231,42 +333,74 @@ class _GlassAppBarScrollUnderSurfaceState
     _scrollNotificationObserver?.addListener(_handleScrollNotification);
   }
 
+  void _syncScrollController() {
+    final ScrollController? nextController =
+        widget.automaticVisibility ? widget.scrollController : null;
+    if (identical(nextController, _attachedScrollController)) return;
+    _attachedScrollController?.removeListener(_handleScrollControllerChanged);
+    _attachedScrollController = nextController;
+    _attachedScrollController?.addListener(_handleScrollControllerChanged);
+  }
+
+  void _schedulePostFrameControllerSync() {
+    if (_postFrameSyncScheduled) return;
+    _postFrameSyncScheduled = true;
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      _postFrameSyncScheduled = false;
+      if (!mounted || !widget.automaticVisibility) return;
+      if (widget.scrollController == null) return;
+      _syncFromScrollController();
+    });
+  }
+
+  void _handleScrollControllerChanged() {
+    if (!mounted || !widget.automaticVisibility) return;
+    _syncFromScrollController();
+  }
+
+  void _syncFromScrollController() {
+    final ScrollController? controller = widget.scrollController;
+    if (controller == null) return;
+    _lastExtentUnderBar = _extentUnderBarFromController(controller);
+    _recomputeVisibility();
+  }
+
   void _handleScrollNotification(ScrollNotification notification) {
     if (!widget.automaticVisibility) return;
-    if (!widget.notificationPredicate(notification)) return;
-    if (notification is! ScrollUpdateNotification &&
-        notification is! ScrollMetricsNotification) {
+    if (notification is! ScrollUpdateNotification) return;
+    final ScrollController? controller = widget.scrollController;
+    if (controller != null) {
+      // ScrollController's direct listener already handles every pixel change
+      // in O(1); only inspect metrics-only updates (ScrollMetricsNotification
+      // converted via asScrollUpdate() with scrollDelta == null) so 120 Hz
+      // scrolling never walks the Element tree or recomputes twice.
+      if (notification.scrollDelta != null) return;
+      if (!_controllerOwnsNotification(controller, notification)) return;
+      _syncFromScrollController();
       return;
     }
+    if (!widget.notificationPredicate(notification)) return;
     final ScrollMetrics metrics = notification.metrics;
     if (metrics.axis != Axis.vertical) return;
 
-    final double extentUnderBar = switch (metrics.axisDirection) {
-      AxisDirection.down => metrics.extentBefore,
-      AxisDirection.up => metrics.extentAfter,
-      AxisDirection.left || AxisDirection.right => 0.0,
-    };
-    _lastExtentUnderBar = extentUnderBar > 0.0 ? extentUnderBar : 0.0;
+    _lastExtentUnderBar = _extentUnderBarFromMetrics(metrics);
     _recomputeVisibility();
   }
 
   void _recomputeVisibility({bool notifyActive = true}) {
-    final double next;
-    if (!widget.automaticVisibility) {
-      next = 1.0;
-    } else if (widget.appearanceExtent <= 0.0) {
-      next = _lastExtentUnderBar > 0.0 ? 1.0 : 0.0;
-    } else {
-      next = (_lastExtentUnderBar / widget.appearanceExtent).clamp(0.0, 1.0);
-    }
+    final double next = _computeScrollUnderVisibility(
+      automaticVisibility: widget.automaticVisibility,
+      extentUnderBar: _lastExtentUnderBar,
+      appearanceExtent: widget.appearanceExtent,
+    );
     final double current = _visibility.value;
     if ((next - current).abs() > 1e-4 ||
-        (next == 0.0 && current != 0.0) ||
+        (next > 0.0) != (current > 0.0) ||
         (next == 1.0 && current != 1.0)) {
       _visibility.value = next;
     }
     if (!notifyActive) return;
-    final bool nextActive = next > 0.0;
+    final bool nextActive = _visibility.value > 0.0;
     if (nextActive != _lastReportedActive) {
       _lastReportedActive = nextActive;
       final callback = widget.onSurfaceActiveChanged;
@@ -287,6 +421,8 @@ class _GlassAppBarScrollUnderSurfaceState
 
   @override
   void dispose() {
+    _attachedScrollController?.removeListener(_handleScrollControllerChanged);
+    _attachedScrollController = null;
     _scrollNotificationObserver?.removeListener(_handleScrollNotification);
     _scrollNotificationObserver = null;
     _visibility.dispose();
@@ -442,6 +578,7 @@ class GlassAppBarBackdropHost extends StatefulWidget {
     required this.backdropTint,
     required this.bottomBorder,
     required this.notificationPredicate,
+    this.scrollController,
     required this.groupBackdrop,
     required this.hasOpaqueBackground,
     required this.content,
@@ -454,6 +591,7 @@ class GlassAppBarBackdropHost extends StatefulWidget {
   final Color? backdropTint;
   final BorderSide? bottomBorder;
   final ScrollNotificationPredicate notificationPredicate;
+  final ScrollController? scrollController;
   final bool groupBackdrop;
   final bool hasOpaqueBackground;
   final Widget content;
@@ -466,13 +604,37 @@ class GlassAppBarBackdropHost extends StatefulWidget {
 class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
   bool _scrolledUnder = false;
 
+  bool _initialScrolledUnder() {
+    if (!widget.usesFullBlur || !widget.automaticSurfaceVisibility) {
+      return false;
+    }
+    final ScrollController? controller = widget.scrollController;
+    if (controller == null) return false;
+    return _computeScrollUnderVisibility(
+          automaticVisibility: true,
+          extentUnderBar: _extentUnderBarFromController(controller),
+          appearanceExtent: widget.surfaceAppearanceExtent,
+        ) >
+        0.0;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _scrolledUnder = _initialScrolledUnder();
+  }
+
   @override
   void didUpdateWidget(GlassAppBarBackdropHost oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!widget.usesFullBlur ||
+    if (!widget.usesFullBlur) {
+      _scrolledUnder = false;
+    } else if (!identical(
+            widget.scrollController, oldWidget.scrollController) ||
+        (!oldWidget.usesFullBlur && widget.usesFullBlur) ||
         (widget.automaticSurfaceVisibility &&
             !oldWidget.automaticSurfaceVisibility)) {
-      _scrolledUnder = false;
+      _scrolledUnder = _initialScrolledUnder();
     }
   }
 
@@ -504,6 +666,7 @@ class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
               tint: widget.backdropTint,
               bottomBorder: widget.bottomBorder,
               notificationPredicate: widget.notificationPredicate,
+              scrollController: widget.scrollController,
               onSurfaceActiveChanged: _handleSurfaceActiveChanged,
             ),
           ),

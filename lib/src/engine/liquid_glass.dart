@@ -261,16 +261,16 @@ class LiquidGlass extends StatelessWidget {
           : ClipPath(
               clipper: ShapeBorderClipper(shape: shape),
               clipBehavior: clipBehavior,
-              // [LOCAL PATCH]: the materialize content channel — a lagged fade and
-              // gaussian blur so the icon sharpens after the glass has resolved.
-              // The visibility Opacity below it already tracks the glass channel,
-              // because `settings` comes from the (possibly transformed) scope.
+              // [LOCAL PATCH]: fold settings.visibility and any enclosing
+              // GlassMaterializeScope.contentOpacity into a single
+              // GlassControlledOpacity so resting glass pushes zero
+              // OpacityLayers and nested opacity transitions cannot leave
+              // RenderClipPath.needsCompositing stale (#676).
               child: GlassMaterializeScope.wrapContent(
                 context,
-                Opacity(
-                  opacity: settings.visibility.clamp(0, 1),
-                  child: child,
-                ),
+                child,
+                opacity: settings.visibility,
+                alwaysMountOpacity: true,
               ),
             ),
     );

@@ -227,11 +227,18 @@ void main() {
       final ro = tester.renderObject<RenderLiquidGlassBlendGroup>(
         find.byKey(blendGroupKey),
       );
-      final shapeAChildOpacity = tester.widget<Opacity>(
+      final shapeAChildOpacity = tester.widget<GlassControlledOpacity>(
+        find.descendant(
+          of: find.byKey(const ValueKey('shape-a')),
+          matching: find.byType(GlassControlledOpacity),
+        ),
+      );
+      expect(
         find.descendant(
           of: find.byKey(const ValueKey('shape-a')),
           matching: find.byType(Opacity),
         ),
+        findsNothing,
       );
       // Outer scope (0.5) applied once (not 0.25!).
       expect(shapeAChildOpacity.opacity, closeTo(0.5, 0.001));

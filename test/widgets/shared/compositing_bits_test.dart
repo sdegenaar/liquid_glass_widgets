@@ -13,8 +13,10 @@
 // ignore_for_file: invalid_use_of_protected_member
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_materialize_scope.dart';
 
 /// Minimal widget scaffold that exercises LightweightLiquidGlass without
 /// requiring the real shader asset (which is unavailable in unit tests).
@@ -204,6 +206,85 @@ void main() {
               );
             }
           }
+        },
+      );
+    });
+
+    // ── GlassControlledOpacity under hidden ancestor (issue #676) ────────────
+
+    group('GlassControlledOpacity compositing propagation — issue #676', () {
+      testWidgets(
+        'RenderClipPath.needsCompositing stays true on fractional opacity '
+        'even after dropping to 0.0 under an ancestor Opacity(0.0)',
+        (tester) async {
+          var outerOpacity = 1.0;
+          var innerOpacity = 0.5;
+          late StateSetter update;
+          final clipKey = GlobalKey();
+
+          await tester.pumpWidget(
+            MaterialApp(
+              home: StatefulBuilder(
+                builder: (context, setState) {
+                  update = setState;
+                  return Center(
+                    child: Opacity(
+                      opacity: outerOpacity,
+                      child: ClipPath(
+                        key: clipKey,
+                        clipper:
+                            const ShapeBorderClipper(shape: CircleBorder()),
+                        child: GlassControlledOpacity(
+                          opacity: innerOpacity,
+                          child: const SizedBox.square(
+                            dimension: 62,
+                            child: ColoredBox(color: Color(0xFFFF0000)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+
+          RenderClipPath clipRo() =>
+              tester.renderObject<RenderClipPath>(find.byKey(clipKey));
+
+          // 1. Initial fractional opacity: RenderClipPath must composite.
+          expect(clipRo().needsCompositing, isTrue);
+
+          // 2. Hide both outer Opacity and inner GlassControlledOpacity on the
+          //    same frame so inner is skipped in paint while non-boundary
+          //    (leaving Flutter's internal _wasRepaintBoundary stale true).
+          update(() {
+            outerOpacity = 0.0;
+            innerOpacity = 0.0;
+          });
+          await tester.pump();
+          expect(clipRo().needsCompositing, isFalse);
+
+          // 3. Re-show outer and resume inner mid-fade (0.5): RenderClipPath
+          //    MUST recompute needsCompositing = true so its ClipPathLayer
+          //    clips the pushed OpacityLayer.
+          update(() {
+            outerOpacity = 1.0;
+            innerOpacity = 0.5;
+          });
+          await tester.pump();
+          expect(
+            clipRo().needsCompositing,
+            isTrue,
+            reason: 'RenderClipPath.needsCompositing went stale false after '
+                'GlassControlledOpacity skipped paint at 0.0 (#676).',
+          );
+
+          // 4. Settle at 1.0: GlassControlledOpacity drops OpacityLayer and
+          //    RenderClipPath returns to canvas-only clipping cleanly.
+          update(() => innerOpacity = 1.0);
+          await tester.pump();
+          expect(clipRo().needsCompositing, isFalse);
         },
       );
     });

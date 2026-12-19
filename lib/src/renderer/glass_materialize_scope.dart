@@ -71,22 +71,41 @@ class GlassMaterializeScope extends InheritedWidget {
     return scope._transform(base);
   }
 
-  /// Applies the nearest scope's content channel around [child].
+  /// Applies the nearest scope's content channel around [child], optionally
+  /// folding an additional [opacity] multiplier (such as
+  /// `LiquidGlassSettings.visibility`) into the same [GlassControlledOpacity]
+  /// so nested opacity render objects never stack or stale ancestor clip
+  /// compositing bits.
   ///
-  /// Returns [child] untouched when no scope is present. When a scope is
-  /// present, [Opacity] and [ImageFiltered] stay mounted at every progress
-  /// (with `enabled: scope.contentSigma > 0.0` so resting content pushes zero
-  /// compositing layers) — keeping the child's element depth constant across
-  /// `0.0 ↔ 1.0` so stateful children (such as focused inputs or scrollables
-  /// inside a materializing dialog) never remount when a transition starts or
-  /// settles.
-  static Widget wrapContent(BuildContext context, Widget child) {
+  /// When no scope is present and [alwaysMountOpacity] is `false`, returns
+  /// [child] untouched whenever [opacity] is `>= 1.0`. Passing
+  /// `alwaysMountOpacity: true` keeps [GlassControlledOpacity] mounted at every
+  /// opacity (still pushing zero compositing layers at `0.0` and `1.0`) so
+  /// stateful children never remount when [opacity] animates across `1.0`.
+  /// When a scope is present, [GlassControlledOpacity] and [ImageFiltered] stay
+  /// mounted at every progress (`enabled: scope.contentSigma > 0.0`) for
+  /// constant element depth across `0.0 ↔ 1.0`.
+  static Widget wrapContent(
+    BuildContext context,
+    Widget child, {
+    double opacity = 1.0,
+    bool alwaysMountOpacity = false,
+  }) {
     final scope = maybeOf(context);
+    final clampedOpacity = opacity.clamp(0.0, 1.0);
     if (scope == null) {
-      return child;
+      if (!alwaysMountOpacity && clampedOpacity >= 1.0) {
+        return child;
+      }
+      return GlassControlledOpacity(
+        opacity: clampedOpacity,
+        child: child,
+      );
     }
+    final combinedOpacity =
+        (clampedOpacity * scope.contentOpacity.clamp(0.0, 1.0)).clamp(0.0, 1.0);
     return GlassControlledOpacity(
-      opacity: scope.contentOpacity,
+      opacity: combinedOpacity,
       child: ImageFiltered(
         enabled: scope.contentSigma > 0.0,
         imageFilter: ui.ImageFilter.blur(
@@ -157,4 +176,36 @@ class _RenderGlassControlledOpacity extends RenderOpacity {
   bool get alwaysNeedsCompositing =>
       super.alwaysNeedsCompositing &&
       ui.Color.getAlphaFromOpacity(opacity) < 255;
+
+  @override
+  set opacity(double value) {
+    final bool didNeedCompositing = alwaysNeedsCompositing;
+    super.opacity = value;
+    // Flutter's RenderObject.markNeedsCompositingBitsUpdate skips notifying
+    // ancestors when both `_wasRepaintBoundary` and `isRepaintBoundary` are
+    // true. If this node dropped to non-boundary (alpha == 0 or 255) while
+    // an ancestor skipped painting it (e.g. an outer Opacity(0.0) during a
+    // menu morph), `_wasRepaintBoundary` stays stale `true`, so flipping back
+    // to fractional alpha would leave ancestor clips with
+    // `needsCompositing == false` while this node pushes an OpacityLayer.
+    if (!didNeedCompositing && alwaysNeedsCompositing) {
+      _propagateCompositingBitsToParent();
+    }
+  }
+
+  @override
+  set child(RenderBox? value) {
+    final bool didNeedCompositing = alwaysNeedsCompositing;
+    super.child = value;
+    if (!didNeedCompositing && alwaysNeedsCompositing) {
+      _propagateCompositingBitsToParent();
+    }
+  }
+
+  void _propagateCompositingBitsToParent() {
+    final RenderObject? p = parent;
+    if (p != null && !p.isRepaintBoundary) {
+      p.markNeedsCompositingBitsUpdate();
+    }
+  }
 }
