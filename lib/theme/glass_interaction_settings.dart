@@ -88,10 +88,11 @@ class GlassInteractionSettings {
   /// - `1.15` = a fixed 15% grow on press
   /// - `1.3` = a fixed 30% grow on press
   ///
-  /// When `null`, each widget uses its own default — [GlassButton] sizes the
-  /// press as iOS 26 does, growing its longest side by ~17 pt (1.3× for a
-  /// 56 pt circle, 1.13× for a 132 pt pill); chips, sheets and menus use
-  /// small fixed factors.
+  /// When `null`, each widget uses its own default — `GlassButton` and
+  /// `GlassIconButton` size the press as iOS 26 / 27 does, growing the
+  /// longest side by ~17 pt (~1.38× for a 44 pt circle, ~1.30× for a 56 pt
+  /// circle, ~1.13× for a 132 pt pill); chips, sheets and menus use small
+  /// fixed factors.
   final double? interactionScale;
 
   /// The resistance factor applied to the drag offset.
