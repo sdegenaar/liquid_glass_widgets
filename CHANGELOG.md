@@ -2,12 +2,15 @@
 
 ## Features
 
+- **Smooth boolean glass cutouts (`AdaptiveGlass.cutout`):** Added `AdaptiveGlass.cutout` for smoothly carving shapes (notches, liquid portals, docked-button cradles, or scroll-merging bridges) out of sibling shapes inside an `AdaptiveLiquidGlassLayer` / `LiquidGlassBlendGroup` on Impeller (`GlassQuality.premium`), preserving full refraction, chromatic aberration, and specular rim highlights along the carved contour. Degrades cleanly to a pass-through child on non-Impeller backends, `GlassQuality.minimal`, and outside a blend group, with zero overhead for groups without cutouts.
 - **Adaptive scroll-edge & `GlassAppBar` blur degradation (#674):** When `GlassAdaptiveScope` (`adaptiveQuality: true`) steps down to `GlassQuality.minimal`, `GlassScrollEdgeStyle.blur` automatically switches to `GlassScrollEdgeStyle.soft` without remounting scroll content. `GlassAppBar` also drops its scroll-under blur, yielding to `GlassScaffold`'s `.soft` fade under `automatic` or painting a translucent tint and hairline on standalone and explicit `fullBlur` bars.
 
 ## Bug Fixes
 
 - **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
 - **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
+- **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
+- **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
 
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 

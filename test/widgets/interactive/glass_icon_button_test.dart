@@ -186,15 +186,16 @@ void main() {
       expect(button.iconColor, isNull);
       expect(button.tintColor, isNull);
       expect(button.style, equals(GlassButtonStyle.filled));
-      expect(button.interactionScale, equals(0.95));
+      expect(button.interactionScale, isNull);
       expect(button.anchorStretchSettings, isNull);
     });
   });
 
   // ── interaction resolution ────────────────────────────────────────────────
-  // GlassIconButton always uses a fixed factor (0.95 shrink), never the native
-  // point-based sizing path. These tests pin that contract so a future change
-  // to the delegation in build() is caught immediately.
+  // GlassIconButton delegates press scaling to GlassButton: null (default) uses
+  // native iOS 26/27 point-based press growth (~17 pt), theme interaction
+  // settings override the default, and an explicit factor (e.g. 0.95) switches
+  // back to fixed-factor scaling.
   group('GlassIconButton interaction resolution', () {
     /// The LiquidStretch the icon button delegates to via GlassButton.
     LiquidStretch stretchOf(WidgetTester tester) =>
@@ -205,7 +206,7 @@ void main() {
           ),
         );
 
-    testWidgets('always uses a fixed factor — never the native sizing path',
+    testWidgets('uses native iOS 26/27 press growth by default',
         (tester) async {
       await tester.pumpWidget(
         createTestApp(
@@ -220,12 +221,52 @@ void main() {
       );
 
       final stretch = stretchOf(tester);
-      // A fixed 0.95 factor: pressGrowth must be null so the button shrinks
-      // uniformly rather than inflating by a point-growth amount.
+      expect(stretch.pressGrowth, equals(LiquidStretch.nativePressGrowth));
+      expect(stretch.interactionScale, equals(1.0));
+    });
+
+    testWidgets('respects GlassThemeData.interaction.interactionScale',
+        (tester) async {
+      await tester.pumpWidget(
+        GlassTheme(
+          data: const GlassThemeData(
+            interaction: GlassInteractionSettings(interactionScale: 1.15),
+          ),
+          child: createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: GlassIconButton(
+                icon: const Icon(Icons.star),
+                onPressed: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final stretch = stretchOf(tester);
+      expect(stretch.interactionScale, equals(1.15));
+      expect(stretch.pressGrowth, isNull);
+    });
+
+    testWidgets('honors explicit fixed interactionScale override',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: AdaptiveLiquidGlassLayer(
+            settings: defaultTestGlassSettings,
+            child: GlassIconButton(
+              icon: const Icon(Icons.star),
+              interactionScale: 0.95,
+              onPressed: () {},
+            ),
+          ),
+        ),
+      );
+
+      final stretch = stretchOf(tester);
       expect(stretch.interactionScale, equals(0.95));
-      expect(stretch.pressGrowth, isNull,
-          reason:
-              'GlassIconButton must never use the native point-sizing path');
+      expect(stretch.pressGrowth, isNull);
     });
 
     testWidgets('forwards explicit anchorStretchSettings to GlassButton',

@@ -898,5 +898,80 @@ void main() {
         expect(find.text('AnimBody'), findsNothing);
       },
     );
+
+    testWidgets(
+      'keeps trigger button State mounted across open and dismiss without remounting',
+      (tester) async {
+        tester.view.devicePixelRatio = 1.0;
+        tester.view.physicalSize = const Size(402, 874);
+        addTearDown(tester.view.reset);
+
+        var initCount = 0;
+        final controller = GlassPopoverController();
+        await tester.pumpWidget(
+          buildTestApp(
+            child: Center(
+              child: GlassPopover(
+                showArrow: true,
+                controller: controller,
+                popoverWidth: 220,
+                popoverHeight: 120,
+                triggerBuilder: (_, toggle) => _InitCountingTrigger(
+                  onInit: () => initCount++,
+                  onTap: toggle,
+                ),
+                contentBuilder: (_, __) => const Text('PopoverBody'),
+              ),
+            ),
+          ),
+        );
+
+        expect(initCount, 1);
+
+        // Open past the 0.8 blocking threshold and settle.
+        controller.open();
+        await tester.pumpAndSettle();
+        expect(find.text('PopoverBody'), findsOneWidget);
+        expect(initCount, 1);
+
+        // Close and settle — trigger must stay mounted throughout.
+        controller.close();
+        await tester.pumpAndSettle();
+        expect(find.text('PopoverBody'), findsNothing);
+        expect(initCount, 1);
+      },
+    );
   });
+}
+
+class _InitCountingTrigger extends StatefulWidget {
+  const _InitCountingTrigger({
+    required this.onInit,
+    required this.onTap,
+  });
+
+  final VoidCallback onInit;
+  final VoidCallback onTap;
+
+  @override
+  State<_InitCountingTrigger> createState() => _InitCountingTriggerState();
+}
+
+class _InitCountingTriggerState extends State<_InitCountingTrigger> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassButton(
+      width: 44,
+      height: 44,
+      useOwnLayer: true,
+      icon: const Icon(CupertinoIcons.sparkles),
+      onTap: widget.onTap,
+    );
+  }
 }

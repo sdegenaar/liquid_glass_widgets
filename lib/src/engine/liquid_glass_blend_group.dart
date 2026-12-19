@@ -361,6 +361,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       if (!identical(existing.renderObject, renderObject) ||
           existing.shape != shape ||
           existing.glassContainsChild != glassContainsChild ||
+          existing.isCutout != renderObject.isCutout ||
           !_shapeMatchesTransform(renderObject, existing.shapeToGeometry)) {
         return false;
       }
@@ -447,6 +448,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
 
     double maxShortest = 0.0;
     for (final shape in shapes) {
+      if (shape.isCutout) continue;
       final raw = shape.shape;
       final s = raw is LiquidArrowedRoundedSuperellipse
           ? raw.bodyRectFor(shape.shapeBounds).shortestSide
@@ -488,8 +490,9 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
           final body = scaledShape.bodyRectFor(outer);
           final bodyR = GlassDefaults.safeRadius(scaledShape.borderRadius);
           // Slot 1: superellipse popover body.
+          final typeSign = shape.isCutout ? -1.0 : 1.0;
           value
-            ..setFloat(RawShapeType.squircle.shaderIndex)
+            ..setFloat(typeSign * RawShapeType.squircle.shaderIndex)
             ..setFloat(body.center.dx * devicePixelRatio)
             ..setFloat(body.center.dy * devicePixelRatio)
             ..setFloat(body.width * devicePixelRatio)
@@ -541,7 +544,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
               dirCode = 3.0;
           }
           value
-            ..setFloat(RawShapeType.popoverArrow.shaderIndex)
+            ..setFloat(typeSign * RawShapeType.popoverArrow.shaderIndex)
             ..setFloat(innerApex.dx * devicePixelRatio)
             ..setFloat(innerApex.dy * devicePixelRatio)
             ..setFloat(triHalfW * devicePixelRatio)
@@ -559,7 +562,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
         // (mathematical identity, no behavior change). See sdf.glsl's
         // shape-slot layout comment.
         value
-          ..setFloat(shape.rawShapeType.shaderIndex)
+          ..setFloat(shape.signedShaderIndex)
           ..setFloat(center.dx * devicePixelRatio)
           ..setFloat(center.dy * devicePixelRatio)
           ..setFloat(size.width * devicePixelRatio)
@@ -596,8 +599,10 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
         );
         shapes.add(shapeData);
 
-        layerBounds = layerBounds?.expandToInclude(shapeData.shapeBounds) ??
-            shapeData.shapeBounds;
+        if (!shapeData.isCutout) {
+          layerBounds = layerBounds?.expandToInclude(shapeData.shapeBounds) ??
+              shapeData.shapeBounds;
+        }
 
         final existingShape =
             cachedShapes.length > index ? cachedShapes[index] : null;
@@ -605,12 +610,21 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
         if (existingShape == null ||
             !identical(existingShape.renderObject, renderObject) ||
             existingShape.shapeBounds != shapeData.shapeBounds ||
-            existingShape.shape != shapeData.shape) {
+            existingShape.shape != shapeData.shape ||
+            existingShape.isCutout != shapeData.isCutout) {
           anyShapeChangedInLayer = true;
         }
       } catch (e) {
         debugPrint('Failed to compute shape info: $e');
       }
+    }
+
+    if (layerBounds == null) {
+      return (
+        Rect.zero,
+        const <ShapeGeometry>[],
+        anyShapeChangedInLayer || cachedShapes.isNotEmpty,
+      );
     }
 
     return (
@@ -620,7 +634,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       // that band plus a transparent border texel, since the matte's edge
       // texels are what the shadow blurs and what the render pass clamps to
       // outside the matte.
-      (layerBounds ?? Rect.zero).inflate(
+      layerBounds.inflate(
         blend * .25 + 3 / devicePixelRatio,
       ),
       shapes,
@@ -650,6 +664,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
     for (final shapeEntry in link.shapeEntries) {
       final renderObject = shapeEntry.key;
       if (!renderObject.glassVisible ||
+          renderObject.isCutout ||
           !renderObject.attached ||
           renderObject.glassContainsChild != insideGlass) {
         continue;
@@ -697,6 +712,7 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
       renderObject: renderObject,
       shape: shape,
       glassContainsChild: glassContainsChild,
+      isCutout: renderObject.isCutout,
       shapeBounds: blendGroupRect,
       shapeToGeometry: transformToGeometry,
     );

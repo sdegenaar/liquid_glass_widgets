@@ -532,12 +532,14 @@ class _GlassPopoverState extends State<GlassPopover>
           return Stack(
             clipBehavior: Clip.none,
             children: [
-              isPopoverBlocking
-                  ? IgnorePointer(
-                      ignoring: true,
-                      child: child,
-                    )
-                  : child ?? const SizedBox.shrink(),
+              // Keep IgnorePointer unconditionally in the slot (matching the
+              // showArrow: false path below) so crossing the 0.8 threshold does
+              // not swap widget types and unmount/remount the trigger button
+              // mid-release spring.
+              IgnorePointer(
+                ignoring: isPopoverBlocking,
+                child: child ?? const SizedBox.shrink(),
+              ),
               OverlayPortal(
                 controller: _overlayController,
                 overlayLocation: OverlayChildLocation.nearestOverlay,

@@ -18,7 +18,7 @@ import 'glass_button.dart';
 ///
 /// - Icon-only button (no text/labels)
 /// - Liquid glass effect with interactive glow
-/// - Squash and stretch animation on tap
+/// - Native iOS 26 / 27 spring press inflation and drag stretch
 /// - Two rendering modes (grouped/standalone)
 /// - Circular or rounded square shapes
 /// - Disabled state support
@@ -103,7 +103,7 @@ class GlassIconButton extends StatelessWidget {
     double? borderRadius,
     this.glowColor,
     this.glowRadius,
-    this.interactionScale = 0.95,
+    this.interactionScale,
     this.useOwnLayer = false,
     this.settings,
     this.quality,
@@ -171,11 +171,19 @@ class GlassIconButton extends StatelessWidget {
   /// If null, the button is disabled and interaction effects are disabled.
   final VoidCallback? onPressed;
 
-  /// Scale factor when pressed.
+  /// Scale factor applied when pressed.
   ///
-  /// Values less than 1.0 create a "squash" effect on tap.
-  /// Defaults to 0.95 (95% of original size).
-  final double interactionScale;
+  /// - `null` (default): matches [GlassButton] and native iOS 26 / 27
+  ///   Liquid Glass buttons — resolves through
+  ///   `GlassInteractionSettings.interactionScale` if configured on the theme,
+  ///   otherwise grows the button's longest side by ~17 pt
+  ///   ([LiquidStretch.nativePressGrowth], so a 44 pt circle inflates
+  ///   ~1.38× and a 56 pt circle ~1.30×) on a snappy spring.
+  /// - `1.0`: no press scaling.
+  /// - `> 1.0`: fixed inflation factor (e.g. `1.15`).
+  /// - `< 1.0`: fixed shrink / squash factor (e.g. `0.95` to restore the
+  ///   legacy pre-iOS 26 squash feel).
+  final double? interactionScale;
 
   // ===========================================================================
   // Size and Shape Properties
