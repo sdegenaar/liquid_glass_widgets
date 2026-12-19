@@ -8,14 +8,13 @@
 
 // ignore_for_file: public_member_api_docs
 
-import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
-import '../../constants/glass_defaults.dart';
 import '../renderer/fragment_shader_extensions.dart';
 import 'glass_face_optics.dart';
+import 'internal/cutout_sdf_contour.dart';
 import 'internal/transform_tracking_repaint_boundary_mixin.dart';
 import 'liquid_glass.dart';
 import 'liquid_glass_render_scope.dart';
@@ -384,6 +383,28 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
   }
 
   double _lastShortestSide = 0.0;
+  CutoutSdfContourBuilder? _cutoutContourBuilder;
+
+  @override
+  Path getPath(List<ShapeGeometry> geometries) {
+    if (_blend > 0.0) {
+      var hasCutout = false;
+      for (final shape in geometries) {
+        if (shape.isCutout) {
+          hasCutout = true;
+          break;
+        }
+      }
+      if (hasCutout) {
+        return (_cutoutContourBuilder ??= CutoutSdfContourBuilder()).buildPath(
+          geometries,
+          blend: _blend,
+          devicePixelRatio: devicePixelRatio,
+        );
+      }
+    }
+    return super.getPath(geometries);
+  }
 
   @override
   void updateShaderWithSettings(
@@ -473,22 +494,9 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
           final outer = shape.shapeBounds;
           final renderSize =
               shape.renderObject.hasSize ? shape.renderObject.size : outer.size;
-          final scaleX =
-              renderSize.width > 0.0 ? outer.width / renderSize.width : 1.0;
-          final scaleY =
-              renderSize.height > 0.0 ? outer.height / renderSize.height : 1.0;
-          final primaryScale = raw.isVerticalArrow ? scaleY : scaleX;
-          final perpScale = raw.isVerticalArrow ? scaleX : scaleY;
-          final uniformScale = math.min(scaleX, scaleY);
-          final scaledShape = raw.copyWith(
-            borderRadius: raw.borderRadius * uniformScale,
-            arrowCenter: raw.arrowCenter * perpScale,
-            arrowHeight: raw.arrowHeight * primaryScale,
-            arrowTipRadius: raw.arrowTipRadius * uniformScale,
-            arrowFilletRadius: raw.arrowFilletRadius * uniformScale,
-          );
-          final body = scaledShape.bodyRectFor(outer);
-          final bodyR = GlassDefaults.safeRadius(scaledShape.borderRadius);
+          final layout = resolvePopoverArrowSlotLayout(raw, outer, renderSize);
+          final body = layout.bodyRect;
+          final bodyR = layout.bodyRadius;
           // Slot 1: superellipse popover body.
           final typeSign = shape.isCutout ? -1.0 : 1.0;
           value
@@ -501,56 +509,14 @@ class RenderLiquidGlassBlendGroup extends RenderLiquidGlassGeometry
             ..setFloat(bodyR * devicePixelRatio);
 
           // Slot 2: rounded isosceles arrow primitive rooted inside the body.
-          final arrowH = scaledShape.arrowHeight.clamp(
-            0.0,
-            scaledShape.isVerticalArrow ? outer.height : outer.width,
-          );
-          final rTip = scaledShape.arrowTipRadius.clamp(0.0, arrowH * 0.9);
-          final slope = math.max(0.05, scaledShape.arrowSlope);
-          final bodyDepth =
-              scaledShape.isVerticalArrow ? body.height : body.width;
-          final edgeLen =
-              scaledShape.isVerticalArrow ? body.width : body.height;
-          final c = scaledShape.clampedArrowCenterFor(outer);
-          final sideRoom = math.min(c, edgeLen - c);
-          // Embed deeply enough inside the body that the smooth base cap sits
-          // past the glass bevel (`thickness` ~ 32 pt), eliminating any
-          // bevel-zone normal reversal while guarding against poking through
-          // either the opposite wall or a nearby side corner on compact shapes.
-          final embed = math.min(48.0 * primaryScale, bodyDepth * 0.55);
-          final maxTriHBySide = math.max(
-            arrowH - rTip,
-            (sideRoom - rTip - 4.0 * perpScale) / slope,
-          );
-          final triH = math.max(
-            0.5,
-            math.min(arrowH - rTip + embed, maxTriHBySide),
-          );
-          final triHalfW = triH * slope;
-          final Offset innerApex;
-          final double dirCode;
-          switch (scaledShape.arrowDirection) {
-            case AxisDirection.up:
-              innerApex = Offset(body.left + c, outer.top + rTip);
-              dirCode = 0.0;
-            case AxisDirection.down:
-              innerApex = Offset(body.left + c, outer.bottom - rTip);
-              dirCode = 1.0;
-            case AxisDirection.left:
-              innerApex = Offset(outer.left + rTip, body.top + c);
-              dirCode = 2.0;
-            case AxisDirection.right:
-              innerApex = Offset(outer.right - rTip, body.top + c);
-              dirCode = 3.0;
-          }
           value
             ..setFloat(typeSign * RawShapeType.popoverArrow.shaderIndex)
-            ..setFloat(innerApex.dx * devicePixelRatio)
-            ..setFloat(innerApex.dy * devicePixelRatio)
-            ..setFloat(triHalfW * devicePixelRatio)
-            ..setFloat(triH * devicePixelRatio)
-            ..setFloat(rTip * devicePixelRatio)
-            ..setFloat(dirCode);
+            ..setFloat(layout.innerApex.dx * devicePixelRatio)
+            ..setFloat(layout.innerApex.dy * devicePixelRatio)
+            ..setFloat(layout.triHalfWidth * devicePixelRatio)
+            ..setFloat(layout.triHeight * devicePixelRatio)
+            ..setFloat(layout.tipRadius * devicePixelRatio)
+            ..setFloat(layout.dirCode);
           continue;
         }
 
