@@ -344,6 +344,57 @@ void main() {
     });
   });
 
+  group('GlassTabBar.minimizable', () {
+    testWidgets(
+        'the trailing button is its own named button, apart from the page',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      var taps = 0;
+      await tester.pumpWidget(createTestApp(
+        // An ancestor node that merges its children, as an OverlayPortal
+        // around the app shell does.
+        child: Semantics(
+          container: true,
+          child: Stack(
+            children: [
+              const Center(child: Text('Page text')),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: GlassTabBar.minimizable(
+                  tabs: const [
+                    GlassTab(label: 'Home', icon: Icon(CupertinoIcons.home)),
+                    GlassTab(label: 'Library', icon: Icon(CupertinoIcons.book)),
+                  ],
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                  maskingQuality: MaskingQuality.off,
+                  trailingButton: GlassTabBarTrailingButton(
+                    icon: const Icon(CupertinoIcons.add),
+                    label: 'Add',
+                    onTap: () => taps++,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(tester.getSemantics(find.text('Page text')).label,
+          isNot(contains('Add')));
+      final node = nodeLabelled('Add');
+      expect(hasFlag(node, SemanticsFlag.isButton), isTrue);
+
+      tester.semantics.performAction(
+        find.semantics.byLabel('Add'),
+        SemanticsAction.tap,
+      );
+      expect(taps, 1);
+      handle.dispose();
+    });
+  });
+
   group('Reduce Motion', () {
     testWidgets('GlassPageControl moves the active dot without animating',
         (tester) async {
