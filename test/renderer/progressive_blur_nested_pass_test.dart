@@ -1128,8 +1128,20 @@ void main() {
         for (var py = (120 * dpr).floor(); py < (185 * dpr).ceil(); py++) {
           for (var px = (10 * dpr).floor(); px < (390 * dpr).ceil(); px++) {
             final i = (py * ref.w + px) * 4;
-            // Only strictly opaque white interior.
-            if (ref.rgba[i] < 254) {
+            // Only strictly opaque white interior: the pixel and the eight
+            // around it. A pixel on the anti-aliased outline can be fully
+            // white itself and still sit next to half-covered ones, and the
+            // blur is right to mix those in along the outline.
+            var interior = true;
+            for (var dy = -1; dy <= 1 && interior; dy++) {
+              for (var dx = -1; dx <= 1; dx++) {
+                if (ref.rgba[((py + dy) * ref.w + px + dx) * 4] < 254) {
+                  interior = false;
+                  break;
+                }
+              }
+            }
+            if (!interior) {
               continue;
             }
             final drop = (ref.rgba[i] - blurred.rgba[i]).toDouble();

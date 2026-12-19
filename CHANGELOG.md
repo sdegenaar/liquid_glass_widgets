@@ -16,6 +16,10 @@
 - **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
 - **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
 
+## Bug Fixes
+
+- **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
+
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
 # 1.31.0
