@@ -107,20 +107,15 @@ class ProgressiveBlur extends StatefulWidget {
   @visibleForTesting
   static bool debugHalfResolution = true;
 
-  /// Whether the blur at full resolution is computed by the half-resolution
-  /// shader, which reads every texel. The taps of the full-resolution shader
-  /// are up to two pixels apart. Tests turn this on, together with
-  /// [debugHalfResolution] off, for a reference without that approximation.
+  /// Whether a strip at full resolution reads every texel as well, as the
+  /// half-resolution part always does. Tests turn this on, together with
+  /// [debugHalfResolution] off, for a reference that is the exact gaussian.
   @visibleForTesting
   static bool debugEveryTexel = false;
 
   // ── Shader program: compiled once, process-wide ───────────────────────────
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
-
-  // The shader of the half-resolution path. It is a program of its own so
-  // that the blur at full resolution stays exactly the shader it was.
-  static ui.FragmentProgram? _halfResolutionProgram;
 
   /// Whether the progressive blur shader program is currently cached.
   @visibleForTesting
@@ -130,7 +125,6 @@ class ProgressiveBlur extends StatefulWidget {
   @visibleForTesting
   static void resetForTesting() {
     _program = null;
-    _halfResolutionProgram = null;
     _loading = null;
   }
 
@@ -155,20 +149,6 @@ class ProgressiveBlur extends StatefulWidget {
     // resolve.
     const path = 'packages/liquid_glass_widgets/shaders/progressive_blur.frag';
     const testPath = 'shaders/progressive_blur.frag';
-    // The half-resolution program is only ever used where shader filters
-    // exist. It loads alongside the main one so that it adds no start-up time.
-    final half = ui.ImageFilter.isShaderFilterSupported
-        ? _loadProgram(
-            'packages/liquid_glass_widgets/shaders/'
-                'progressive_blur_half_resolution.frag',
-            'shaders/progressive_blur_half_resolution.frag',
-          ).then<ui.FragmentProgram?>((program) => program,
-            onError: (Object e) {
-            // Without it the blur is computed at full resolution throughout.
-            debugPrint('progressive_blur_half_resolution.frag load failed: $e');
-            return null;
-          })
-        : Future<ui.FragmentProgram?>.value();
     try {
       _program = await _loadProgram(path, testPath);
     } catch (e) {
@@ -179,7 +159,6 @@ class ProgressiveBlur extends StatefulWidget {
       );
       return;
     }
-    _halfResolutionProgram = await half;
   }
 
   static Future<ui.FragmentProgram> _loadProgram(
@@ -204,8 +183,6 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   // Three instances of the half-resolution program: both axes for the strong
   // part of the strip and one for its sharp end, see
   // [_RenderProgressiveBlur.paint].
-  ui.FragmentShader? _halfHShader;
-  ui.FragmentShader? _halfVShader;
   ui.FragmentShader? _edgeShader;
 
   @override
@@ -228,14 +205,7 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
     if (p != null && _hShader == null) {
       _hShader = p.fragmentShader(); // coverage:ignore-line
       _vShader = p.fragmentShader(); // coverage:ignore-line
-      // coverage:ignore-start
-      final half = ProgressiveBlur._halfResolutionProgram;
-      if (half != null) {
-        _halfHShader = half.fragmentShader();
-        _halfVShader = half.fragmentShader();
-        _edgeShader = half.fragmentShader();
-      }
-      // coverage:ignore-end
+      _edgeShader = p.fragmentShader(); // coverage:ignore-line
     }
   }
 
@@ -243,8 +213,6 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
   void dispose() {
     _hShader?.dispose(); // coverage:ignore-line
     _vShader?.dispose(); // coverage:ignore-line
-    _halfHShader?.dispose(); // coverage:ignore-line
-    _halfVShader?.dispose(); // coverage:ignore-line
     _edgeShader?.dispose(); // coverage:ignore-line
     super.dispose();
   }
@@ -292,8 +260,6 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
       child: _ProgressiveBlurLayer(
         hShader: h,
         vShader: v,
-        halfHShader: _halfHShader,
-        halfVShader: _halfVShader,
         edgeShader: _edgeShader,
         maxSigma: widget.maxSigma,
         falloff: widget.falloff,
@@ -664,8 +630,6 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
   const _ProgressiveBlurLayer({
     required this.hShader,
     required this.vShader,
-    this.halfHShader,
-    this.halfVShader,
     this.edgeShader,
     required this.maxSigma,
     required this.falloff,
@@ -678,8 +642,6 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
 
   final ui.FragmentShader hShader;
   final ui.FragmentShader vShader;
-  final ui.FragmentShader? halfHShader;
-  final ui.FragmentShader? halfVShader;
   final ui.FragmentShader? edgeShader;
   final double maxSigma;
   final double falloff;
@@ -693,8 +655,6 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
       _RenderProgressiveBlur(
         hShader: hShader,
         vShader: vShader,
-        halfHShader: halfHShader,
-        halfVShader: halfVShader,
         edgeShader: edgeShader,
         maxSigma: maxSigma,
         falloff: falloff,
@@ -712,8 +672,6 @@ class _ProgressiveBlurLayer extends SingleChildRenderObjectWidget {
       renderObject.update(
         hShader: hShader,
         vShader: vShader,
-        halfHShader: halfHShader,
-        halfVShader: halfVShader,
         edgeShader: edgeShader,
         maxSigma: maxSigma,
         falloff: falloff,
@@ -733,8 +691,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
   _RenderProgressiveBlur({
     required ui.FragmentShader hShader,
     required ui.FragmentShader vShader,
-    ui.FragmentShader? halfHShader,
-    ui.FragmentShader? halfVShader,
     ui.FragmentShader? edgeShader,
     required double maxSigma,
     required double falloff,
@@ -744,8 +700,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
     bool skipParentClip = false,
   })  : _hShader = hShader,
         _vShader = vShader,
-        _halfHShader = halfHShader,
-        _halfVShader = halfVShader,
         _edgeShader = edgeShader,
         _maxSigma = maxSigma,
         _falloff = falloff,
@@ -756,8 +710,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
 
   ui.FragmentShader _hShader;
   ui.FragmentShader _vShader;
-  ui.FragmentShader? _halfHShader;
-  ui.FragmentShader? _halfVShader;
   ui.FragmentShader? _edgeShader;
   double _maxSigma;
   double _falloff;
@@ -783,8 +735,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
   void update({
     required ui.FragmentShader hShader,
     required ui.FragmentShader vShader,
-    ui.FragmentShader? halfHShader,
-    ui.FragmentShader? halfVShader,
     ui.FragmentShader? edgeShader,
     required double maxSigma,
     required double falloff,
@@ -795,8 +745,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
   }) {
     if (identical(_hShader, hShader) &&
         identical(_vShader, vShader) &&
-        identical(_halfHShader, halfHShader) &&
-        identical(_halfVShader, halfVShader) &&
         identical(_edgeShader, edgeShader) &&
         _maxSigma == maxSigma &&
         _falloff == falloff &&
@@ -808,8 +756,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
     }
     _hShader = hShader;
     _vShader = vShader;
-    _halfHShader = halfHShader;
-    _halfVShader = halfVShader;
     _edgeShader = edgeShader;
     _maxSigma = maxSigma;
     _falloff = falloff;
@@ -1184,12 +1130,8 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // straight into the layer. Both parts replace what is under them and meet
     // on a pixel border. All of this relies on linear filtering of the
     // backdrop, which older Flutter versions do not offer for shader filters.
-    final halfH = _halfHShader;
-    final halfV = _halfVShader;
     final edge = _edgeShader;
     final wanted = ProgressiveBlur.debugHalfResolution &&
-        halfH != null &&
-        halfV != null &&
         edge != null &&
         probeShaderFilterQuality(_hShader) &&
         passSizePx.dx < _kUnboundedClipPx &&
@@ -1254,37 +1196,22 @@ class _RenderProgressiveBlur extends RenderProxyBox
       final limit = split
           ? wholeTexelsPx
           : const Offset(_kUnboundedClipPx, _kUnboundedClipPx);
-      // What a part reads of its first pass beyond itself: three sigma at its
-      // sharp end, or more where the blur grows faster than the distance to
-      // that end. A few pixels on top cover what scaling up blends in.
-      Rect used(Rect part, double sigmaAtEndPx) {
-        final lengthPx = (vertical ? part.height : part.width) * dpr;
-        final beyond = _falloff >= 1
-            ? math.max(3 * sigmaAtEndPx, 3 * maxSigmaPx - lengthPx)
-            : 3 * maxSigmaPx;
-        return Rect.fromLTWH(
-          originPx.dx + part.left * dpr,
-          originPx.dy + part.top * dpr,
-          part.width * dpr,
-          part.height * dpr,
-        ).inflate(beyond + 6);
-      }
-
-      final active = used(strongPart, split ? _kHalfResolutionSigmaPx : 0);
-      // The half-resolution shader, also where a test asks for it at full
-      // resolution; otherwise the shader the blur has always used.
-      final every = (split || ProgressiveBlur.debugEveryTexel) &&
-          halfH != null &&
-          halfV != null;
-      final h = every ? halfH : _hShader;
-      final v = every ? halfV : _vShader;
+      final h = _hShader;
+      final v = _vShader;
       _configure(h, 0, originPx, clip, scale: scale);
       _configure(v, 1, originPx, clip, scale: scale);
-      if (every) {
-        _configureHalfResolution(h,
-            scale: scale, limit: limit, passSizePx: passSizePx, active: active);
-        _configureHalfResolution(v,
-            scale: scale, limit: limit, passSizePx: passSizePx, active: active);
+      // At full resolution the taps of a strong blur stay up to two pixels
+      // apart, as they always were. Pair taps need linear filtering.
+      final pairTaps = split ||
+          (ProgressiveBlur.debugEveryTexel && probeShaderFilterQuality(h));
+      for (final shader in [h, v]) {
+        _configureHalfResolution(
+          shader,
+          scale: scale,
+          limit: limit,
+          passSizePx: passSizePx,
+          pairTaps: pairTaps,
+        );
       }
       // Separable 2-pass: horizontal (inner) then vertical (outer) = a clean
       // 2-D gaussian.
@@ -1333,12 +1260,6 @@ class _RenderProgressiveBlur extends RenderProxyBox
         _configure(edge, 2, originPx, clip);
         _configureHalfResolution(
           edge,
-          active: Rect.fromLTWH(
-            originPx.dx + edgePart.left * dpr,
-            originPx.dy + edgePart.top * dpr,
-            edgePart.width * dpr,
-            edgePart.height * dpr,
-          ).inflate(2),
         );
         _cachedEdgeFilter = createShaderImageFilter(
           edge,
@@ -1436,27 +1357,24 @@ class _RenderProgressiveBlur extends RenderProxyBox
       ..setFloat(25, clip.expBL);
   }
 
-  /// What `progressive_blur_half_resolution.frag` takes on top of
+  /// What `progressive_blur.frag` takes on top of
   /// [_configure].
   void _configureHalfResolution(
     ui.FragmentShader shader, {
     double scale = 1,
     Offset limit = const Offset(_kUnboundedClipPx, _kUnboundedClipPx),
     Offset passSizePx = const Offset(_kUnboundedClipPx, _kUnboundedClipPx),
-    Rect active = Rect.zero,
+    bool pairTaps = true,
   }) {
     final s = scale;
     shader
-      ..setFloat(26, active.left * s)
-      ..setFloat(27, active.top * s)
-      ..setFloat(28, active.right * s)
-      ..setFloat(29, active.bottom * s)
-      ..setFloat(30, limit.dx * s)
-      ..setFloat(31, limit.dy * s)
-      ..setFloat(32, s < 1 ? _kHalfResolutionVariancePx * s * s : 0)
-      ..setFloat(33, s)
-      ..setFloat(34, passSizePx.dx * s)
-      ..setFloat(35, passSizePx.dy * s);
+      ..setFloat(26, limit.dx * s)
+      ..setFloat(27, limit.dy * s)
+      ..setFloat(28, s < 1 ? _kHalfResolutionVariancePx * s * s : 0)
+      ..setFloat(29, s)
+      ..setFloat(30, passSizePx.dx * s)
+      ..setFloat(31, passSizePx.dy * s)
+      ..setFloat(32, pairTaps ? 1 : 0);
   }
 }
 // coverage:ignore-end

@@ -55,9 +55,9 @@ const double _strip = 120;
 void main() {
   final skip = !ui.ImageFilter.isShaderFilterSupported;
 
-  // The reference reads every texel. By default the full-resolution blur
-  // skips every other one where it is strong, which is further from the
-  // gaussian than the half-resolution blur is.
+  // The reference reads every texel. By default a strip at full resolution
+  // skips every other one where the blur is strong, which is further from
+  // the gaussian than the half-resolution blur is.
   setUp(() => ProgressiveBlur.debugEveryTexel = true);
   tearDown(() {
     ProgressiveBlur.debugHalfResolution = true;
@@ -355,7 +355,6 @@ void main() {
       tester.view.physicalSize = size;
       addTearDown(tester.view.reset);
       await tester.runAsync(ProgressiveBlur.preload);
-      ProgressiveBlur.debugEveryTexel = false;
 
       const direction = ProgressiveBlurDirection.topToBottom;
       Widget build(GlobalKey root) => scene(root, direction, scale: 0.9);

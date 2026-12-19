@@ -329,7 +329,7 @@ void main() {
       expect(progBlur, contains('float reach = 3.0 * sigma;'));
       expect(
         progBlur,
-        contains('float stride = clamp(reach / 24.0, 1.0, kMaxStride);'),
+        contains('clamp(reach / 24.0, 1.0, kMaxStride);'),
       );
       expect(
         progBlur,
