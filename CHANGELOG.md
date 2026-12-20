@@ -9,6 +9,7 @@
 ## Bug Fixes
 
 - **Clean frost and blur clipping around `AdaptiveGlass.cutout` curves:** Smooth-subtracted cutouts now clip frost and backdrop blur tightly to the blended silhouette rather than the unblended difference bounds, eliminating darkened or blurred edges outside carved curves on light, dark, and clear glass.
+- **`GlassMorphTrigger` grouped-glass hiding:** Emptying a `GlassMorphTrigger` now dematerializes `AdaptiveGlass.grouped` children inside a shared `AdaptiveLiquidGlassLayer` (matching `GlassMenu` and `GlassPopover`), preventing a ghost glass silhouette and trigger icon from remaining behind morphing `GlassModalSheet` and `showGlassConfirmationDialog` overlays while keeping sibling grouped shapes intact.
 - **Overlay scroll isolation for `GlassAppBar` (#676):** Opening or scrolling a `GlassMenu`, `GlassPopover`, `GlassTip`, or `GlassEditMenu` no longer wipes or triggers `GlassAppBar`'s scroll-under blur surface.
 - **Circular clip preservation after closing `GlassTabBarTrailingButton.menu` (#676):** Fixed an Impeller clipping regression where long-pressing a circular menu trigger button after opening and closing its menu once could paint its press highlight as an unclipped square outside the circle.
 - **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
