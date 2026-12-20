@@ -1714,6 +1714,63 @@ void main() {
       expect(triggerOpacity(tester), 1.0);
     });
 
+    testWidgets(
+        'propagates GlassMaterializeScope(0.0) while presented and composes '
+        'with an enclosing scope', (tester) async {
+      late GlassMorphAnchor anchor;
+      GlassMaterializeScope? seen;
+
+      await tester.pumpWidget(
+        _app(
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: GlassMaterializeScope(
+              glassProgress: 0.6,
+              contentOpacity: 0.5,
+              contentSigma: 3.0,
+              child: GlassMorphTrigger(
+                builder: (context, a) {
+                  anchor = a;
+                  return Builder(
+                    key: triggerKey,
+                    builder: (innerContext) {
+                      seen = GlassMaterializeScope.maybeOf(innerContext);
+                      return const SizedBox(width: 56, height: 56);
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(seen, isNotNull);
+      expect(seen!.glassProgress, closeTo(0.6, 1e-6));
+      expect(seen!.contentOpacity, closeTo(0.5, 1e-6));
+      expect(seen!.contentSigma, closeTo(3.0, 1e-6));
+
+      await present(tester, anchor);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 16));
+
+      expect(seen!.glassProgress, 0.0);
+      expect(seen!.contentOpacity, 0.0);
+      expect(seen!.contentSigma, closeTo(3.0, 1e-6));
+
+      await tester.pumpAndSettle();
+      expect(seen!.glassProgress, 0.0);
+      expect(seen!.contentOpacity, 0.0);
+
+      await tester.tapAt(const Offset(200, 60));
+      await tester.pumpAndSettle();
+
+      expect(seen!.glassProgress, closeTo(0.6, 1e-6));
+      expect(seen!.contentOpacity, closeTo(0.5, 1e-6));
+      expect(seen!.contentSigma, closeTo(3.0, 1e-6));
+    });
+
     testWidgets('keeps bouncing after the presented route is gone',
         (tester) async {
       // The whole point of the trigger owning a ticker: the route is torn down
