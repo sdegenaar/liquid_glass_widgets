@@ -12,7 +12,8 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 /// instead, and that one pushes its backdrop layer from a render object, with
 /// no `BackdropFilter` widget in the tree. These tests therefore assert the
 /// backend-independent contract and count backdrop layers, not widgets:
-/// passthrough at `maxSigma <= 0`, one backdrop filter when blurring, no glass
+/// passthrough at `maxSigma <= 0`, a backdrop filter when blurring (the shader
+/// path draws a strong strip in two parts, so it can be two), no glass
 /// ancestor required, and an idempotent, non-throwing [preload].
 ///
 /// The shader path's arithmetic is reachable through [progressiveBlurUniforms],
@@ -39,9 +40,9 @@ void main() {
     await tester.pump();
 
     expect(find.byType(ProgressiveBlur), findsOneWidget);
-    // Either the shader filter or the uniform fallback — both draw through a
-    // single backdrop filter inside a ClipRect.
-    expect(backdropFilters(tester), 1);
+    // Either the shader filter or the uniform fallback — both draw through
+    // backdrop filters inside a ClipRect.
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
     expect(find.byType(ClipRect), findsWidgets);
   });
 
@@ -58,7 +59,7 @@ void main() {
       (tester) async {
     await tester.pumpWidget(host(const ProgressiveBlur(maxSigma: 20)));
     await tester.pump();
-    expect(backdropFilters(tester), 1);
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
 
     await tester.pumpWidget(host(const ProgressiveBlur(maxSigma: 0)));
     await tester.pump();
@@ -113,7 +114,7 @@ void main() {
     );
     await tester.pump();
     expect(tester.takeException(), isNull);
-    expect(backdropFilters(tester), 1);
+    expect(backdropFilters(tester), greaterThanOrEqualTo(1));
   });
 
   testWidgets('widget can be removed from tree without error', (tester) async {
