@@ -403,26 +403,35 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
     super.dispose();
   }
 
-  /// Wraps [child] in the iOS 26-style focus ring [Stack] when [isFocused]
-  /// is true and [widget.shape] is non-null.
+  /// Wraps [child] in a stable [Stack] whose iOS 26-style focus ring is mounted
+  /// only when [isFocused] is true and [widget.shape] is non-null.
+  ///
+  /// Keeping the [Stack] mounted across focus transitions (rather than swapping
+  /// bare [child] with a [Stack]) preserves [child]'s [Element] and any active
+  /// gesture recognizers when focus highlight mode flips mid-tap — e.g., when
+  /// touching a clear button right after hardware keyboard input (#684).
+  /// [StackFit.passthrough] forwards tight and loose constraints identically to
+  /// returning [child] directly.
   ///
   /// Shared between interactive and observe mode to eliminate duplication.
   Widget _buildRing(bool isFocused, Widget child) {
-    if (!isFocused || widget.shape == null) return child;
+    if (widget.shape == null) return child;
     return Stack(
       clipBehavior: Clip.none,
+      fit: StackFit.passthrough,
       children: [
         child,
-        Positioned.fill(
-          child: IgnorePointer(
-            child: CustomPaint(
-              painter: GlassFocusRingPainter(
-                color: CupertinoColors.activeBlue.resolveFrom(context),
-                shape: widget.shape!,
+        if (isFocused)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: CustomPaint(
+                painter: GlassFocusRingPainter(
+                  color: CupertinoColors.activeBlue.resolveFrom(context),
+                  shape: widget.shape!,
+                ),
               ),
             ),
           ),
-        ),
       ],
     );
   }
