@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../../utils/liquid_morph_physics.dart';
+import '../../renderer/glass_materialize_scope.dart';
 
 /// The widget a presented glass overlay (such as `GlassModalSheet` or
 /// `showGlassConfirmationDialog`) morphs out of, and the channel that empties
@@ -336,6 +337,7 @@ class _GlassMorphTriggerState extends State<GlassMorphTrigger>
 
   @override
   Widget build(BuildContext context) {
+    final outer = GlassMaterializeScope.maybeOf(context);
     return AnimatedBuilder(
       animation: _repaint,
       // The consumer's trigger is built here, not inside the builder below, so
@@ -345,9 +347,14 @@ class _GlassMorphTriggerState extends State<GlassMorphTrigger>
         child: widget.builder(context, _anchor),
       ),
       builder: (context, child) {
-        // Opacity is toggled between 0 and 1 outright, never animated: a glass
-        // surface's backdrop pass renders fully or not at all, so a partial
-        // fade pops. The morph's anchor blob covers the visual transition.
+        // Opacity and GlassMaterializeScope are toggled between 0 and 1
+        // outright, never animated: a glass surface's backdrop pass renders
+        // fully or not at all, so a partial fade pops. The morph's anchor
+        // blob covers the visual transition. Propagating GlassMaterializeScope
+        // alongside Opacity ensures grouped shapes inside a shared
+        // AdaptiveLiquidGlassLayer (which bypass ancestor Opacity via
+        // RenderLiquidGlassBlendGroup.paintShapeContents) also drop
+        // glassVisible to false while emptied.
         final emptied = _anchor._emptied;
         final bool tailActive = !emptied && _bounce.isAnimating;
 
@@ -390,9 +397,15 @@ class _GlassMorphTriggerState extends State<GlassMorphTrigger>
           scaleY = impactScale;
         }
 
+        final double visibilityFactor = emptied ? 0.0 : 1.0;
         Widget content = Opacity(
-          opacity: emptied ? 0.0 : 1.0,
-          child: IgnorePointer(ignoring: emptied, child: child),
+          opacity: visibilityFactor,
+          child: GlassMaterializeScope(
+            glassProgress: visibilityFactor * (outer?.glassProgress ?? 1.0),
+            contentOpacity: visibilityFactor * (outer?.contentOpacity ?? 1.0),
+            contentSigma: outer?.contentSigma ?? 0.0,
+            child: IgnorePointer(ignoring: emptied, child: child),
+          ),
         );
 
         if (scaleX != 1.0 || scaleY != 1.0) {
