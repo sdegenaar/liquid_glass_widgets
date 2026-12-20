@@ -71,11 +71,19 @@ float cornerInset(float d, float z, float n) {
   return res;
 }
 
+// The vertical pass does not read the backdrop but the result of the
+// horizontal pass, and Impeller hands that over with this many transparent
+// pixels around it (the default `coverage_expansion` of
+// `Contents::RenderToSnapshot`). So in the vertical pass the texture is two
+// pixels larger than the backdrop, and everything in it sits one pixel further
+// right and down than the uniforms say.
+const float kPassPadPx = 1.0;
+
 // Convert top-down pass-relative device pixels to sampling UV. Pre-3.46 GLES
 // captured the backdrop y-flipped; 3.46+ stores it top-down like every other
 // backend. See gles_compat.glsl.
 vec2 pxToUv(vec2 px) {
-  vec2 uv = px / uSize;
+  vec2 uv = (px + vec2(uAxis < 0.5 ? 0.0 : kPassPadPx)) / uSize;
 #ifdef LGR_GLES_FLIP_SAMPLE_Y
   uv.y = 1.0 - uv.y;
 #endif
@@ -83,7 +91,10 @@ vec2 pxToUv(vec2 px) {
 }
 
 void main() {
-  vec2 fragPx = FlutterFragCoord().xy;
+  // Backdrop pixels, as the uniforms count them, and the backdrop's size.
+  float pad = uAxis < 0.5 ? 0.0 : kPassPadPx;
+  vec2 fragPx = FlutterFragCoord().xy - vec2(pad);
+  vec2 passSize = uSize - vec2(2.0 * pad);
 
   // Gradient sigma from the fragment's position within the region.
   vec2 rn = clamp(
@@ -140,10 +151,10 @@ void main() {
     bool roundB = (uCornerZonePx.z > 0.5) || (uCornerZonePx.w > 0.5);
     float aaMinX = (boxMin.x > 0.5 || roundL) ? kEdgeAaInsetPx : 0.0;
     float aaMinY = (boxMin.y > 0.5 || roundT) ? kEdgeAaInsetPx : 0.0;
-    float aaMaxX = (boxMax.x < uSize.x - 0.5 || roundR) ? kEdgeAaInsetPx : 0.0;
-    float aaMaxY = (boxMax.y < uSize.y - 0.5 || roundB) ? kEdgeAaInsetPx : 0.0;
+    float aaMaxX = (boxMax.x < passSize.x - 0.5 || roundR) ? kEdgeAaInsetPx : 0.0;
+    float aaMaxY = (boxMax.y < passSize.y - 0.5 || roundB) ? kEdgeAaInsetPx : 0.0;
     vec2 safeMin = max(vec2(0.0), boxMin + vec2(aaMinX, aaMinY));
-    vec2 safeMax = min(uSize, boxMax - vec2(aaMaxX, aaMaxY));
+    vec2 safeMax = min(passSize, boxMax - vec2(aaMaxX, aaMaxY));
 
     // Narrow the 1-D sample chord across the enclosing rounded clip's corners.
     // Because the separable pass is axis-aligned and rounded rectangles /
