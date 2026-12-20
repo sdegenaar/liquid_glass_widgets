@@ -19,6 +19,10 @@
 - **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
 - **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
 
+## Performance
+
+- **Faster `ProgressiveBlur` (Flutter 3.50 and later):** A strip now blurs its strong part on a half-resolution copy of the backdrop and its sharp end in a single pass, which roughly halves the GPU time of a blurred edge on an iPhone at 120 Hz. The blur looks the same, fine text and thin lines no longer show through as faint copies near the strong edge, and strips inside another backdrop layer or on older Flutter versions render as before.
+
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
 # 1.31.0
