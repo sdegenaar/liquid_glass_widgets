@@ -1569,10 +1569,17 @@ class MinimizableTrailingPill extends StatelessWidget {
             key: const ValueKey('pill-collapsed'),
             behavior: HitTestBehavior.opaque,
             onTap: onTap,
+            // The tap is announced on the labelled node below. Without this,
+            // the detector's tap lands on an ancestor node instead.
+            excludeFromSemantics: true,
             child: Semantics(
+              // Its own node, so the label, button role and tap are not
+              // merged into an ancestor together with unrelated page content.
+              container: true,
               button: true,
               label: label,
               enabled: onTap != null,
+              onTap: onTap,
               child: AdaptiveGlass.grouped(
                 shape: currentShape,
                 quality: quality,

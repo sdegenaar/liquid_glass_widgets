@@ -16,8 +16,13 @@
 - **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
 - **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
 - **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
+- **`GlassTabBarTrailingButton` screen reader node:** The trailing button of `GlassTabBar.minimizable` is now its own labelled button node with its tap action. Inside an ancestor that merges its children, such as an `OverlayPortal`, its label and tap were merged into that ancestor together with page content, so a screen reader read the page as part of the button.
 - **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
 - **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
+
+## Performance
+
+- **Faster `ProgressiveBlur` (Flutter 3.50 and later):** A strip now blurs its strong part on a half-resolution copy of the backdrop and its sharp end in a single pass, which roughly halves the GPU time of a blurred edge on an iPhone at 120 Hz. The blur looks the same, fine text and thin lines no longer show through as faint copies near the strong edge, and strips inside another backdrop layer or on older Flutter versions render as before.
 
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
