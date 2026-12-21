@@ -2,27 +2,67 @@
 
 # Liquid Glass Widgets
 
-Bring Apple's **iOS 27 & iOS 26 Liquid Glass** design system to Flutter — with authentic optical refraction, lifted touch lenses, fluid spring morphing, and **zero third-party dependencies**.
+**Apple's iOS 27 & iOS 26 Liquid Glass for Flutter — calibrated against CoreAnimation, built for 120 Hz across all 6 platforms, with zero third-party dependencies.**
 
 [![pub package](https://img.shields.io/pub/v/liquid_glass_widgets.svg?label=pub.dev&labelColor=333940&logo=dart)](https://pub.dev/packages/liquid_glass_widgets)
 [![pub points](https://img.shields.io/pub/points/liquid_glass_widgets?label=pub%20points&labelColor=333940)](https://pub.dev/packages/liquid_glass_widgets/score)
 [![likes](https://img.shields.io/pub/likes/liquid_glass_widgets?label=likes&labelColor=333940)](https://pub.dev/packages/liquid_glass_widgets/score)
+![Flutter](https://img.shields.io/badge/Flutter-%E2%89%A53.41-02569B?logo=flutter&logoColor=white)
 [![CI](https://github.com/sdegenaar/liquid_glass_widgets/actions/workflows/ci.yml/badge.svg)](https://github.com/sdegenaar/liquid_glass_widgets/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/sdegenaar/liquid_glass_widgets/graph/badge.svg)](https://codecov.io/gh/sdegenaar/liquid_glass_widgets)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
-<p>
-  <a href="#quick-start">Quick Start</a> ·
-  <a href="#native-ios-27-comparison">iOS 27 Comparison</a> ·
-  <a href="#widget-catalog">Widget Catalog</a> ·
-  <a href="#performance">Performance</a> ·
-  <a href="#ai-coding-agent-skill">AI Skill</a> ·
-  <a href="#documentation">Docs</a>
-</p>
+<br>
 
-<img src="docs/assets/hero_ios27_showcase.webp" width="860" alt="iOS 27 Liquid Glass showcase — Light Mode lifted controls (segmented control, switch, slider, tab bar), Dark Mode Apple Mail liquid sheet morphs and pinned chrome, and Dark Mode Apple Music tab bar refraction and scroll-to-minimize">
+<img src="docs/assets/readme/hero_showcase.webp" width="880" alt="Four flagship iOS 27.0 Simulator captures of Liquid Glass Widgets: OLED Dark Mode Apple Podcasts with floating mini-player and searchable GlassTabBar, Wanderlust Kyoto dark luxury travel hero with compact GlassPageControl, Sunset Coral Liquid Timetable Clear Crystal AdaptiveGlass.cutout scroll-merging bridge, and Wanderlust sunlit Light Mode feed with dark-glass photo cards and floating GlassTabBar">
 
-<sub>Captured on iOS 27.0 Simulator (<code>GlassStyle.ios27</code>) · Left: lifted control lenses · Center: Apple Mail liquid morphs &amp; pinned chrome · Right: Apple Music refraction &amp; scroll-to-minimize.</sub>
+<sub>Captured live on iOS 27.0 Simulator (<code>GlassStyle.ios27</code>, Impeller Metal) from <a href="example/lib/apple_podcasts/apple_podcasts_demo.dart">Apple Podcasts</a>, <a href="example/lib/wanderlust/wanderlust_demo.dart">Wanderlust</a>, and <a href="example/lib/demos/timetable_liquid_merge_demo.dart">Liquid Timetable</a>.</sub>
+
+</div>
+
+---
+
+## Contents
+
+- [Live in Motion (iOS 27.0 Simulator)](#live-in-motion-ios-270-simulator)
+- [Why `liquid_glass_widgets`?](#why-liquid_glass_widgets)
+- [Quick Start](#quick-start)
+- [Widget Tour](#widget-tour)
+  - [Glass, Blend Groups, and Keynote Optics](#glass-blend-groups-and-keynote-optics) · [GPU Cutouts and Scroll Merging (`AdaptiveGlass.cutout`)](#gpu-cutouts-and-scroll-merging-adaptiveglasscutout)
+  - [Lifted Controls and Solid Lists](#lifted-controls-and-solid-lists) · [Floating Tab Bar](#floating-tab-bar) · [Pinned Navigation and Bars](#pinned-navigation-and-bars)
+  - [Menus, Palettes, and Date Picker](#menus-palettes-and-date-picker) · [Sheets, Popovers, TipKit, and Dialogs](#sheets-popovers-tipkit-and-dialogs)
+- [1:1 Native Apple Reference Apps](#11-native-apple-reference-apps)
+- [Measured Against Native iOS 27.0](#measured-against-native-ios-270)
+- [Performance (120 Hz ProMotion)](#performance-120-hz-promotion)
+- [Platforms and Accessibility](#platforms-and-accessibility) · [AI Coding Agent Skill](#ai-coding-agent-skill) · [Showcase Apps and Docs](#showcase-apps-and-docs)
+
+---
+
+## Live in Motion (iOS 27.0 Simulator)
+
+<div align="center">
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/assets/readme/alabaster_dunes_reel.webp" width="250" alt="Alabaster Dunes slow-motion iOS 27 motion reel: crystal droplet refracting desert dunes, slow metaball merge into the 3-action pill and compose orb, horizontal scrub lens, and Alabaster Day to Obsidian Night light-angle sweep">
+      <br><sub><strong>Alabaster Dunes Keynote Optics</strong><br>Slow-motion droplet refraction, metaball orb fusion &amp; Day ↔ Night sweep</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/readme/motion_reel.webp" width="250" alt="Wanderlust travel app live iOS 27 motion reel: hero pager glide, accent GlassPalettePicker menu, slow-motion curved-rim GlassTabBar refraction and scroll-to-minimize over photography, tab switching, sort menu, and graphical booking calendar">
+      <br><sub><strong>Wanderlust Luxury Travel App</strong><br>Hero parallax, inline accent palettes, floating tabs, menus &amp; booking</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/assets/readme/timetable_merge_reel.webp" width="250" alt="Sunset Coral Liquid Timetable slow-motion iOS 27 motion reel: AdaptiveGlass.cutout GPU SDF smooth boolean subtraction pulling dark and clear crystal glass slabs across a refracting coral-gold liquid neck during scroll">
+      <br><sub><strong>Liquid Timetable (<code>AdaptiveGlass.cutout</code>)</strong><br>Sunset Coral slow-motion GPU SDF smooth boolean scroll-merging bridge</sub>
+    </td>
+  </tr>
+</table>
+
+<br>
+
+<img src="docs/assets/readme/tab_bar_refraction_reel.webp" width="440" alt="Ultra-slow macro close-up of GlassTabBar on iOS 27.0 Simulator: colorful travel photography refracting through the curved liquid glass rim, followed by a slow finger drag lifting the magnifying crystal lens with prismatic dispersion as outline icons seamlessly bend and morph into magnified filled active icons across Explore, Saved, and Trips">
+<br><sub><strong>Slow-Motion <code>GlassTabBar</code> Macro Refraction</strong> — Live curved-rim photography refraction &amp; lifted crystal lens (<code>LensContentWarp</code>) bending outline icons into magnified filled icons as you scrub across <em>Explore → Saved → Trips</em></sub>
 
 </div>
 
@@ -30,132 +70,68 @@ Bring Apple's **iOS 27 & iOS 26 Liquid Glass** design system to Flutter — with
 
 ## Why `liquid_glass_widgets`?
 
-- **Authentic iOS 27 & iOS 26 Look (`GlassStyle.ios27` / `ios26`)** — Calibrated directly against native iOS 27 & iOS 26 SwiftUI/UIKit: realistic glass refraction, frosted depth, soft rim highlights, and lifted magnifying lenses on `GlassTabBar`, `GlassSegmentedControl`, `GlassSwitch`, and `GlassSlider`.
-- **Smooth 120 Hz Performance** — Built for ProMotion displays: **~2.0 ms** raster on `GlassScaffold` chrome and **2.5–2.7 ms** (`0` missed frames, 120 Hz locked) on grouped scrolling glass lists on iPhone 16 Pro, with resting switches, sliders, and segmented controls using **0 active shaders**.
-- **60+ Drop-In Cupertino Widgets** — Complete navigation, form, list, picker, menu, sheet, and dialog library including `GlassScaffold`, `GlassTabBar` (`.bottom`, `.inline`, `.searchable`, `.minimizable`), `GlassAppBar.pinned`, `GlassModalSheet`, `GlassMenu`, `GlassDatePicker`, and `GlassSurfaceStyle.solid` for opaque scrolling cards.
-- **Fluid Liquid Morphing** — Continuous spring-based teardrop and droplet morphs from any trigger button into `GlassMenu`, `GlassPullDownButton`, `GlassPopover`, `showGlassConfirmationDialog`, and `GlassModalSheet`.
-- **Cross-Platform & Zero Dependencies** — Pure Flutter SDK (`flutter: sdk: flutter`). Automatically uses full Impeller glass on iOS, Android, and macOS, with lightweight glass and frosted fallbacks on Web, Windows, and Linux.
-- **Accessibility, Keyboard & RTL Built In** — Respects Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with 44 pt tap targets, VoiceOver/TalkBack semantics, full keyboard navigation, and RTL support out of the box.
-
----
-
-## Native iOS 27 Comparison
-
-Interactive controls are iteratively tuned side-by-side against native iOS 27.0 across two visual tiers: **`GlassQuality.premium`** (default for floating chrome, overlays, and lifted lenses on Impeller) and **`GlassQuality.standard`** (lightweight shader for Web, Desktop, Skia, and dense body surfaces).
-
-<div align="center">
-
-**Light Mode — Lifted Lenses (`Native iOS 27.0` vs. `Flutter Premium` vs. `Flutter Standard`)**
-
-<img src="docs/assets/ios27_parity_light.webp" width="900" alt="iOS 27 Light Mode side-by-side comparison — Native iOS 27.0 SwiftUI/UIKit vs Flutter Premium vs Flutter Standard">
-
-<br><br>
-
-**Dark Mode — Lifted Lenses (`Native iOS 27.0` vs. `Flutter Premium` vs. `Flutter Standard`)**
-
-<img src="docs/assets/ios27_parity_dark.webp" width="900" alt="iOS 27 Dark Mode side-by-side comparison — Native iOS 27.0 SwiftUI/UIKit vs Flutter Premium vs Flutter Standard">
-
-<br>
-
-<sub>Side-by-side iOS 27.0 Simulator captures with all four interactive lenses lifted simultaneously (top bar hosts the harness controls).</sub>
-
-</div>
+- **Calibrated to live iOS 27 & iOS 26 (`GlassStyle.ios27` / `ios26`).** Snell's-law optical refraction, dark quadratic luminance curves, lifted magnifying lenses, `13 pt` SDF-filleted popover pointers, scroll-under hairline bars, and teardrop spring physics tuned pixel-by-pixel against live iOS 27.0 Simulator captures.
+- **Real GPU SDF geometry & optical primitives.** Merge neighbouring controls with `LiquidGlassBlendGroup` metaballs, carve live refracting cutouts and scroll-merging bridges with `AdaptiveGlass.cutout`, and frost scroll edges at half-resolution with `ProgressiveBlur`.
+- **65+ drop-in Cupertino widgets, zero boilerplate.** Shaders compile lazily on first mount and upgrade in place with zero subtree remounts. Drop widgets straight into any `CupertinoApp` or `MaterialApp`.
+- **120 Hz ProMotion & `67 KB` Metal shaders.** Measured on physical iPhone 16 Pro at **~2.0 ms** raster (`0` missed frames) on `GlassScaffold` chrome and **2.5–2.7 ms** on hoisted scrolling glass lists — while resting switches, sliders, and segmented controls mount **0 active shaders**.
+- **True 6-platform support & real Flutter compositing.** Full Impeller `premium` glass on iOS, Android, and macOS; lightweight `standard` shader on Web (CanvasKit/Wasm), Windows, and Linux; shader-free `minimal` and opaque `GlassSurfaceStyle.solid` cards — and glass works cleanly inside `Opacity`, `ShaderMask`, and over `PlatformView`s.
+- **Accessibility, keyboard, RTL & AI skill included.** Honours Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with ≥ 44 pt touch targets, VoiceOver/TalkBack roles, full keyboard traversal, RTL mirroring, and an official [`SKILL.md`](skills/liquid-glass-widgets/SKILL.md).
 
 ---
 
 ## Quick Start
 
-### 1. Install
-
 ```bash
 flutter pub add liquid_glass_widgets
 ```
 
-Requires **Flutter ≥ 3.41.0** (Dart ≥ 3.5.0). Keep `cupertino_icons: ^1.0.8` in your `pubspec.yaml` for Cupertino icons:
-
-```yaml
-dependencies:
-  liquid_glass_widgets: ^1.31.0
-  cupertino_icons: ^1.0.8
-```
-
-### 2. Initialize & Wrap
-
-Glass widgets lazily compile their shaders on first mount out of the box, so you can drop them straight into any Flutter app. For zero first-frame shader transition on iOS/macOS, optionally pre-warm shaders in `main()` and wrap your app with `LiquidGlassWidgets.wrap()`:
+Requires **Flutter ≥ 3.41.0** (Dart ≥ 3.5.0). Zero setup required — drop `GlassScaffold` straight into `runApp`:
 
 ```dart
 import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await LiquidGlassWidgets.initialize(); // optional startup pre-warm
-  runApp(LiquidGlassWidgets.wrap(child: const MyApp()));
-}
-```
+void main() => runApp(const CupertinoApp(home: WanderlustQuickStart()));
 
-### 3. Build Your First iOS 27 Screen
-
-Use `GlassScaffold` for each screen — it handles floating glass bars, backdrop sharing, safe areas, and scroll edges automatically:
-
-```dart
-class MyHomePage extends StatefulWidget {
-  const MyHomePage({super.key});
+class WanderlustQuickStart extends StatefulWidget {
+  const WanderlustQuickStart({super.key});
   @override
-  State<MyHomePage> createState() => _MyHomePageState();
+  State<WanderlustQuickStart> createState() => _WanderlustQuickStartState();
 }
 
-class _MyHomePageState extends State<MyHomePage> {
+class _WanderlustQuickStartState extends State<WanderlustQuickStart> {
   int _tab = 0;
-  int _range = 0;
-  bool _notifications = true;
 
   @override
   Widget build(BuildContext context) {
     return GlassScaffold(
-      appBar: GlassAppBar(title: const Text('Settings')),
+      background: const DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF0A1929), Color(0xFF1B3B6F), Color(0xFF2B194D)],
+          ),
+        ),
+      ),
+      appBar: const GlassAppBar(title: Text('WANDERLUST')),
       bottomBar: GlassTabBar.bottom(
         selectedIndex: _tab,
         onTabSelected: (i) => setState(() => _tab = i),
         tabs: const [
-          GlassTab(icon: Icon(CupertinoIcons.slider_horizontal_3), label: 'Controls'),
-          GlassTab(icon: Icon(CupertinoIcons.layers_alt_fill), label: 'Surfaces'),
-          GlassTab(icon: Icon(CupertinoIcons.sparkles), label: 'Lenses'),
+          GlassTab(icon: Icon(CupertinoIcons.compass_fill), label: 'Explore'),
+          GlassTab(icon: Icon(CupertinoIcons.heart_fill), label: 'Saved'),
+          GlassTab(icon: Icon(CupertinoIcons.bag_fill), label: 'Trips'),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        children: [
-          // Keep scrolling cards opaque (GlassSurfaceStyle.solid) — zero shader cost,
-          // while interactive controls inside keep their lifted iOS 27 glass lenses.
-          GlassGroupedSection(
-            surfaceStyle: GlassSurfaceStyle.solid,
-            header: const Text('PREFERENCES'),
-            children: [
-              Padding(
-                padding: const EdgeInsets.all(12),
-                child: GlassSegmentedControl(
-                  segments: const [
-                    GlassSegment(label: 'Day'),
-                    GlassSegment(label: 'Week'),
-                    GlassSegment(label: 'Month'),
-                  ],
-                  selectedIndex: _range,
-                  onSegmentSelected: (i) => setState(() => _range = i),
-                ),
-              ),
-              MergeSemantics(
-                child: GlassListTile(
-                  title: const Text('Notifications'),
-                  trailing: GlassSwitch(
-                    value: _notifications,
-                    onChanged: (v) => setState(() => _notifications = v),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+      body: Center(
+        child: GlassButton.custom(
+          useOwnLayer: true,
+          size: GlassButtonSize.large,
+          style: GlassButtonStyle.prominent,
+          onTap: () {},
+          child: const Text('Reserve Stay'),
+        ),
       ),
     );
   }
@@ -163,156 +139,94 @@ class _MyHomePageState extends State<MyHomePage> {
 ```
 
 <details>
-<summary><strong>Using <code>MaterialApp</code> or Flutter 3.50+ <code>package:cupertino_ui</code>?</strong></summary>
+<summary><strong>Optional startup pre-warm, global theming (<code>LiquidGlassWidgets.wrap</code>), <code>MaterialApp</code> &amp; Flutter 3.50+ <code>cupertino_ui</code></strong></summary>
 
 <br>
 
-- **`MaterialApp`**: Pass `brightnessResolver: Theme.maybeBrightnessOf` so glass widgets follow your `ThemeMode`, and wrap `MaterialApp.builder` in a transparent `Material` if you don't mount a Material `Scaffold`:
+- **Zero first-frame shader transition on iOS/macOS + global theme (`GlassStyle.ios27` / `ios26` / `minimal`):**
+  ```dart
+  void main() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    await LiquidGlassWidgets.initialize(); // optional startup pre-warm
+    runApp(LiquidGlassWidgets.wrap(
+      theme: const GlassThemeData.ios27(), // or .ios26() / .minimal()
+      child: const MyApp(),
+    ));
+  }
+  ```
+- **`MaterialApp` brightness bridging:** Pass `brightnessResolver: Theme.maybeBrightnessOf` so glass follows your `ThemeMode`, and wrap `MaterialApp.builder` in a transparent `Material` if you don't mount a Material `Scaffold`:
   ```dart
   runApp(LiquidGlassWidgets.wrap(
     brightnessResolver: Theme.maybeBrightnessOf,
     child: MaterialApp(
       builder: (context, child) =>
           Material(type: MaterialType.transparency, child: child!),
-      home: const MyHomePage(),
+      home: const WanderlustQuickStart(),
     ),
   ));
   ```
-- **Flutter 3.50+ `package:cupertino_ui`**: Add Flutter's bridge to `CupertinoApp.builder` so `CupertinoTheme` and localizations propagate cleanly:
-  ```dart
-  builder: (context, child) => CupertinoUiCompatibilityBridge(child: child!),
-  ```
+- **Flutter 3.50+ `package:cupertino_ui`:** Add `builder: (context, child) => CupertinoUiCompatibilityBridge(child: child!)` (from `package:cupertino_ui`) to `CupertinoApp`.
 
 </details>
 
 ---
 
-## Glass vs. Content — Design Philosophy
+## Widget Tour
 
-On iOS 26 and iOS 27, **glass belongs on floating navigation and controls**, while scrolling cards and content rows stay opaque:
+Every major iOS 26 / 27 component maps 1:1 to its native Apple equivalent:
 
-| Use Glass For | Keep Opaque (`GlassSurfaceStyle.solid`) |
-|---|---|
-| Navigation bars (`GlassAppBar`), tab bars (`GlassTabBar`), toolbars (`GlassToolbar`) | Inset-grouped list cards (`GlassGroupedSection`, `GlassContainer.card`) |
-| Floating buttons (`GlassButton`, `GlassIconButton`, `GlassPullDownButton`) | List rows (`GlassListTile`), feed items, media cells |
-| Overlays (`GlassModalSheet`, `GlassDialog`, `GlassMenu`, `GlassPopover`) | Buttons, toggles & text fields inside solid cards (auto-inherited) |
-| Active lifted lenses (`GlassSwitch`, `GlassSlider`, `GlassSegmentedControl`) | Full-screen backgrounds |
-
-> **Tip:** Avoid nesting refractive glass buttons inside a `glass`-mode container (they automatically fall back to vibrancy fills to prevent double-refraction). Pass `surfaceStyle: GlassSurfaceStyle.solid` to scrolling cards and sections — nested buttons, inputs, and pickers inherit `solid` automatically while switches, sliders, and segmented controls keep their lifted glass lenses on touch.
+| Widget | Apple / SwiftUI Equivalent | What It Does |
+|---|---|---|
+| [`GlassContainer`](#glass-blend-groups-and-keynote-optics), `LiquidGlassBlendGroup` | `UIGlassEffect`, `UIGlassContainerEffect` | Regular, clear, and tinted glass surfaces plus real GPU metaball shape merging |
+| [`AdaptiveGlass.cutout`](#gpu-cutouts-and-scroll-merging-adaptiveglasscutout), `AdaptiveGlass.grouped` | Custom SDF glass geometry | Smooth GPU boolean subtraction (`smoothMax`) for refracting cutouts & scroll-merging bridges |
+| [`GlassButton`](#glass-blend-groups-and-keynote-optics), `GlassIconButton`, `GlassToggle.button` | `UIButton.Configuration.glass()`, `Toggle(.button)` | Filled, prominent, and `.clear` glass buttons in 4 native sizes (`mini`–`large`) |
+| [`GlassColorWell`](#menus-palettes-and-date-picker), `GlassPalettePicker` | `UIColorWell` / `ColorPicker`, `Picker(.palette)` | Chromatic-ring swatch trigger and inline horizontal swatch/icon palette rows |
+| [`GlassSwitch`](#lifted-controls-and-solid-lists), `GlassSlider`, `GlassSegmentedControl` | `UISwitch`, `UISlider`, `UISegmentedControl` | Interactive controls whose thumbs and pills lift into magnifying crystal lenses |
+| [`GlassGroupedSection`](#lifted-controls-and-solid-lists), `SliverGlassGroupedSection`, `GlassSwipeActions` | `List(.insetGrouped)`, `.swipeActions()` | Shader-free `solid` or glass grouped lists with transparent iOS 27 swipe actions |
+| [`GlassTabBar`](#floating-tab-bar) (`.bottom`, `.searchable`, `.minimizable`) | `UITabBar`, `TabView` | Floating lens tab bar with search morph, scroll-to-minimize, and `bottomAccessory` |
+| [`GlassNavigationShell`](#pinned-navigation-and-bars), `GlassAppBar.pinned`, `GlassToolbar` | `UINavigationBar`, `UIToolbar`, `NavigationStack` | Pinned chrome across pushes, scroll-under hairline blur, back history, half-res `ProgressiveBlur` |
+| [`GlassMenu`](#menus-palettes-and-date-picker), `GlassPullDownButton`, `GlassContextMenu` | `UIMenu`, `UIContextMenuInteraction` | Teardrop-morphed menus with submenus, glide selection, inline palettes, and row lift |
+| [`GlassDatePicker`](#menus-palettes-and-date-picker), `GlassEditMenu`, `GlassTextMagnifier` | `UIDatePicker`, `UIEditMenuInteraction`, `UITextLoupe` | Compact/graphical/wheel pickers, 44 pt liquid edit pill, and 1.25× selection loupe |
+| [`GlassModalSheet`](#sheets-popovers-tipkit-and-dialogs), `GlassPopover`, `GlassTip`, `GlassDialog` | `UISheetPresentationController`, `UIPopover`, `TipKit`, `UIAlertController` | Droplet-morphed multi-detent sheets, 13 pt arrowed popovers, non-blocking TipKit tips, and 320 pt alerts |
 
 ---
 
-## Signature Interactions & Navigation
+### Glass, Blend Groups, and Keynote Optics
 
 <div align="center">
-
-<img src="docs/assets/hero_ios27_interactions.webp" width="660" alt="iOS 27 Dark Mode interactions — lifted smoked-glass control lenses and Apple Messages frosted teardrop GlassMenu popovers">
-
-<sub>Left: Dark Mode lifted lenses on <code>GlassSegmentedControl</code>, <code>GlassSwitch</code>, <code>GlassSlider</code>, and <code>GlassTabBar</code> · Right: <code>GlassMenu</code> teardrop spring physics in Apple Messages.</sub>
-
+<img src="docs/assets/readme/section_glass_buttons.webp" width="860" alt="Three Alabaster Dunes iOS 27.0 Simulator captures: resting Alabaster Day clear crystal toolbar pill and compose orb, active touch droplet refracting the dune crest while the compose orb metaball-merges into the 3-action pill, and moonlit Obsidian Night crystal droplet with grazing specular rim lighting">
 </div>
 
-### Liquid Morph Sheets & Menus
-
-Wrap any trigger in `GlassMorphTrigger` and pass its `anchor` to `GlassModalSheet.show(morphFrom:)` (or `showGlassConfirmationDialog(morphFrom:)`) for a continuous droplet morph:
+`GlassContainer`, `GlassButton`, and `AdaptiveGlass.grouped` share the same CoreAnimation-calibrated Impeller shader across regular (`ios27Light` / `ios27Dark`), crystal-clear (`LiquidGlassSettings.ios27Clear`), and prominent tinted surfaces. Place neighbouring elements inside `AdaptiveLiquidGlassLayer` (`blendAmount: 40`) or `LiquidGlassBlendGroup` so droplets, buttons, and pills physically fuse with liquid mercury necks and grazing specular rims.
 
 ```dart
-GlassMorphTrigger(
-  builder: (context, anchor) => GlassIconButton(
-    icon: const Icon(CupertinoIcons.square_pencil),
-    onPressed: () => GlassModalSheet.show<void>(
-      context: context,
-      morphFrom: anchor,
-      detents: const {GlassSheetDetent.fitted},
-      builder: (context) => const ComposeSheetBody(),
-    ),
-  ),
-)
-```
-
-> Guides: [`docs/LIQUID_MORPH_ENGINE.md`](docs/LIQUID_MORPH_ENGINE.md) · [`docs/GLASS_MODAL_SHEETS_GUIDE.md`](docs/GLASS_MODAL_SHEETS_GUIDE.md)
-
-### Scroll-to-Minimize Tab Bar (`GlassTabBar.minimizable`)
-
-Mirrors SwiftUI's `.tabBarMinimizeBehavior(_:)`, collapsing the tab bar into the active tab circle on scroll (just like Apple Music):
-
-```dart
-final _scroll = ScrollController();
-final _minimize = GlassTabBarMinimizeController(
-  behavior: GlassBarMinimizeBehavior.onScrollDown,
-);
-
-GlassScaffold(
-  body: ListView.builder(controller: _scroll, itemBuilder: ...),
-  bottomBar: GlassTabBar.minimizable(
-    tabs: _tabs,
-    selectedIndex: _index,
-    onTabSelected: (i) => setState(() => _index = i),
-    minimizeController: _minimize,
-    scrollController: _scroll,
-    onMinimizedTabTap: _minimize.expand,
-  ),
-)
-```
-
-- **Pinned Navigation Chrome (`GlassNavigationShell` + `GlassAppBar.pinned`)**: Keeps bars pinned across route pushes with matching item morphs, priority-based horizontal overflow (`GlassBarItem.visibilityPriority`), bezel-clipped transitions, and iOS-style long-press back-button navigation history menus. See [`docs/GLASS_NAVIGATION_TRANSITION.md`](docs/GLASS_NAVIGATION_TRANSITION.md).
-- **Content-Aware Brightness**: Enable `contentAwareBrightness: true` on `GlassScaffold` and `adaptiveBrightness: true` on `GlassTabBar.bottom` to flip bar foregrounds automatically over light and dark scrolling content.
-
----
-
-## Widget Catalog
-
-All 60+ widgets and scopes are exported from `package:liquid_glass_widgets/liquid_glass_widgets.dart`:
-
-| Category | Exported Widgets & Primitives |
-|---|---|
-| **Containers & Lists** | `GlassContainer` · `GlassContainer.card` · `GlassGroupedSection` · `SliverGlassGroupedSection` · `GlassListTile` · `GlassDivider` · `GlassDisclosureGroup` · `GlassReorderableList` · `GlassStepper` · `GlassSwipeActions` · `GlassSwipeActionScope` |
-| **Interactive Controls** | `GlassButton` · `GlassIconButton` · `GlassToggle.button` · `GlassSwitch` · `GlassSlider` · `GlassSegmentedControl` (`.scrollable`) · `GlassPullDownButton` · `GlassButtonGroup` · `GlassBadge` · `GlassPageControl` · `GlassEditButton` · `GlassEditScope` |
-| **Inputs & Pickers** | `GlassTextField` · `GlassTextArea` · `GlassPasswordField` · `GlassSearchBar` · `GlassPicker` · `GlassPalettePicker` · `GlassColorWell` · `GlassFormField` · `GlassDatePicker` (`.compact` / `.graphical` / `.wheel`) · `GlassMultiDatePicker` |
-| **Surfaces & Navigation** | `GlassScaffold` · `GlassPage` · `GlassPageRoute` · `GlassPageTransitionsBuilder` · `GlassAppBar` (`.pinned`) · `GlassBarItem` · `GlassLargeTitle` · `GlassTabBar` (`.bottom` / `.inline` / `.searchable` / `.minimizable`) · `GlassTabBarExtraButton` · `GlassTabBarTrailingButton` · `GlassToolbar` · `GlassNavigationShell` · `GlassNavigationHistoryObserver` · `GlassNavigationStack` · `GlassNavigationLink` · `GlassPinnedBarChrome` · `GlassVerticalBar` · `GlassScrollEdgeEffect` |
-| **Overlays & Modals** | `GlassModalSheet` · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`) · `GlassTip` (`.inline`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
-| **Feedback & Effects** | `GlassProgressIndicator` · `GlassToast` · `GlassMaterialize` · `GlassMaterializeTransition` · `ProgressiveBlur` · `GlassGlow` |
-| **Theming & Scopes** | `GlassTheme` · `GlassBackdropGroup` (`.hoisted`) · `AdaptiveGlass` · `AdaptiveLiquidGlassLayer` · `LiquidGlassLayer` · `LiquidGlassBlendGroup` · `LiquidGlassScope` · `GlassBackgroundSource` · `GlassContentAwareScope` · `GlassIsolationScope` · `GlassAccessibilityScope` · `GlassAdaptiveScope` · `GlassMotionScope` · `GlassInteractionSilence` · `IndicatorLensOptics` · `IndicatorJellyPhysics` |
-
----
-
-## Theming & Styles
-
-All widgets default to **`GlassStyle.ios27`**. Switch styles or customize themes app-wide via `LiquidGlassWidgets.wrap()`:
-
-```dart
-runApp(LiquidGlassWidgets.wrap(
-  child: const MyApp(),
-  theme: const GlassThemeData.ios27(),     // default — iOS 27 look
-  // theme: const GlassThemeData.ios26(),  // iOS 26 look
-  // theme: const GlassThemeData.minimal(), // shader-free frosted fallback
-));
-```
-
-- Use `LiquidGlassSettings.clear(context)` for Apple's clear glass look over rich photos or video.
-- **Quality tiers:** `GlassQuality.premium` (default for floating chrome, overlays & active lenses on Impeller), `GlassQuality.standard` (default for body glass, Web & Desktop), `GlassQuality.minimal` (shader-free `BackdropFilter`), and `GlassSurfaceStyle.solid` (opaque native cards).
-- **Override priority:** Widget `settings:` / `quality:` → local `GlassTheme` / `GlassPage(themeOverride:)` → `LiquidGlassWidgets.wrap(theme:)`.
-
-<details>
-<summary><strong>Optional Wallpaper Refraction on Skia and Web (<code>LiquidGlassScope</code>)</strong></summary>
-
-<br>
-
-On Skia and Web (`GlassQuality.standard`), indicator lenses can refract a wallpaper image without Impeller's backdrop texture capture. Passing `background:` to `GlassScaffold` or `GlassPage` wires this up automatically; for custom stacks, wrap with `LiquidGlassScope` and `GlassBackgroundSource`:
-
-```dart
-LiquidGlassScope(
+// Shared GPU metaball layer (as in Alabaster Dunes)
+AdaptiveLiquidGlassLayer(
+  quality: GlassQuality.premium,
+  blendAmount: 40,
+  settings: LiquidGlassSettings.ios27Clear,
   child: Stack(
     children: [
-      Positioned.fill(
-        child: GlassBackgroundSource(child: Image.asset('assets/wallpaper.jpg')),
+      Positioned(
+        left: 22,
+        bottom: 12,
+        width: 192,
+        height: 55,
+        child: AdaptiveGlass.grouped(
+          shape: const LiquidRoundedSuperellipse(borderRadius: 27.5),
+          quality: GlassQuality.premium,
+          child: const ActionPillIcons(),
+        ),
       ),
-      Center(
-        child: GlassSegmentedControl(
-          segments: const [GlassSegment(label: 'Day'), GlassSegment(label: 'Week')],
-          selectedIndex: 0,
-          onSegmentSelected: (_) {},
-          quality: GlassQuality.standard,
+      Positioned(
+        right: 22 + dragDeltaX,
+        bottom: 12,
+        width: 55,
+        height: 55,
+        child: AdaptiveGlass.grouped(
+          shape: const LiquidOval(),
+          quality: GlassQuality.premium,
+          child: const Icon(CupertinoIcons.square_pencil),
         ),
       ),
     ],
@@ -320,109 +234,368 @@ LiquidGlassScope(
 )
 ```
 
+---
+
+### GPU Cutouts and Scroll Merging (`AdaptiveGlass.cutout`)
+
+<div align="center">
+<img src="docs/assets/readme/section_cutout_merge.webp" width="860" alt="Three Sunset Coral Liquid Timetable iOS 27.0 Simulator captures showing AdaptiveGlass.cutout GPU SDF smooth boolean subtraction: separated Dark Liquid Glass header and schedule slabs at rest, mid-scroll coral-amber liquid glass bridge refracting the golden Product Design badge, and warm rose-peach Light Liquid Glass mid-merge bridge">
+</div>
+
+Register `AdaptiveGlass.cutout` inside an `AdaptiveLiquidGlassLayer` / `LiquidGlassBlendGroup` to smoothly subtract shapes directly in the GPU SDF geometry pass (`smoothMax(dPos, -dCut, blend)`). Carved edges get full 3D dome normals, Snell's-law refraction, chromatic dispersion, and exact iso-contour frost clipping — ideal for scroll-merging sheets, dynamic island notches, and sculptural cutaways.
+
+```dart
+AdaptiveLiquidGlassLayer(
+  quality: GlassQuality.premium,
+  blendAmount: 36,
+  child: Stack(
+    children: [
+      AdaptiveGlass.grouped(
+        shape: const LiquidRoundedSuperellipse(borderRadius: 38),
+        quality: GlassQuality.premium,
+        child: const SizedBox.expand(),
+      ),
+      Positioned(
+        left: -24,
+        top: bridgeY,
+        width: cutoutWidth,
+        height: gapHeight,
+        child: AdaptiveGlass.cutout(
+          shape: const LiquidRoundedSuperellipse(borderRadius: 38),
+        ),
+      ),
+    ],
+  ),
+)
+```
+
+---
+
+### Lifted Controls and Solid Lists
+
+<div align="center">
+<img src="docs/assets/readme/section_controls.webp" width="660" alt="Left: Wanderlust Light Mode Filters GlassModalSheet with GlassSlider, GlassSegmentedControl, GlassStepper, GlassToggle.button chips, and GlassSwitch. Right: Wanderlust Detail page with Amenities chips and shader-free GlassSurfaceStyle.solid GlassGroupedSection disclosures">
+</div>
+
+`GlassSwitch`, `GlassSlider`, and `GlassSegmentedControl` rest at **0 active shaders** and lift into two-layer magnifying crystal lenses (`LensContentWarp`) on touch. For dense scrolling lists, pass `surfaceStyle: GlassSurfaceStyle.solid` to `GlassGroupedSection` or `SliverGlassGroupedSection` — child disclosures, tiles, badges, and `GlassSwipeActions` adapt automatically at zero shader cost.
+
+```dart
+GlassSlider(value: maxPrice, min: 300, max: 2500, onChanged: onPriceChanged)
+GlassSegmentedControl(
+  segments: const [
+    GlassSegment(label: 'Any'),
+    GlassSegment(label: 'Family'),
+    GlassSegment(label: 'Retreat'),
+  ],
+  selectedIndex: stayType,
+  onSegmentSelected: onStayTypeChanged,
+)
+GlassStepper(value: guests.toDouble(), min: 1, max: 10, onChanged: onGuestsChanged)
+GlassSwitch(value: instantBook, onChanged: onInstantBookChanged)
+
+GlassGroupedSection(
+  surfaceStyle: GlassSurfaceStyle.solid,
+  children: [
+    GlassDisclosureGroup(
+      leading: const Icon(CupertinoIcons.clock),
+      title: const Text('Check-in & check-out'),
+      children: [const Text('Check-in from 3:00 PM, check-out by 11:00 AM.')],
+    ),
+  ],
+)
+```
+
+---
+
+### Floating Tab Bar
+
+<div align="center">
+<img src="docs/assets/readme/section_tab_bar.webp" width="660" alt="Left: Apple Music dark GlassTabBar.searchable with floating Now Playing glass pill refracting red artwork. Right: Wanderlust warm Ivory Light Mode feed with GlassTabBar.minimizable and trailing Concierge circle button refracting colorful travel photography">
+</div>
+
+`GlassTabBar` covers all four native iOS 26/27 placements — `.bottom`, `.inline`, `.searchable` (morphing search pill), and `.minimizable` (scroll-to-collapse like Apple Music) — with `bottomAccessory` capsules, `trailingButton` / `extraButton` circles, lifted magnifying lens drag-to-select (see the [slow-motion macro lens refraction reel](#live-in-motion-ios-270-simulator) above for the outline-to-fill icon warp), badges, RTL mirroring, and `adaptiveBrightness: true`.
+
+```dart
+GlassScaffold(
+  body: CustomScrollView(controller: scrollController, slivers: ...),
+  bottomBar: GlassTabBar.minimizable(
+    tabs: const [
+      GlassTab(label: 'Explore', icon: Icon(CupertinoIcons.compass), activeIcon: Icon(CupertinoIcons.compass_fill)),
+      GlassTab(label: 'Saved', icon: Icon(CupertinoIcons.heart), activeIcon: Icon(CupertinoIcons.heart_fill)),
+      GlassTab(label: 'Trips', icon: Icon(CupertinoIcons.bag), activeIcon: Icon(CupertinoIcons.bag_fill)),
+    ],
+    selectedIndex: index,
+    onTabSelected: (i) => setState(() => index = i),
+    minimizeController: minimizeController,
+    scrollController: scrollController,
+    trailingButton: GlassTabBarTrailingButton(
+      icon: const Icon(CupertinoIcons.sparkles),
+      label: 'Concierge',
+      onTap: openConcierge,
+    ),
+  ),
+)
+```
+
+---
+
+### Pinned Navigation and Bars
+
+<div align="center">
+<img src="docs/assets/readme/section_navigation.webp" width="860" alt="Three iOS 27 screens: Apple Mail Inbox with GlassNavigationShell pinned back, Select, overflow, and floating bottom search and compose chrome, Wanderlust Maple Garden Ryokan dark detail page with concentric Reserve bar, and Wanderlust adaptive Light Mode Concierge chat">
+</div>
+
+Pair `GlassNavigationShell` with `GlassAppBar.pinned` so back buttons and actions stay pinned and gel-morph across pushes, collapse lower-priority items into an overflow menu via `GlassBarItem.visibilityPriority`, bind `GlassAppBar(scrollController:)` for frame-0 iOS 27 scroll-under blur & 1-physical-pixel hairlines, and soften edges with half-resolution `ProgressiveBlur`.
+
+```dart
+GlassNavigationShell(
+  child: GlassScaffold(
+    appBar: GlassAppBar.pinned(
+      scrollController: scrollController,
+      title: const Text('Mailboxes'),
+      actions: [
+        GlassBarItem.text(
+          title: 'Edit',
+          visibilityPriority: GlassBarItemVisibilityPriority.high,
+          onTap: toggleEdit,
+        ),
+      ],
+    ),
+    body: ...,
+  ),
+)
+```
+
+---
+
+### Menus, Palettes, and Date Picker
+
+<div align="center">
+<img src="docs/assets/readme/section_menus_pickers.webp" width="860" alt="Three iOS 27 Wanderlust screens: Dark sort GlassPullDownButton with inline GlassPalettePicker view-mode icons, Light Mode profile menu with Accent Colour swatch GlassPalettePicker over a crisp blurred GlassAppBar, and Reserve modal sheet with graphical GlassDatePicker and GlassStepper controls">
+</div>
+
+`GlassPullDownButton` and `GlassMenu` grow out of their triggers with teardrop spring physics, nested submenus, continuous finger-scrubbing, and inline `GlassPalettePicker<T>` swatch/icon rows (`0` nested `BackdropFilter`s). Text fields gain `GlassEditMenu` and the `1.25×` `GlassTextMagnifier` loupe, while `GlassDatePicker` covers `.compact`, `.graphical`, and `.wheel` modes.
+
+```dart
+GlassPullDownButton(
+  icon: const Icon(CupertinoIcons.person_crop_circle),
+  menuWidth: 256,
+  items: [
+    GlassPalettePicker<Color>(
+      title: 'Accent Colour',
+      value: accent,
+      onChanged: onAccentChanged,
+      options: accentSwatches,
+    ),
+    const GlassMenuDivider(),
+    GlassMenuItem(
+      title: isDark ? 'Light Appearance' : 'Dark Appearance',
+      icon: Icon(isDark ? CupertinoIcons.sun_max_fill : CupertinoIcons.moon_fill),
+      onTap: toggleBrightness,
+    ),
+    GlassMenuItem(
+      title: 'Concierge',
+      icon: const Icon(CupertinoIcons.sparkles),
+      onTap: openConcierge,
+    ),
+  ],
+)
+
+GlassDatePicker.graphical(
+  initialDateTime: checkIn,
+  minimumDate: DateTime.now(),
+  tintColor: accent,
+  onDateTimeChanged: onDateChanged,
+)
+```
+
+---
+
+### Sheets, Popovers, TipKit, and Dialogs
+
+<div align="center">
+<img src="docs/assets/readme/section_overlays_tips.webp" width="860" alt="Four iOS 27 overlay captures: Wanderlust non-blocking TipKit GlassTip pointing at the favorite heart, Alabaster Dunes 13 pt SDF-filleted arrowed GlassPopover folder picker, Alabaster Dunes orb-morphed frosted GlassModalSheet field note composer, and Wanderlust 320 pt Reservation Confirmed GlassDialog">
+</div>
+
+- **`GlassTip` & `GlassTip.inline`:** TipKit parity with non-blocking hit-through scrolling/tapping (`GlassTipBackgroundInteraction.enabled`), root-overlay mounting above nav chrome, and inline `TipView` cards.
+- **Arrowed `GlassPopover(showArrow: true)`:** Single integral `13 pt` SDF-filleted glass pointer with automatic screen-edge flipping (`GlassPopoverArrowEdge`) and arrow-tip springs.
+- **`GlassModalSheet.show(morphFrom:)`:** Continuous droplet morph from any `GlassMorphTrigger` (including grouped glass inside `LiquidGlassBlendGroup`) into `peek`, `half`, `full`, or `fitted` detents, with `PopScope` support and optional `GlassSurfaceStyle.solid`.
+- **`GlassDialog.show` & `showGlassConfirmationDialog`:** Calibrated `320 pt` alerts and `240 pt` trigger-anchored confirmation popovers.
+
+```dart
+// Non-blocking TipKit popover tip
+GlassTip(
+  isVisible: showTip,
+  arrowEdge: GlassPopoverArrowEdge.top,
+  icon: const Icon(CupertinoIcons.heart_fill),
+  title: 'Save this stay',
+  message: 'Keep it in Saved and we will watch the price for you.',
+  onDismiss: dismissTip,
+  child: GlassIconButton(
+    useOwnLayer: true,
+    icon: const Icon(CupertinoIcons.heart),
+    onPressed: toggleFavorite,
+  ),
+)
+
+// Droplet-morphed fitted modal sheet
+GlassMorphTrigger(
+  builder: (context, anchor) => GlassIconButton(
+    useOwnLayer: true,
+    icon: const Icon(CupertinoIcons.slider_horizontal_3),
+    onPressed: () => GlassModalSheet.show<void>(
+      context: context,
+      morphFrom: anchor,
+      detents: const {GlassSheetDetent.fitted},
+      builder: (_) => const FilterSheetBody(),
+    ),
+  ),
+)
+```
+
+<details>
+<summary><strong>Full 65+ Exported Widget &amp; Primitive Index</strong></summary>
+
+<br>
+
+| Category | Exported Symbols (`package:liquid_glass_widgets/liquid_glass_widgets.dart`) |
+|---|---|
+| **Containers & Lists** | `GlassContainer` · `GlassContainer.card` · `GlassGroupedSection` · `SliverGlassGroupedSection` · `GlassListTile` · `GlassDivider` · `GlassDisclosureGroup` · `GlassReorderableList` · `GlassStepper` · `GlassSwipeActions` · `GlassSwipeActionScope` |
+| **Interactive Controls** | `GlassButton` · `GlassIconButton` · `GlassToggle.button` · `GlassSwitch` · `GlassSlider` · `GlassSegmentedControl` (`.scrollable`) · `GlassPullDownButton` · `GlassButtonGroup` · `GlassBadge` · `GlassPageControl` · `GlassEditButton` · `GlassEditScope` |
+| **Inputs & Pickers** | `GlassTextField` · `GlassTextArea` · `GlassPasswordField` · `GlassSearchBar` · `GlassPicker` · `GlassPalettePicker` · `GlassColorWell` · `GlassFormField` · `GlassDatePicker` (`.compact` / `.graphical` / `.wheel`) · `GlassMultiDatePicker` |
+| **Surfaces & Navigation** | `GlassScaffold` · `GlassPage` · `GlassPageRoute` · `GlassPageTransitionsBuilder` · `GlassAppBar` (`.pinned`) · `GlassBarItem` · `GlassLargeTitle` · `GlassTabBar` (`.bottom` / `.inline` / `.searchable` / `.minimizable`) · `GlassTabBarExtraButton` · `GlassTabBarTrailingButton` · `GlassToolbar` · `GlassNavigationShell` · `GlassNavigationHistoryObserver` · `GlassNavigationStack` · `GlassNavigationLink` · `GlassPinnedBarChrome` · `GlassVerticalBar` · `GlassScrollEdgeEffect` |
+| **Overlays & Modals** | `GlassModalSheet` · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`) · `GlassTip` (`.inline`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
+| **Feedback & Effects** | `GlassProgressIndicator` · `GlassToast` · `GlassMaterialize` · `GlassMaterializeTransition` · `ProgressiveBlur` · `GlassGlow` |
+| **Theming & GPU Primitives** | `GlassTheme` · `GlassBackdropGroup` (`.hoisted`) · `AdaptiveGlass` (`.grouped` / `.cutout` / `.vibrancy`) · `AdaptiveLiquidGlassLayer` · `LiquidGlassLayer` · `LiquidGlassBlendGroup` · `LiquidGlassScope` · `GlassBackgroundSource` · `GlassContentAwareScope` · `GlassIsolationScope` · `GlassAccessibilityScope` · `GlassAdaptiveScope` · `GlassMotionScope` · `GlassInteractionSilence` · `IndicatorLensOptics` · `IndicatorJellyPhysics` |
+
 </details>
 
 ---
 
-## Performance
+## 1:1 Native Apple Reference Apps
 
-Measured on physical **iPhone 16 Pro (120 Hz ProMotion)**: **~2.0 ms** raster on `GlassScaffold` chrome and **2.5–2.7 ms** raster (**0 missed frames**, 120 Hz locked) on grouped scrolling glass lists (`GlassBackdropGroup.hoisted`) across Light and Dark modes, with up to **51% lower Light-mode GPU memory** on scrolling glass lists.
+Every major Apple iOS 26/27 interaction pattern is recreated as a runnable reference app inside [`example/`](example/) — using only `liquid_glass_widgets` and standard Flutter widgets:
 
-- **Use `GlassScaffold`** so floating bars automatically share backdrop reads.
-- **Use `GlassSurfaceStyle.solid`** for dense scrolling feed cards.
-- **Wrap scrolling refractive glass lists in `GlassBackdropGroup.hoisted`** to keep scrolling locked at 120 Hz.
-- **Enable `adaptiveQuality: true`** (experimental) on `LiquidGlassWidgets.wrap()` to step quality down automatically under thermal throttling.
+<div align="center">
 
-> Full iPhone 16 Pro Light + Dark benchmark tables, reproduction commands, and engine architecture: **[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)**
+<img src="docs/assets/readme/section_apple_apps.webp" width="880" alt="Four 1:1 native Apple iOS 27.0 reference apps built in Flutter with Liquid Glass Widgets: Apple Mail Inbox with pinned back, Select, overflow, and floating bottom search and compose chrome, Apple Music with searchable tab bar and floating Now Playing pill, Apple Podcasts with high-contrast cards and Light GlassTabBar refraction, and Apple Lock Screen crystal glass keypad">
+
+<sub>Apple Mail · Apple Music · Apple Podcasts · Apple Lock Screen — all runnable directly from <a href="example/"><code>example/</code></a> (plus Apple Messages &amp; Apple News).</sub>
+
+</div>
 
 ---
 
-## Platform Support & Accessibility
+## Measured Against Native iOS 27.0
 
-- **Platforms:** Full Impeller glass on **iOS**, **Android**, and **macOS**; lightweight glass on **Web (CanvasKit/Wasm)**, **Windows**, and **Linux**. Automatically uses Flutter `3.50+` hardware bilinear backdrop sampling when available while remaining compatible with Flutter `>=3.41.0`.
-- **Maps, WebViews & Video (`PlatformView`):** Pass `platformViewBackdrop: true` on `GlassModalSheet`, `GlassMenu`, or `GlassPopover`, or set `platformViewMode: PlatformViewGlassMode.passthrough` on floating bars. See [`docs/PLATFORM_SUPPORT.md`](docs/PLATFORM_SUPPORT.md).
-- **Accessibility, Keyboard & RTL:** Honours system Reduce Motion, Increase Contrast / Reduce Transparency, and iOS On/Off switch labels automatically, with ≥ 44 pt touch/semantic targets, VoiceOver/TalkBack roles & heading levels, full keyboard navigation, and RTL layouts.
+Every interactive lens and glass surface is tuned side-by-side against native iOS 27.0 UIKit/SwiftUI across **`GlassQuality.premium`** (Impeller default for floating chrome, overlays & lifted lenses) and **`GlassQuality.standard`** (lightweight shader for Web, Desktop, Skia & dense body surfaces):
+
+<div align="center">
+
+**Light Mode — Native iOS 27.0 vs. Flutter Premium vs. Flutter Standard**
+
+<img src="docs/assets/ios27_parity_light.webp" width="860" alt="iOS 27 Light Mode side-by-side comparison — Native iOS 27.0 SwiftUI/UIKit vs Flutter Premium vs Flutter Standard">
+
+<br><br>
+
+**Dark Mode — Native iOS 27.0 vs. Flutter Premium vs. Flutter Standard**
+
+<img src="docs/assets/ios27_parity_dark.webp" width="860" alt="iOS 27 Dark Mode side-by-side comparison — Native iOS 27.0 SwiftUI/UIKit vs Flutter Premium vs Flutter Standard">
+
+</div>
+
+> **Apple HIG Design Rule:** Reserve refractive glass for floating navigation chrome, controls, and overlays; pass `surfaceStyle: GlassSurfaceStyle.solid` to scrolling cards and grouped sections (`GlassGroupedSection`, `SliverGlassGroupedSection`, `GlassContainer.card`) so rows render at zero shader cost while switches, sliders, and segmented controls retain their lifted glass lenses on touch.
+
+---
+
+## Performance (120 Hz ProMotion)
+
+Measured on physical **iPhone 16 Pro** (`iOS 27`, 120 Hz ProMotion, Flutter profile mode) — full Light + Dark tables and reproducible `flutter drive` commands live in **[`docs/PERFORMANCE.md`](docs/PERFORMANCE.md)**:
+
+| Scenario (`GlassStyle.ios27`) | Light Raster avg | Dark Raster avg | Missed Frames | Notes |
+|---|---:|---:|---:|---|
+| `GlassScaffold` chrome over scrolling feed | **2.03 ms** | **1.95 ms** | **0** *(120 Hz)* | 2-read hoisted backdrop group |
+| Hoisted scrolling glass card list | **2.69 ms** | **2.54 ms** | **0** *(120 Hz)* | `-83.8%` raster vs unhoisted |
+| Resting `GlassSwitch` / `GlassSlider` / `GlassSegmentedControl` | **0 shaders** | **0 shaders** | **0** | Lens layer mounts only while touched |
+| Compiled Metal geometry shader (`v1.30+`) | **67 KB** | **67 KB** | — | `33.5×` smaller; half-res `ProgressiveBlur` + auto-scaled morph mattes |
+
+- **Automatic 90 / 120 / 144 Hz scaling:** Animating morph mattes scale inversely above `60 Hz` before settling to crisp native DPR at rest, and `GlassAdaptiveScope` (`adaptiveQuality: true`, optional `adaptToDisplayRefreshRate: true`) normalizes frame windows automatically.
+
+---
+
+## Platforms and Accessibility
+
+| Platform | Renderer | Glass Tiers & Highlights |
+|---|---|---|
+| **iOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; calibrated on iOS 27.0 & 26 |
+| **Android** | Impeller (Vulkan / GLES) | Full `premium` + `standard` + `minimal` + `solid`; deferred GLES warm-up under `GlassWarmUpMode.auto` |
+| **macOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; native VoiceOver & keyboard navigation |
+| **Web** | CanvasKit / Wasm | Single-exit Wasm `standard` shader + `ClipOval` clipping + `minimal` + `solid` |
+| **Windows & Linux** | Impeller / Skia | HLSL/ANGLE & SkSL validated `standard` shader + `minimal` + `solid` |
+| **Compositing & PlatformViews** | All platforms | Works inside `Opacity` / `SliverOpacity` / `ShaderMask`; `platformViewBackdrop: true` & `PlatformViewGlassMode.passthrough` for Maps, WebViews & Video |
+
+- **Accessibility & RTL:** Honours system Reduce Motion, Increase Contrast / Reduce Transparency, and iOS On/Off switch labels automatically, with ≥ 44 pt touch/semantic targets, VoiceOver/TalkBack roles & heading levels, full `Tab` / Arrow / `Escape` keyboard navigation, and mirrored RTL layouts. See [`docs/PLATFORM_SUPPORT.md`](docs/PLATFORM_SUPPORT.md).
 
 ---
 
 ## AI Coding Agent Skill
 
-Building with **Antigravity**, **Cursor**, **Claude Code**, or **GitHub Copilot**? Install the official skill so your assistant generates idiomatic `liquid_glass_widgets` code:
+Building with **Antigravity**, **Cursor**, **Claude Code**, or **GitHub Copilot**? Install the official skill so your assistant generates idiomatic, zero-hallucination `liquid_glass_widgets` code:
 
-- **Antigravity / Gemini CLI**:
+- **Antigravity / Gemini CLI:**
   ```bash
   mkdir -p .agents/skills/liquid-glass-widgets
   curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets/SKILL.md \
     -o .agents/skills/liquid-glass-widgets/SKILL.md
   ```
-- **Claude Code**: Save [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.claude/skills/liquid-glass-widgets/SKILL.md`.
-- **Cursor**: Copy [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.cursor/rules/liquid-glass.mdc`.
-- **Other IDEs**: See [`skills/README.md`](skills/README.md).
+- **Claude Code:** Save [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.claude/skills/liquid-glass-widgets/SKILL.md`.
+- **Cursor:** Copy [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.cursor/rules/liquid-glass.mdc`.
+- **Other IDEs:** See [`skills/README.md`](skills/README.md).
 
 ---
 
-## Showcase Apps & Demos
+## Showcase Apps and Docs
 
-Explore full iOS 27 reference apps and isolated component demos inside [`example/`](example/):
+Run the unified **Demos & Widget Catalog** (`cd example && flutter run`) or launch any flagship showcase or Apple reference app directly:
 
-| Showcase App | Run Command |
+| App | Run Command |
 |---|---|
-| **Widget Catalog (iOS 27 / iOS 26)** | `cd example && flutter run` |
-| **Apple Mail (Pinned Chrome & Morphs)** | `cd example && flutter run -t lib/apple_mail/apple_mail_demo.dart` |
+| **Unified Catalog (All Showcases + Widgets)** | `cd example && flutter run` |
+| **Wanderlust (Flagship Luxury Travel App)** | `cd example && flutter run -t lib/wanderlust/wanderlust_demo.dart` |
+| **Alabaster Dunes (WWDC Keynote Optics & Metaballs)** | `cd example && flutter run -t lib/demos/alabaster_dunes_demo.dart` |
+| **Liquid Timetable (`AdaptiveGlass.cutout` Scroll Merge)** | `cd example && flutter run -t lib/demos/timetable_liquid_merge_demo.dart` |
+| **Apple Mail (Pinned Chrome & Gel Morphs)** | `cd example && flutter run -t lib/apple_mail/apple_mail_demo.dart` |
 | **Apple Music (Searchable & Minimizable Bar)** | `cd example && flutter run -t lib/apple_music/apple_music_demo.dart` |
-| **Apple Podcasts** | `cd example && flutter run -t lib/apple_podcasts/apple_podcasts_demo.dart` |
-| **Apple Messages (Teardrop Menus)** | `cd example && flutter run -t lib/apple_messages/apple_messages_demo.dart` |
+| **Apple Podcasts (Mini-Player & Scroll Collapse)** | `cd example && flutter run -t lib/apple_podcasts/apple_podcasts_demo.dart` |
+| **Apple Messages (Teardrop Menus & Edit Bars)** | `cd example && flutter run -t lib/apple_messages/apple_messages_demo.dart` |
 | **Apple News** | `cd example && flutter run -t lib/apple_news/apple_news_demo.dart` |
-| **Apple Lock Screen** | `cd example && flutter run -t lib/apple_lockscreen/keypad_lock_screen_demo.dart` |
-| **Wanderlust (Travel Showcase)** | `cd example/showcase && flutter pub get && flutter run` |
+| **Apple Lock Screen (Crystal Keypad)** | `cd example && flutter run -t lib/apple_lockscreen/keypad_lock_screen_demo.dart` |
 
 <details>
-<summary><strong>15 Focused Component Demos (<code>example/lib/demos/</code>)</strong></summary>
+<summary><strong>Documentation Guides &amp; Focused Component Demos</strong></summary>
 
 <br>
-
-| Demo | Run Command (from `example/`) |
-|---|---|
-| `indicator_parity_demo.dart` — all 4 lifted lens controls side-by-side | `flutter run -t lib/demos/indicator_parity_demo.dart` |
-| `glass_modal_sheet_demo.dart` — peek / half / full / fitted + droplet morph | `flutter run -t lib/demos/glass_modal_sheet_demo.dart` |
-| `glass_menu_demo.dart` — all 9 teardrop menu alignments | `flutter run -t lib/demos/glass_menu_demo.dart` |
-| `minimizable_bar_demo.dart` — scroll-to-minimize & `bottomAccessory` | `flutter run -t lib/demos/minimizable_bar_demo.dart` |
-| `searchable_bar_demo.dart` — morphing searchable bottom bar | `flutter run -t lib/demos/searchable_bar_demo.dart` |
-| `tab_bar_menu_demo.dart` — native pull-down menus on tab bars | `flutter run -t lib/demos/tab_bar_menu_demo.dart` |
-| `glass_tab_bar_bottom_demo.dart` — lifted tab bar lens masking | `flutter run -t lib/demos/glass_tab_bar_bottom_demo.dart` |
-| `glass_tab_bar_scrollable_demo.dart` — scrollable inline tab bar | `flutter run -t lib/demos/glass_tab_bar_scrollable_demo.dart` |
-| `bottom_bar_tab_width_demo.dart` — `tabWidth` layout patterns | `flutter run -t lib/demos/bottom_bar_tab_width_demo.dart` |
-| `nav_bar_patterns_demo.dart` — `GlassAppBar.pinned` & nested nav morphs | `flutter run -t lib/demos/nav_bar_patterns_demo.dart` |
-| `content_aware_brightness_demo.dart` — light/dark bar adaptation | `flutter run -t lib/demos/content_aware_brightness_demo.dart` |
-| `color_fidelity_demo.dart` — `LiquidGlassSettings.clear` vs regular glass | `flutter run -t lib/demos/color_fidelity_demo.dart` |
-| `quality_comparison_demo.dart` — Premium vs Standard vs Minimal | `flutter run -t lib/demos/quality_comparison_demo.dart` |
-| `lists_pickers_and_nav_demo.dart` — swipe actions, reorder, pickers, nav stack | `flutter run -t lib/demos/lists_pickers_and_nav_demo.dart` |
-| `shape_debug_demo.dart` — superellipse & custom `GlassButton` shapes | `flutter run -t lib/demos/shape_debug_demo.dart` |
-
-</details>
-
----
-
-## Documentation
 
 | Guide | What It Covers |
 |---|---|
 | **[Performance & Benchmarks](docs/PERFORMANCE.md)** | iPhone 16 Pro Light/Dark benchmarks, 120 Hz tuning & GPU architecture |
 | **[Architecture & Engineering Design](docs/ARCHITECTURE.md)** | 5-layer architecture, GPU shaders, and provenance standards |
-| **[iOS 26 & 27 Optics Spec](docs/IOS26_27_OPTICS_SPEC.md)** | CoreAnimation `glassFace` optical laws, GPU invariants & calibration briefs |
+| **[iOS 26 & 27 Optics Spec](docs/IOS26_27_OPTICS_SPEC.md)** | CoreAnimation `glassFace` optical laws, GPU invariants & calibration specs |
 | **[Platform Support Matrix](docs/PLATFORM_SUPPORT.md)** | Renderer tiers, PlatformViews, and cross-platform shader compatibility |
 | **[Liquid Morph Engine](docs/LIQUID_MORPH_ENGINE.md)** | Spring physics & custom teardrop/droplet morph integration |
 | **[Modal Sheets Guide](docs/GLASS_MODAL_SHEETS_GUIDE.md)** | Full `GlassModalSheet` API, fitted detents, solid style & scroll sync |
 | **[Navigation & Pinned Chrome](docs/GLASS_NAVIGATION_TRANSITION.md)** | `GlassNavigationShell`, `GlassAppBar.pinned`, bezel clips & iPhone Duo bars |
-| **[Adaptive Quality Calibration](docs/ADAPTIVE_QUALITY.md)** | `GlassAdaptiveScope` benchmarks, cold-start persistence & diagnostics |
+| **[Adaptive Quality Calibration](docs/ADAPTIVE_QUALITY.md)** | `GlassAdaptiveScope` 90/120/144 Hz scaling, persistence & diagnostics |
 | **[Progressive Blur](docs/PROGRESSIVE_BLUR.md)** & **[Popover Blur Ramp](docs/POPOVER_BLUR_RAMP.md)** | Variable blur overlays and popover ramp optics |
-| **[Roadmap](docs/ROADMAP.md)** | Planned milestones and `2.0.0` roadmap |
-| **[Migration Guide (0.x → 1.0)](docs/MIGRATION_0.x_TO_1.0.md)** | Breaking changes and upgrade path from `0.x` |
-| **[AI Agent Skill](skills/liquid-glass-widgets/SKILL.md)** & **[Contributor Guide](AGENTS.md)** | Consumer AI skill & repository contribution/shader guidelines |
+| **[Roadmap](docs/ROADMAP.md)** & **[Migration Guide (0.x → 1.0)](docs/MIGRATION_0.x_TO_1.0.md)** | Planned milestones, `2.0.0` roadmap & upgrade guide |
+
+20+ focused single-widget demos also live in [`example/lib/demos/`](example/lib/demos/) (`alabaster_dunes_demo.dart`, `timetable_liquid_merge_demo.dart`, `indicator_parity_demo.dart`, `glass_modal_sheet_demo.dart`, `glass_menu_demo.dart`, `minimizable_bar_demo.dart`, `searchable_bar_demo.dart`, `tab_bar_menu_demo.dart`, `nav_bar_patterns_demo.dart`, `lists_pickers_and_nav_demo.dart`, and more).
+
+</details>
 
 ---
 
-## Credits & License
+## Credits and License
 
 **Zero third-party `pubspec.yaml` dependencies.** Built exclusively on the Flutter SDK (`flutter: sdk: flutter`).
 

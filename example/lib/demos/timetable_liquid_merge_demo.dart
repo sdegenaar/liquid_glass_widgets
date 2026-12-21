@@ -53,13 +53,32 @@ import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
+const String _kTtMode = String.fromEnvironment('TT_MODE');
+const String _kTtBackdrop = String.fromEnvironment('TT_BACKDROP');
+const int _kTtScroll = int.fromEnvironment('TT_SCROLL');
+const bool _kTtReel = bool.fromEnvironment('TT_REEL');
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LiquidGlassWidgets.initialize();
+  final mode = switch (_kTtMode) {
+    'clear' => TimetableSurfaceMode.glassClear,
+    'light' => TimetableSurfaceMode.glassLight,
+    'matte' => TimetableSurfaceMode.editorialMatte,
+    _ => TimetableSurfaceMode.glassDark,
+  };
+  final backdropIdx = _kBackdropPresets
+      .indexWhere((p) => p.id == _kTtBackdrop)
+      .clamp(0, _kBackdropPresets.length - 1);
   runApp(
     LiquidGlassWidgets.wrap(
       theme: const GlassThemeData.ios27(),
-      child: const TimetableLiquidMergeApp(),
+      child: TimetableLiquidMergeApp(
+        initialSurfaceMode: mode,
+        initialBackdropIndex: _kTtBackdrop.isEmpty ? 0 : backdropIdx,
+        initialScroll: _kTtScroll.toDouble(),
+        reel: _kTtReel,
+      ),
     ),
   );
 }
@@ -124,10 +143,22 @@ class TimetableLiquidMergeApp extends StatefulWidget {
   const TimetableLiquidMergeApp({
     super.key,
     this.initialSurfaceMode = TimetableSurfaceMode.glassDark,
+    this.initialBackdropIndex = 0,
+    this.initialScroll = 0.0,
+    this.reel = false,
   });
 
   /// Initial material presentation mode.
   final TimetableSurfaceMode initialSurfaceMode;
+
+  /// Initial backdrop preset index.
+  final int initialBackdropIndex;
+
+  /// Optional launch-time scroll offset (for mid-merge bridge captures).
+  final double initialScroll;
+
+  /// When `true`, plays a scripted liquid scroll-merge reel tour.
+  final bool reel;
 
   @override
   State<TimetableLiquidMergeApp> createState() =>
@@ -143,18 +174,24 @@ class _TimetableLiquidMergeAppState extends State<TimetableLiquidMergeApp> {
   @override
   Widget build(BuildContext context) {
     final isDark = _brightness == Brightness.dark;
-    return CupertinoApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Liquid Timetable',
-      theme: CupertinoThemeData(
-        brightness: _brightness,
-        primaryColor: const Color(0xFFF0544F),
-        scaffoldBackgroundColor:
-            isDark ? const Color(0xFF070A16) : const Color(0xFF18181A),
-      ),
-      home: TimetableLiquidMergePage(
-        surfaceMode: _surfaceMode,
-        onSurfaceModeChanged: (mode) => setState(() => _surfaceMode = mode),
+    return GlassTheme(
+      data: GlassThemeData.ios27(brightness: _brightness),
+      child: CupertinoApp(
+        debugShowCheckedModeBanner: false,
+        title: 'Liquid Timetable',
+        theme: CupertinoThemeData(
+          brightness: _brightness,
+          primaryColor: const Color(0xFFF0544F),
+          scaffoldBackgroundColor:
+              isDark ? const Color(0xFF070A16) : const Color(0xFF18181A),
+        ),
+        home: TimetableLiquidMergePage(
+          surfaceMode: _surfaceMode,
+          initialBackdropIndex: widget.initialBackdropIndex,
+          initialScroll: widget.initialScroll,
+          reel: widget.reel,
+          onSurfaceModeChanged: (mode) => setState(() => _surfaceMode = mode),
+        ),
       ),
     );
   }
@@ -205,6 +242,8 @@ class _BackdropPreset {
     required this.lightBase,
     required this.darkOrbs,
     required this.lightOrbs,
+    this.lightAsset,
+    this.darkAsset,
   });
 
   final String id;
@@ -214,6 +253,8 @@ class _BackdropPreset {
   final List<Color> lightBase;
   final List<Color> darkOrbs;
   final List<Color> lightOrbs;
+  final String? lightAsset;
+  final String? darkAsset;
 }
 
 const List<_BackdropPreset> _kBackdropPresets = [
@@ -252,6 +293,17 @@ const List<_BackdropPreset> _kBackdropPresets = [
     lightBase: [Color(0xFFF4F1EA), Color(0xFFEDE8DF), Color(0xFFE7E5E4)],
     darkOrbs: [Color(0xFFF8D04B), Color(0xFF78716C), Color(0xFFEAB308)],
     lightOrbs: [Color(0xFFEAB308), Color(0xFFFB7185), Color(0xFF38BDF8)],
+  ),
+  _BackdropPreset(
+    id: 'dunes',
+    name: 'Alabaster Dunes',
+    swatchColor: Color(0xFFD5DAE3),
+    darkBase: [Color(0xFF0E1015), Color(0xFF1A1E26), Color(0xFF12151B)],
+    lightBase: [Color(0xFFE7EBEF), Color(0xFFD5DBE3), Color(0xFFC5CCD6)],
+    darkOrbs: [Color(0xFF8E97A8), Color(0xFF475569), Color(0xFFCBD5E1)],
+    lightOrbs: [Color(0xFFFFFFFF), Color(0xFF94A3B8), Color(0xFF64748B)],
+    lightAsset: 'assets/images/alabaster_dunes.jpg',
+    darkAsset: 'assets/images/obsidian_dunes.jpg',
   ),
 ];
 
@@ -814,6 +866,9 @@ class TimetableLiquidMergePage extends StatefulWidget {
     super.key,
     required this.surfaceMode,
     required this.onSurfaceModeChanged,
+    this.initialBackdropIndex = 0,
+    this.initialScroll = 0.0,
+    this.reel = false,
   });
 
   /// Active surface presentation mode.
@@ -821,6 +876,15 @@ class TimetableLiquidMergePage extends StatefulWidget {
 
   /// Callback invoked when the user switches surface modes in the inspector.
   final ValueChanged<TimetableSurfaceMode> onSurfaceModeChanged;
+
+  /// Initial backdrop preset index.
+  final int initialBackdropIndex;
+
+  /// Optional initial scroll offset (for capturing exact cutout bridge frames).
+  final double initialScroll;
+
+  /// When `true`, plays a choreographed scroll-merge motion reel.
+  final bool reel;
 
   @override
   State<TimetableLiquidMergePage> createState() =>
@@ -852,7 +916,7 @@ class _TimetableLiquidMergePageState extends State<TimetableLiquidMergePage>
   int _selectedDayIndex = 1; // MON 5 — matches the iconic day in the clip.
   final Map<int, String> _pinnedNextIdByDay = {};
 
-  int _backdropIndex = 0;
+  late int _backdropIndex = widget.initialBackdropIndex;
   double _viscosity = 1.0;
   bool _snapToDetent = true;
   bool _isSettlingSnap = false;
@@ -862,7 +926,9 @@ class _TimetableLiquidMergePageState extends State<TimetableLiquidMergePage>
   void initState() {
     super.initState();
     _scheduleByDay = _buildInitialSchedule();
-    _scrollController = ScrollController()..addListener(_handleScroll);
+    _scrollController = ScrollController(
+      initialScrollOffset: widget.initialScroll,
+    )..addListener(_handleScroll);
     _ambientController = AnimationController(
       vsync: this,
       duration: const Duration(seconds: 16),
@@ -874,6 +940,59 @@ class _TimetableLiquidMergePageState extends State<TimetableLiquidMergePage>
       ),
       initialValue: _selectedDayIndex.toDouble(),
     );
+    if (widget.initialScroll > 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleScroll();
+      });
+    }
+    if (widget.reel) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _runReel();
+      });
+    }
+  }
+
+  Future<void> _runReel() async {
+    Future<void> pause(int ms) =>
+        Future<void>.delayed(Duration(milliseconds: ms));
+    await pause(1000);
+    if (!mounted || !_scrollController.hasClients) return;
+    // Ultra-slow crawl (3.6 s) into the peak AdaptiveGlass.cutout liquid neck
+    // so viewers clearly watch the twin cutouts bow and refract the golden pill.
+    await _scrollController.animateTo(
+      98,
+      duration: const Duration(milliseconds: 3600),
+      curve: Curves.easeInOutSine,
+    );
+    await pause(900);
+    if (!mounted || !_scrollController.hasClients) return;
+    // Slowly seal the bridge into a single sheet and condense the week strip.
+    await _scrollController.animateTo(
+      236,
+      duration: const Duration(milliseconds: 2200),
+      curve: Curves.easeInOutSine,
+    );
+    await pause(900);
+    if (!mounted || !_scrollController.hasClients) return;
+    // Ultra-slow pull back down (3.4 s) through the separating glass neck.
+    await _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 3400),
+      curve: Curves.easeInOutSine,
+    );
+    await pause(650);
+    if (!mounted || !_scrollController.hasClients) return;
+    // Switch live to Clear Crystal optics and glide slowly through the
+    // prismatic chromatic-dispersion bridge.
+    widget.onSurfaceModeChanged(TimetableSurfaceMode.glassClear);
+    await pause(550);
+    if (!mounted || !_scrollController.hasClients) return;
+    await _scrollController.animateTo(
+      98,
+      duration: const Duration(milliseconds: 3200),
+      curve: Curves.easeInOutSine,
+    );
+    await pause(950);
   }
 
   @override
@@ -1760,6 +1879,37 @@ class _AmbientBackdrop extends StatelessWidget {
     final isDark = surfaceMode.isDark;
     final baseColors = isDark ? preset.darkBase : preset.lightBase;
     final orbColors = isDark ? preset.darkOrbs : preset.lightOrbs;
+    final photoAsset = isDark ? preset.darkAsset : preset.lightAsset;
+
+    if (photoAsset != null) {
+      return AnimatedBuilder(
+        animation: animation,
+        builder: (context, child) {
+          final phase = reduceMotion ? 0.0 : animation.value * 2.0 * math.pi;
+          final dx = reduceMotion ? 0.0 : math.sin(phase) * 7.0;
+          final dy = reduceMotion ? 0.0 : math.cos(phase * 0.7) * 5.0;
+          return Transform.translate(
+            offset: Offset(dx, dy),
+            child: Transform.scale(scale: 1.08, child: child),
+          );
+        },
+        child: Image.asset(
+          photoAsset,
+          key: ValueKey(photoAsset),
+          fit: BoxFit.cover,
+          width: double.infinity,
+          height: double.infinity,
+          errorBuilder: (_, __, ___) => CustomPaint(
+            painter: _AuroraPainter(
+              baseColors: baseColors,
+              orbColors: orbColors,
+              phase: 0.0,
+              isDark: isDark,
+            ),
+          ),
+        ),
+      );
+    }
 
     return AnimatedBuilder(
       animation: animation,

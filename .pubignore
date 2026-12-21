@@ -31,7 +31,6 @@ example/linux/
 # Only example/example.dart (standalone) and example/pubspec.yaml are published.
 # example/example.dart is the highest-priority file for the pub.dev Example tab.
 # The full showcase app lives in example/lib/ and is available on GitHub.
-example/showcase/
 example/assets/
 example/**/*.md
 example/lib/

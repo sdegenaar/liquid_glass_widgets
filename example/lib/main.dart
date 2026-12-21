@@ -35,8 +35,12 @@ import 'package:liquid_glass_widgets_example/demos/tab_bar_menu_demo.dart'
     show TabBarMenuDemoPage;
 import 'package:liquid_glass_widgets_example/demos/lists_pickers_and_nav_demo.dart'
     show ListsPickersAndNavDemoPage;
+import 'package:liquid_glass_widgets_example/demos/alabaster_dunes_demo.dart'
+    show AlabasterDunesDemo;
 import 'package:liquid_glass_widgets_example/demos/timetable_liquid_merge_demo.dart'
     show TimetableLiquidMergeDemo;
+import 'package:liquid_glass_widgets_example/wanderlust/wanderlust_demo.dart'
+    show WanderlustDemo;
 import 'package:liquid_glass_widgets_example/pages/containers_page.dart';
 import 'package:liquid_glass_widgets_example/pages/feedback_page.dart';
 import 'package:liquid_glass_widgets_example/pages/input_page.dart';
@@ -673,6 +677,32 @@ class _DemosTab extends StatelessWidget {
                   SizedBox(height: 24),
 
                   // Large featured cards
+                  _LargeDemoCard(
+                    title: 'Wanderlust',
+                    subtitle:
+                        'Flagship luxury travel app · full-bleed hero pager, light & dark modes, filter sheet, booking calendar & Concierge',
+                    icon: CupertinoIcons.compass_fill,
+                    gradient: const [
+                      Color(0xFF0A1929),
+                      Color(0xFF1D4E89),
+                    ],
+                    destination: const WanderlustDemo(),
+                  ),
+                  SizedBox(height: 14),
+
+                  _LargeDemoCard(
+                    title: 'Alabaster Dunes',
+                    subtitle:
+                        'Keynote crystal glass · touch droplet metaball merge, draggable compose fusion, pill scrub & live sunlight arc',
+                    icon: CupertinoIcons.sparkles,
+                    gradient: const [
+                      Color(0xFF4B5563),
+                      Color(0xFF1F242D),
+                    ],
+                    destination: const AlabasterDunesDemo(),
+                  ),
+                  SizedBox(height: 14),
+
                   _LargeDemoCard(
                     title: 'Apple Mail',
                     subtitle:

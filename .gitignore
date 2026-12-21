@@ -120,14 +120,10 @@ example/ios/
 example/macos/
 example/web/
 example/.metadata
-example/showcase/ios/
 
 # Example app — AI working docs
 example/ENHANCED_APP_SUMMARY.md
 example/EVALUATION_CHECKLIST.md
-example/showcase/IMAGE_GUIDE.md
-example/showcase/QUICKSTART.md
-example/showcase/SHOWCASE_SUMMARY.md
 
 # Local-only playground / WIP demos (never commit)
 example/lib/playground/

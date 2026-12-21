@@ -223,22 +223,37 @@ const _kPopularShows = [
   ),
 ];
 
+const bool _kPodDark = bool.fromEnvironment('POD_DARK');
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LiquidGlassWidgets.initialize();
-  runApp(LiquidGlassWidgets.wrap(child: const ApplePodcastsDemoApp()));
+  runApp(
+    LiquidGlassWidgets.wrap(
+      child: const ApplePodcastsDemoApp(
+        brightness: _kPodDark ? Brightness.dark : null,
+      ),
+    ),
+  );
 }
 
 class ApplePodcastsDemoApp extends StatelessWidget {
-  const ApplePodcastsDemoApp({super.key});
+  const ApplePodcastsDemoApp({super.key, this.brightness});
+
+  final Brightness? brightness;
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoApp(
+    final app = CupertinoApp(
       title: 'Apple Podcasts',
-      theme: const CupertinoThemeData(),
+      theme: CupertinoThemeData(brightness: brightness),
       home: const ApplePodcastsHomeScreen(),
       debugShowCheckedModeBanner: false,
+    );
+    if (brightness == null) return app;
+    return GlassTheme(
+      data: GlassThemeData.ios27(brightness: brightness),
+      child: app,
     );
   }
 }
@@ -818,7 +833,7 @@ class _UpNextCard extends StatelessWidget {
           // Meta
           Expanded(
             child: Padding(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -826,44 +841,49 @@ class _UpNextCard extends StatelessWidget {
                     item.title,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        color: CupertinoColors.label.resolveFrom(context),
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        height: 1.3),
+                    style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      height: 1.3,
+                    ),
                   ),
                   const Spacer(),
                   Row(
                     children: [
                       Container(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
                         decoration: BoxDecoration(
-                          color: CupertinoColors.label
-                              .resolveFrom(context)
-                              .withValues(alpha: 0.15),
+                          color: const Color(0x26FFFFFF),
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Row(
                           children: [
-                            Icon(CupertinoIcons.play_fill,
-                                size: 10,
-                                color:
-                                    CupertinoColors.label.resolveFrom(context)),
-                            SizedBox(width: 4),
-                            Text(item.duration,
-                                style: TextStyle(
-                                    color: CupertinoColors.label
-                                        .resolveFrom(context),
-                                    fontSize: 11)),
+                            const Icon(
+                              CupertinoIcons.play_fill,
+                              size: 10,
+                              color: CupertinoColors.white,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              item.duration,
+                              style: const TextStyle(
+                                color: CupertinoColors.white,
+                                fontSize: 11,
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       const Spacer(),
-                      Icon(CupertinoIcons.ellipsis,
-                          color: CupertinoColors.tertiaryLabel
-                              .resolveFrom(context),
-                          size: 16),
+                      const Icon(
+                        CupertinoIcons.ellipsis,
+                        color: Color(0x99FFFFFF),
+                        size: 16,
+                      ),
                     ],
                   ),
                 ],
@@ -916,20 +936,26 @@ class _VideoCard extends StatelessWidget {
             top: 10,
             right: 10,
             child: Container(
-              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                  color: CupertinoColors.systemFill.resolveFrom(context),
-                  borderRadius: BorderRadius.circular(6)),
-              child: Row(
+                color: const Color(0x8A000000),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Row(
                 children: [
-                  Icon(CupertinoIcons.video_camera,
-                      size: 11,
-                      color: CupertinoColors.label.resolveFrom(context)),
+                  Icon(
+                    CupertinoIcons.video_camera,
+                    size: 11,
+                    color: CupertinoColors.white,
+                  ),
                   SizedBox(width: 4),
-                  Text('Video',
-                      style: TextStyle(
-                          color: CupertinoColors.label.resolveFrom(context),
-                          fontSize: 10)),
+                  Text(
+                    'Video',
+                    style: TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 10,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -939,21 +965,26 @@ class _VideoCard extends StatelessWidget {
             left: 0,
             right: 0,
             child: Padding(
-              padding: EdgeInsets.all(12),
+              padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(item.title,
-                      style: TextStyle(
-                          color: CupertinoColors.label.resolveFrom(context),
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold)),
-                  SizedBox(height: 2),
-                  Text(item.author,
-                      style: TextStyle(
-                          color: CupertinoColors.secondaryLabel
-                              .resolveFrom(context),
-                          fontSize: 11)),
+                  Text(
+                    item.title,
+                    style: const TextStyle(
+                      color: CupertinoColors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    item.author,
+                    style: const TextStyle(
+                      color: Color(0xCCFFFFFF),
+                      fontSize: 11,
+                    ),
+                  ),
                 ],
               ),
             ),

@@ -1,9 +1,10 @@
 /// Liquid Glass Widgets — pub.dev example.
 ///
-/// Minimal recommended iOS 27 usage with [GlassScaffold]:
-/// [LiquidGlassWidgets.initialize], [LiquidGlassWidgets.wrap],
-/// [GlassScaffold], [GlassAppBar], [GlassTabBar], [GlassGroupedSection],
-/// [GlassSegmentedControl], [GlassSwitch], and [GlassButton].
+/// Minimal zero-boilerplate iOS 27 usage featuring [GlassScaffold],
+/// [GlassAppBar], [GlassTabBar.searchable], [GlassContainer.card],
+/// [GlassGroupedSection], [GlassSwitch], [GlassSlider],
+/// [GlassSegmentedControl], [GlassColorWell], [GlassPalettePicker],
+/// [GlassTip], and droplet-morphed [GlassModalSheet].
 ///
 ///   cd example && flutter run -t example.dart
 
@@ -12,42 +13,62 @@ library;
 import 'package:flutter/cupertino.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await LiquidGlassWidgets.initialize();
-  runApp(LiquidGlassWidgets.wrap(child: const _App()));
+void main() {
+  // Shaders lazily compile on first mount. For zero first-frame transition on
+  // iOS/macOS, optionally await LiquidGlassWidgets.initialize() before runApp.
+  runApp(LiquidGlassWidgets.wrap(child: const _ExampleApp()));
 }
 
-class _App extends StatefulWidget {
-  const _App();
+class _ExampleApp extends StatefulWidget {
+  const _ExampleApp();
 
   @override
-  State<_App> createState() => _AppState();
+  State<_ExampleApp> createState() => _ExampleAppState();
 }
 
-class _AppState extends State<_App> {
-  Brightness _brightness = Brightness.light;
+class _ExampleAppState extends State<_ExampleApp> {
+  Brightness _brightness = Brightness.dark;
+  Color _accent = CupertinoColors.systemBlue;
 
-  void _toggle() => setState(() {
+  void _toggleBrightness() => setState(() {
         _brightness =
             _brightness == Brightness.dark ? Brightness.light : Brightness.dark;
       });
 
   @override
   Widget build(BuildContext context) {
-    return CupertinoApp(
-      title: 'Liquid Glass Widgets',
-      debugShowCheckedModeBanner: false,
-      theme: CupertinoThemeData(brightness: _brightness),
-      home: _HomePage(brightness: _brightness, onToggle: _toggle),
+    return GlassTheme(
+      data: GlassThemeData.ios27(brightness: _brightness),
+      child: CupertinoApp(
+        title: 'Liquid Glass Widgets',
+        debugShowCheckedModeBanner: false,
+        theme: CupertinoThemeData(
+          brightness: _brightness,
+          primaryColor: _accent,
+        ),
+        home: _HomePage(
+          brightness: _brightness,
+          accent: _accent,
+          onAccentChanged: (c) => setState(() => _accent = c),
+          onToggleBrightness: _toggleBrightness,
+        ),
+      ),
     );
   }
 }
 
 class _HomePage extends StatefulWidget {
-  const _HomePage({required this.brightness, required this.onToggle});
+  const _HomePage({
+    required this.brightness,
+    required this.accent,
+    required this.onAccentChanged,
+    required this.onToggleBrightness,
+  });
+
   final Brightness brightness;
-  final VoidCallback onToggle;
+  final Color accent;
+  final ValueChanged<Color> onAccentChanged;
+  final VoidCallback onToggleBrightness;
 
   @override
   State<_HomePage> createState() => _HomePageState();
@@ -55,13 +76,43 @@ class _HomePage extends StatefulWidget {
 
 class _HomePageState extends State<_HomePage> {
   int _tab = 0;
-  int _segment = 0;
+  int _range = 0;
   bool _notifications = true;
+  double _intensity = 0.68;
+  bool _showTip = true;
 
   static const _tabs = [
+    GlassTab(icon: Icon(CupertinoIcons.compass_fill), label: 'Explore'),
+    GlassTab(icon: Icon(CupertinoIcons.sparkles), label: 'Studio'),
     GlassTab(icon: Icon(CupertinoIcons.slider_horizontal_3), label: 'Controls'),
-    GlassTab(icon: Icon(CupertinoIcons.layers_alt_fill), label: 'Surfaces'),
-    GlassTab(icon: Icon(CupertinoIcons.sparkles), label: 'Lenses'),
+  ];
+
+  static const _swatches = [
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemBlue,
+      color: CupertinoColors.systemBlue,
+      semanticLabel: 'Blue',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemIndigo,
+      color: CupertinoColors.systemIndigo,
+      semanticLabel: 'Indigo',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemPink,
+      color: CupertinoColors.systemPink,
+      semanticLabel: 'Pink',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemOrange,
+      color: CupertinoColors.systemOrange,
+      semanticLabel: 'Orange',
+    ),
+    GlassPaletteOption.color(
+      value: CupertinoColors.systemTeal,
+      color: CupertinoColors.systemTeal,
+      semanticLabel: 'Teal',
+    ),
   ];
 
   @override
@@ -77,23 +128,39 @@ class _HomePageState extends State<_HomePage> {
             end: Alignment.bottomRight,
             colors: isDark
                 ? const [
-                    Color(0xFF0A0A2E),
-                    Color(0xFF1A0A3E),
-                    Color(0xFF0D1B2A),
+                    Color(0xFF061529),
+                    Color(0xFF0D2B45),
+                    Color(0xFF1B1438),
                   ]
                 : const [
-                    Color(0xFFE8F0FE),
-                    Color(0xFFF3E8FF),
-                    Color(0xFFE8F4FD),
+                    Color(0xFFD8EEFF),
+                    Color(0xFFEBE4FF),
+                    Color(0xFFFFEFE2),
                   ],
           ),
         ),
       ),
       appBar: GlassAppBar(
-        title: const Text('Liquid Glass'),
+        title: const Text('iOS 27 Liquid Glass'),
         actions: [
+          GlassColorWell(
+            color: widget.accent,
+            popoverBuilder: (context, close) => Padding(
+              padding: const EdgeInsets.all(12),
+              child: GlassPalettePicker<Color>(
+                title: 'Accent',
+                style: GlassPaletteStyle.palette,
+                value: widget.accent,
+                onChanged: (c) {
+                  widget.onAccentChanged(c);
+                  close();
+                },
+                options: _swatches,
+              ),
+            ),
+          ),
           GlassIconButton(
-            onPressed: widget.onToggle,
+            onPressed: widget.onToggleBrightness,
             icon: Icon(
               isDark ? CupertinoIcons.sun_max_fill : CupertinoIcons.moon_fill,
             ),
@@ -107,112 +174,106 @@ class _HomePageState extends State<_HomePage> {
         searchConfig: GlassSearchBarConfig(
           hintText: 'Search widgets…',
           onSearchToggle: (_) {},
-          onSearchFocusChanged: (_) {},
         ),
       ),
-      body: SingleChildScrollView(
+      body: ListView(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Scrolling content cards use GlassSurfaceStyle.solid (zero shader
-            // cost) — child buttons inherit solid automatically while switches,
-            // sliders, and segmented controls keep their lifted iOS 27 lenses.
-            GlassContainer.card(
-              surfaceStyle: GlassSurfaceStyle.solid,
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'iOS 27 Liquid Glass',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'CoreAnimation-calibrated refraction, lifted lenses, and '
-                    'liquid morph physics. Tap ☀/☾ to toggle Light & Dark mode.',
-                    style: TextStyle(height: 1.45),
-                  ),
-                  const SizedBox(height: 16),
-                  GlassSegmentedControl(
-                    segments: const [
-                      GlassSegment(label: 'Day'),
-                      GlassSegment(label: 'Week'),
-                      GlassSegment(label: 'Month'),
-                    ],
-                    selectedIndex: _segment,
-                    onSegmentSelected: (i) => setState(() => _segment = i),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      GlassButton(
-                        icon: const Icon(CupertinoIcons.play_fill),
-                        style: GlassButtonStyle.prominent,
-                        onTap: () {},
-                        label: 'Get Started',
-                      ),
-                      const SizedBox(width: 12),
-                      GlassButton(
-                        icon: const Icon(CupertinoIcons.star_fill),
-                        onTap: () {},
-                        label: 'Star on GitHub',
-                      ),
-                    ],
-                  ),
-                ],
+        children: [
+          GlassTip.inline(
+            isVisible: _showTip,
+            icon: Icon(CupertinoIcons.sparkles, color: widget.accent),
+            title: 'Zero-Boilerplate Liquid Glass',
+            message:
+                'Tap the colour ring above to live-tint every glass control, or press any switch/slider to lift its crystal lens.',
+            onDismiss: () => setState(() => _showTip = false),
+          ),
+          if (_showTip) const SizedBox(height: 16),
+
+          // Scrolling content cards use GlassSurfaceStyle.solid (zero shader
+          // cost) while switches, sliders, and segmented controls keep their
+          // lifted iOS 27 optical lenses.
+          GlassGroupedSection(
+            surfaceStyle: GlassSurfaceStyle.solid,
+            margin: EdgeInsets.zero,
+            header: const Text('INTERACTIVE LENSES'),
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(12),
+                child: GlassSegmentedControl(
+                  segments: const [
+                    GlassSegment(label: 'Day'),
+                    GlassSegment(label: 'Week'),
+                    GlassSegment(label: 'Month'),
+                  ],
+                  selectedIndex: _range,
+                  onSegmentSelected: (i) => setState(() => _range = i),
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            GlassGroupedSection(
-              surfaceStyle: GlassSurfaceStyle.solid,
-              header: const Text('WIDGET CATEGORIES'),
-              children: [
-                MergeSemantics(
-                  child: GlassListTile(
-                    leading: const Icon(CupertinoIcons.bell_fill),
-                    title: const Text('Notifications'),
-                    subtitle: const Text('Lifted crystal GlassSwitch lens'),
-                    trailing: GlassSwitch(
-                      value: _notifications,
-                      onChanged: (v) => setState(() => _notifications = v),
-                    ),
+              MergeSemantics(
+                child: GlassListTile(
+                  leading: Icon(CupertinoIcons.bell_fill, color: widget.accent),
+                  title: const Text('Notifications'),
+                  subtitle: const Text('Lifted crystal GlassSwitch lens'),
+                  trailing: GlassSwitch(
+                    value: _notifications,
+                    onChanged: (v) => setState(() => _notifications = v),
                   ),
                 ),
-                const GlassListTile(
-                  leading: Icon(CupertinoIcons.square_grid_2x2_fill),
-                  title: Text('Containers'),
-                  subtitle: Text(
-                      'GlassGroupedSection · GlassContainer · GlassListTile'),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                child: GlassSlider(
+                  value: _intensity,
+                  activeColor: widget.accent,
+                  onChanged: (v) => setState(() => _intensity = v),
                 ),
-                const GlassListTile(
-                  leading: Icon(CupertinoIcons.hand_point_left_fill),
-                  title: Text('Interactive'),
-                  subtitle: Text(
-                      'GlassButton · GlassToggle.button · GlassSwitch · GlassSlider'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          GlassMorphTrigger(
+            builder: (context, anchor) => GlassButton.custom(
+              useOwnLayer: true,
+              size: GlassButtonSize.large,
+              style: GlassButtonStyle.prominent,
+              tintColor: widget.accent,
+              onTap: () => GlassModalSheet.show<void>(
+                context: context,
+                morphFrom: anchor,
+                detents: const {GlassSheetDetent.fitted},
+                builder: (sheetCtx) => Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Liquid Morph Sheet',
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Droplet-morphed straight from the button with iOS 27 spring physics.',
+                      ),
+                      const SizedBox(height: 18),
+                      GlassButton.custom(
+                        size: GlassButtonSize.large,
+                        style: GlassButtonStyle.prominent,
+                        tintColor: widget.accent,
+                        onTap: () => Navigator.of(sheetCtx).pop(),
+                        child: const Text('Done'),
+                      ),
+                    ],
+                  ),
                 ),
-                const GlassListTile(
-                  leading: Icon(CupertinoIcons.layers_alt_fill),
-                  title: Text('Surfaces'),
-                  subtitle: Text('GlassTabBar · GlassAppBar · GlassToolbar'),
-                ),
-                const GlassListTile(
-                  leading: Icon(CupertinoIcons.rectangle_stack_fill),
-                  title: Text('Overlays'),
-                  subtitle: Text(
-                      'GlassModalSheet · GlassMenu · GlassDialog · GlassToast'),
-                ),
-                const GlassListTile(
-                  leading: Icon(CupertinoIcons.textformat),
-                  title: Text('Input & Pickers'),
-                  subtitle:
-                      Text('GlassTextField · GlassSearchBar · GlassDatePicker'),
-                ),
-              ],
+              ),
+              child: const Text('Open Morph Sheet'),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
