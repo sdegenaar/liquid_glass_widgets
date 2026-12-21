@@ -1,31 +1,29 @@
-# Unreleased
+# 1.32.0
+
+Adds `AdaptiveGlass.cutout` for GPU-carved glass geometry, `GlassAppBar.scrollController` and adaptive minimal-quality blur fallback, half-resolution and off-strip `ProgressiveBlur` speedups, production layer and animation leak fixes, and a unified flagship showcase and README refresh.
 
 ## Features
 
-- **Smooth boolean glass cutouts (`AdaptiveGlass.cutout`):** Added `AdaptiveGlass.cutout` for smoothly carving shapes (notches, liquid portals, docked-button cradles, or scroll-merging bridges) out of sibling shapes inside an `AdaptiveLiquidGlassLayer` / `LiquidGlassBlendGroup` on Impeller (`GlassQuality.premium`), preserving full refraction, chromatic aberration, and specular rim highlights along the carved contour. Degrades cleanly to a pass-through child on non-Impeller backends, `GlassQuality.minimal`, and outside a blend group, with zero overhead for groups without cutouts.
-- **Adaptive scroll-edge & `GlassAppBar` blur degradation (#674):** When `GlassAdaptiveScope` (`adaptiveQuality: true`) steps down to `GlassQuality.minimal`, `GlassScrollEdgeStyle.blur` automatically switches to `GlassScrollEdgeStyle.soft` without remounting scroll content. `GlassAppBar` also drops its scroll-under blur, yielding to `GlassScaffold`'s `.soft` fade under `automatic` or painting a translucent tint and hairline on standalone and explicit `fullBlur` bars.
-- **`GlassAppBar.scrollController` (#676):** Added an optional `scrollController` parameter to `GlassAppBar` and `GlassAppBar.pinned` (automatically using `largeTitleController.scrollController` when present) so scroll-under blur restores immediately over already-scrolled kept-alive views such as `IndexedStack` tabs and ignores sibling or nested scrollables.
-
-## Bug Fixes
-
-- **Clean frost and blur clipping around `AdaptiveGlass.cutout` curves:** Smooth-subtracted cutouts now clip frost and backdrop blur tightly to the blended silhouette rather than the unblended difference bounds, eliminating darkened or blurred edges outside carved curves on light, dark, and clear glass.
-- **`GlassMorphTrigger` grouped-glass hiding:** Emptying a `GlassMorphTrigger` now dematerializes `AdaptiveGlass.grouped` children inside a shared `AdaptiveLiquidGlassLayer` (matching `GlassMenu` and `GlassPopover`), preventing a ghost glass silhouette and trigger icon from remaining behind morphing `GlassModalSheet` and `showGlassConfirmationDialog` overlays while keeping sibling grouped shapes intact.
-- **First touch tap preserved after keyboard input (#684):** Tapping a `GlassSearchBar` clear button, `GlassTextField`, or other focused glass control immediately after hardware keyboard input no longer drops the first tap when the keyboard focus ring hides.
-- **Overlay scroll isolation for `GlassAppBar` (#676):** Opening or scrolling a `GlassMenu`, `GlassPopover`, `GlassTip`, or `GlassEditMenu` no longer wipes or triggers `GlassAppBar`'s scroll-under blur surface.
-- **Circular clip preservation after closing `GlassTabBarTrailingButton.menu` (#676):** Fixed an Impeller clipping regression where long-pressing a circular menu trigger button after opening and closing its menu once could paint its press highlight as an unclipped square outside the circle.
-- **`ProgressiveBlur` lines at the screen edge:** Fixed faint horizontal lines of sharp content showing through the strongest part of the blur where a strip touches the top, left, or bottom edge of the screen, most visible over text and list rows while scrolling.
-- **`ProgressiveBlur` inside transparent layers:** The blur now replaces the content under it instead of being drawn over it. In a layer that starts out transparent, such as a modal sheet clipped with `Clip.antiAliasWithSaveLayer`, text stayed sharp under its own blur wherever nothing opaque was painted behind it.
-- **Upright tab labels and icons on Android OpenGL ES:** Fixed vertically mirrored labels and icons while the selection lens lifts on Android devices using Impeller with OpenGL ES.
-- **`GlassTabBarTrailingButton` screen reader node:** The trailing button of `GlassTabBar.minimizable` is now its own labelled button node with its tap action. Inside an ancestor that merges its children, such as an `OverlayPortal`, its label and tap were merged into that ancestor together with page content, so a screen reader read the page as part of the button.
-- **`GlassIconButton` iOS 26 / 27 press growth parity:** `GlassIconButton.interactionScale` is now nullable (`double?`) and defaults to `null`, matching `GlassButton` and native iOS 26 / 27 circular glass buttons by inflating on press and respecting `GlassThemeData.interaction.interactionScale`. Pass an explicit `interactionScale` (such as `0.95`) to keep fixed-factor press scaling.
-- **Arrowed `GlassPopover` trigger state stability:** `GlassPopover(showArrow: true)` now keeps its trigger wrapped in a stable `IgnorePointer` slot across open and dismiss instead of swapping widget types mid-animation, preventing interactive glass triggers (`GlassButton`, `GlassIconButton`) from remounting and snapping their press-release spring.
+- **Smooth boolean glass cutouts (`AdaptiveGlass.cutout`, #681, #683):** Carves smooth notches, portals, and scroll-merging bridges out of sibling shapes inside `AdaptiveLiquidGlassLayer` / `LiquidGlassBlendGroup` on Impeller (`GlassQuality.premium`), preserving refraction, chromatic aberration, specular rims, and tight frost clipping. Degrades cleanly to a pass-through child on non-Impeller backends and `GlassQuality.minimal`.
+- **`GlassAppBar.scrollController` & overlay scroll isolation (#676, #682):** Binds `GlassAppBar` and `GlassAppBar.pinned` directly to a `ScrollController` (auto-using `largeTitleController.scrollController`) so scroll-under blur restores immediately over kept-alive tabs and ignores nested or overlay scrollables (`GlassMenu`, `GlassPopover`, `GlassTip`, `GlassEditMenu`).
+- **Adaptive scroll-edge & `GlassAppBar` blur degradation (#674, #675):** Stepping down to `GlassQuality.minimal` via `GlassAdaptiveScope` automatically switches `GlassScrollEdgeStyle.blur` to `.soft` and drops `GlassAppBar` scroll-under blur without remounting scroll content.
 
 ## Performance
 
-- **Faster `ProgressiveBlur` (Flutter 3.50 and later):** A strip now blurs its strong part on a half-resolution copy of the backdrop and its sharp end in a single pass, which roughly halves the GPU time of a blurred edge on an iPhone at 120 Hz. The blur looks the same, fine text and thin lines no longer show through as faint copies near the strong edge, and strips inside another backdrop layer or on older Flutter versions render as before.
-- **`ProgressiveBlur` away from the screen edge:** A strip in the middle of the screen, such as one behind a toolbar docked above the keyboard, no longer spends GPU time on blurring the area beyond its strong edge, which is never shown. The blur itself is unchanged.
+- **Half-resolution & off-strip `ProgressiveBlur` (#680, #688):** Blurs the strong portion of a strip at half resolution (Flutter 3.50+) and skips fragments outside mid-screen strips (such as bars docked above the keyboard), cutting `ProgressiveBlur` GPU time by roughly 50–63% with identical output.
 
-Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
+## Bug Fixes
+
+- **Pinned cluster & modal sheet leak fixes (#689, #690):** Disposes reused glyph blur and scale layers when a pinned navigation bar cluster tears down mid-morph, and caches and disposes `GlassModalSheet.show`'s slide `CurvedAnimation` with its route instead of allocating a new curve per frame.
+- **First tap preserved after keyboard input (#684, #687):** Keeps the focus ring mounted so tapping a `GlassSearchBar` clear button or `GlassTextField` immediately after hardware keyboard input no longer drops the first tap.
+- **`GlassMorphTrigger` grouped-glass hiding (#686):** Dematerializes `AdaptiveGlass.grouped` children when a trigger empties so no ghost silhouette stays behind morphing `GlassModalSheet` or confirmation dialog overlays.
+- **Interaction, rendering, and accessibility fixes (#676, #677, #678, #679, #681, #685):** Defaulted `GlassIconButton.interactionScale` to `null` for iOS 26/27 press growth parity, stabilized arrowed `GlassPopover` trigger state across open/dismiss, preserved circular clipping after closing `GlassTabBarTrailingButton.menu`, fixed inverted lifted tab labels/icons on Android OpenGL ES, eliminated `ProgressiveBlur` screen-edge lines and transparent-layer double drawing, and gave `GlassTabBarTrailingButton` its own screen-reader semantics node.
+
+## Showcase & Documentation
+
+- **Flagship showcase & README refresh (#691):** Unified Wanderlust into `example/lib/wanderlust/`, added the Alabaster Dunes keynote showcase and Sunset Coral Liquid Timetable preset, and refreshed `README.md` and `pub.dev` visuals with live iOS 27.0 Simulator captures and Retina slow-motion reels.
+
+Thanks to [@Ahmadre](https://github.com/Ahmadre) (#678, #679, #680, #688), [@joafc96](https://github.com/joafc96) (#689, #690), [@robooo](https://github.com/robooo) (#685), [@wangchaohao123](https://github.com/wangchaohao123) (#677), [@addmine1127](https://github.com/addmine1127) (#674), [@yuanzhihong1](https://github.com/yuanzhihong1) (#676), and [@jgheab](https://github.com/jgheab) (#684) for their fixes, optimizations, and bug reports.
 
 # 1.31.0
 
