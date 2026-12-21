@@ -23,6 +23,7 @@
 ## Performance
 
 - **Faster `ProgressiveBlur` (Flutter 3.50 and later):** A strip now blurs its strong part on a half-resolution copy of the backdrop and its sharp end in a single pass, which roughly halves the GPU time of a blurred edge on an iPhone at 120 Hz. The blur looks the same, fine text and thin lines no longer show through as faint copies near the strong edge, and strips inside another backdrop layer or on older Flutter versions render as before.
+- **`ProgressiveBlur` away from the screen edge:** A strip in the middle of the screen, such as one behind a toolbar docked above the keyboard, no longer spends GPU time on blurring the area beyond its strong edge, which is never shown. The blur itself is unchanged.
 
 Thanks to [@addmine1127](https://github.com/addmine1127) (#674) for requesting automatic performance-based switching between soft and blurred app bar modes.
 
