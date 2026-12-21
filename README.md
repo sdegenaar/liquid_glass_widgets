@@ -517,7 +517,7 @@ Measured on physical **iPhone 16 Pro** (`iOS 27`, 120 Hz ProMotion, Flutter prof
 | `GlassScaffold` chrome over scrolling feed | **2.03 ms** | **1.95 ms** | **0** *(120 Hz)* | 2-read hoisted backdrop group |
 | Hoisted scrolling glass card list | **2.69 ms** | **2.54 ms** | **0** *(120 Hz)* | `-83.8%` raster vs unhoisted |
 | Resting `GlassSwitch` / `GlassSlider` / `GlassSegmentedControl` | **0 shaders** | **0 shaders** | **0** | Lens layer mounts only while touched |
-| Compiled Metal geometry shader (`v1.30+`) | **67 KB** | **67 KB** | — | `33.5×` smaller; half-res `ProgressiveBlur` + auto-scaled morph mattes |
+| Compiled Metal geometry shader (`v1.30+`) | **67 KB** | **67 KB** | — | `33.5×` smaller; half-res & off-strip-skipping `ProgressiveBlur` (`v1.32+`) + auto-scaled morph mattes |
 
 - **Automatic 90 / 120 / 144 Hz scaling:** Animating morph mattes scale inversely above `60 Hz` before settling to crisp native DPR at rest, and `GlassAdaptiveScope` (`adaptiveQuality: true`, optional `adaptToDisplayRefreshRate: true`) normalizes frame windows automatically.
 
