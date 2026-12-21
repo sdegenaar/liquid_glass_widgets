@@ -2759,6 +2759,25 @@ class _RenderPinnedCluster extends RenderBox
         _anchoredAtStart = anchoredAtStart,
         _axis = axis;
 
+  /// Releases every child's reused blur and scale layers.
+  ///
+  /// [_ClusterParentData.detach] only runs when a child is dropped from a
+  /// live cluster. When the cluster is torn down together with its children
+  /// (the bar of a route that is removed), the children are disposed without
+  /// being dropped, so a layer still held mid-morph (a cross-blurring glyph,
+  /// or one scaling in or out) would never be disposed.
+  @override
+  void dispose() {
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _ClusterParentData;
+      data.blurLayer.layer = null;
+      data.scaleLayer.layer = null;
+      child = data.nextSibling;
+    }
+    super.dispose();
+  }
+
   List<_SlotOrder> _orders;
   set orders(List<_SlotOrder> value) {
     if (_orders == value) return;
