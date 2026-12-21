@@ -58,6 +58,9 @@ const float kMaxStride = 2.0;
 const float kEdgeAaInsetPx = 1.5;
 const float kCornerAaInsetPx = 2.5;
 
+// How far outside the strip, in texels, the blur is still computed.
+const float kOutsideMarginPx = 4.0;
+
 // Inward edge inset along one axis for a Lamé corner of zone `z` (device px)
 // and exponent `n` (2.0 = circular RRect, ~3.26 = RSuperellipse), evaluated at
 // perpendicular distance `d` from the corner's orthogonal edge.
@@ -270,6 +273,16 @@ void main() {
   else if (uDirection < 2.5) g = rn.x;        // strong LEFT
   else                       g = 1.0 - rn.x;  // strong RIGHT
   float sigma = uMaxSigma * pow(max(1.0 - g, 1e-5), uFalloff);
+  // The engine runs the pass over the whole backdrop, and past the strong edge
+  // and the lateral ones the clamped gradient above would blur all of it at
+  // full strength. Nothing out there is shown, and no tap of the strip reads it
+  // (see boxMin and boxMax below), so it stays as it is. Only the texels next
+  // to the edge, which scaling the result up can blend in, are still blurred.
+  vec2 beyond = max(uRegionOriginPx - fragPx,
+                    fragPx - uRegionOriginPx - uRegionSizePx);
+  if (max(beyond.x, beyond.y) > kOutsideMarginPx) {
+    sigma = 0.0;
+  }
   // Hoist centre tap before the sigma branch so both paths share it and main()
   // has a single exit point (multiple returns alongside samplers can fail
   // Windows HLSL/FXC compilation; see flutter/flutter#190809).
