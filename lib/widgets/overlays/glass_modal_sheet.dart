@@ -667,7 +667,10 @@ class GlassModalSheet extends StatefulWidget {
                 ? const Color(0x6D000000)
                 : const Color(0x2B000000)));
 
-    return navigator.push<T>(_GlassModalSheetRoute<T>(
+    // Named before it is pushed so its transition can ask it for the one
+    // slide curve it keeps for its whole life.
+    late final _GlassModalSheetRoute<T> route;
+    route = _GlassModalSheetRoute<T>(
       anchorPoint: subScreen?.center,
       barrierDismissible: isDismissible,
       barrierLabel: barrierLabel ??
@@ -696,8 +699,8 @@ class GlassModalSheet extends StatefulWidget {
         return SlideTransition(
           position: Tween<Offset>(begin: const Offset(0, 1), end: Offset.zero)
               .animate(
-            CurvedAnimation(
-              parent: animation,
+            route.slideCurve(
+              animation,
               curve: sheetAnimationStyle?.curve ?? Curves.easeOutQuart,
               reverseCurve: sheetAnimationStyle?.reverseCurve,
             ),
@@ -840,7 +843,8 @@ class GlassModalSheet extends StatefulWidget {
           ),
         );
       }),
-    ));
+    );
+    return navigator.push<T>(route);
   }
 
   /// Resolves the trigger's global rect from whichever of [morphFrom] /
@@ -1030,6 +1034,30 @@ class _GlassModalSheetRoute<T> extends RawDialogRoute<T> {
 
   @override
   final Duration reverseTransitionDuration;
+
+  CurvedAnimation? _slideCurve;
+
+  /// The slide transition's curve over [parent], the route's own animation.
+  ///
+  /// Made on the first build of the transition and kept, so a rebuild of
+  /// the transition does not create a new [CurvedAnimation] that nothing
+  /// disposes. Disposed with the route.
+  CurvedAnimation slideCurve(
+    Animation<double> parent, {
+    required Curve curve,
+    Curve? reverseCurve,
+  }) =>
+      _slideCurve ??= CurvedAnimation(
+        parent: parent,
+        curve: curve,
+        reverseCurve: reverseCurve,
+      );
+
+  @override
+  void dispose() {
+    _slideCurve?.dispose();
+    super.dispose();
+  }
 }
 
 /// The colour of the sheet's opaque fill: [expandedDarkColor] in dark mode,
