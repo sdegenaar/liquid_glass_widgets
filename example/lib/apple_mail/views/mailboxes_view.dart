@@ -14,12 +14,14 @@ class MailboxesView extends StatefulWidget {
   const MailboxesView({
     super.key,
     required this.emails,
+    this.openInbox = false,
     required this.onMarkAllAsRead,
     required this.onDeleteEmail,
     required this.onToggleUnread,
   });
 
   final List<MailItem> emails;
+  final bool openInbox;
   final VoidCallback onMarkAllAsRead;
   final void Function(String id) onDeleteEmail;
   final void Function(String id) onToggleUnread;
@@ -31,6 +33,16 @@ class MailboxesView extends StatefulWidget {
 class _MailboxesViewState extends State<MailboxesView> {
   final GlassLargeTitleController _titleController =
       GlassLargeTitleController();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.openInbox) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _navigateToInbox(context);
+      });
+    }
+  }
 
   @override
   void dispose() {

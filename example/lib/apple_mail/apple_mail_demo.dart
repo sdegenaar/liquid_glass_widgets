@@ -30,18 +30,22 @@ export 'views/email_detail_view.dart';
 export 'views/inbox_view.dart';
 export 'views/mailboxes_view.dart';
 
+const bool _kMailInbox = bool.fromEnvironment('MAIL_INBOX');
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await LiquidGlassWidgets.initialize();
 
   runApp(LiquidGlassWidgets.wrap(
     adaptiveQuality: true,
-    child: const AppleMailDemoApp(),
+    child: const AppleMailDemoApp(openInbox: _kMailInbox),
   ));
 }
 
 class AppleMailDemoApp extends StatelessWidget {
-  const AppleMailDemoApp({super.key});
+  const AppleMailDemoApp({super.key, this.openInbox = false});
+
+  final bool openInbox;
 
   @override
   Widget build(BuildContext context) {
@@ -57,7 +61,7 @@ class AppleMailDemoApp extends StatelessWidget {
               title: 'Apple Mail',
               theme: const CupertinoThemeData(brightness: Brightness.dark),
               builder: (context, child) => GlassNavigationShell(child: child!),
-              home: const AppleMailHomeScreen(),
+              home: AppleMailHomeScreen(openInbox: openInbox),
               debugShowCheckedModeBanner: false,
             ),
           );
@@ -72,7 +76,9 @@ class AppleMailDemoApp extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class AppleMailHomeScreen extends StatefulWidget {
-  const AppleMailHomeScreen({super.key});
+  const AppleMailHomeScreen({super.key, this.openInbox = false});
+
+  final bool openInbox;
 
   @override
   State<AppleMailHomeScreen> createState() => _AppleMailHomeScreenState();
@@ -117,6 +123,7 @@ class _AppleMailHomeScreenState extends State<AppleMailHomeScreen> {
     return MailGlassScope(
       child: MailboxesView(
         emails: _emails,
+        openInbox: widget.openInbox,
         onMarkAllAsRead: _markAllAsRead,
         onDeleteEmail: _deleteEmail,
         onToggleUnread: _toggleUnread,
