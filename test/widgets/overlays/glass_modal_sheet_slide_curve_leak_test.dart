@@ -13,11 +13,6 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 void main() {
-  // The package's flutter_test_config.dart does not enable leak tracking, so
-  // `experimentalLeakTesting` alone tracks nothing. Enabling it here, before
-  // any test is declared, adds the leak check to this file only.
-  LeakTesting.enable();
-
   // Process-wide 1x1 stand-in images, built once for the app's life. Built
   // here, before any test is tracked, so they are not counted as leaks.
   setUpAll(() {
@@ -28,7 +23,7 @@ void main() {
   testWidgets(
     'a sheet opened and closed disposes its slide curve',
     experimentalLeakTesting:
-        LeakTesting.settings.withTracked(allNotDisposed: true),
+        LeakTesting.settings.withTrackedAll().withTracked(allNotDisposed: true),
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(

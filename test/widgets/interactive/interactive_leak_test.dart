@@ -2,16 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 void main() {
+  // Process-wide 1x1 stand-in images, built once for the app's life. Built
+  // here, before any tracked test runs, so they are not counted as leaks.
+  setUpAll(() {
+    expect(LightweightLiquidGlass.dummyImage, isNotNull);
+    expect(GlassEffect.dummyImage, isNotNull);
+  });
+
   group(
       'Issue #356: Interactive widgets dispose CurvedAnimation and ValueNotifiers',
       () {
     testWidgets('GlassButton disposes everything cleanly on unmount',
         // Enable leak tracking specifically on this test
-        experimentalLeakTesting: LeakTesting.settings.withTracked(
-          allNotDisposed: true,
-        ), (tester) async {
+        experimentalLeakTesting: LeakTesting.settings
+            .withTrackedAll()
+            .withTracked(allNotDisposed: true), (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -28,9 +36,9 @@ void main() {
     });
 
     testWidgets('GlassSlider disposes everything cleanly on unmount',
-        experimentalLeakTesting: LeakTesting.settings.withTracked(
-          allNotDisposed: true,
-        ), (tester) async {
+        experimentalLeakTesting: LeakTesting.settings
+            .withTrackedAll()
+            .withTracked(allNotDisposed: true), (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -47,9 +55,9 @@ void main() {
     });
 
     testWidgets('GlassSwitch disposes everything cleanly on unmount',
-        experimentalLeakTesting: LeakTesting.settings.withTracked(
-          allNotDisposed: true,
-        ), (tester) async {
+        experimentalLeakTesting: LeakTesting.settings
+            .withTrackedAll()
+            .withTracked(allNotDisposed: true), (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -66,9 +74,9 @@ void main() {
     });
 
     testWidgets('GlassPageControl disposes everything cleanly on unmount',
-        experimentalLeakTesting: LeakTesting.settings.withTracked(
-          allNotDisposed: true,
-        ), (tester) async {
+        experimentalLeakTesting: LeakTesting.settings
+            .withTrackedAll()
+            .withTracked(allNotDisposed: true), (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
@@ -85,9 +93,9 @@ void main() {
     });
 
     testWidgets('GlassSheet disposes everything cleanly on unmount',
-        experimentalLeakTesting: LeakTesting.settings.withTracked(
-          allNotDisposed: true,
-        ), (tester) async {
+        experimentalLeakTesting: LeakTesting.settings
+            .withTrackedAll()
+            .withTracked(allNotDisposed: true), (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Center(
