@@ -575,29 +575,73 @@ void main() {
     test(
         'size-adaptive bevel thickness and large-platter shadow scaling follow CoreAnimation laws',
         () {
-      // Standard buttons (h >= 44 pt) keep preset thickness untouched.
+      // Preset-baseline adaptive paraxial surfaces follow live iOS 27
+      // CoreAnimation inputInnerRefractionHeight = min(0.25 * h, 20.0) pt
+      // (clamp(0.75 * h, 8.0, 60.0) in 3x-referenced thickness units):
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Light, 24),
+        closeTo(18.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Light, 28),
+        closeTo(21.0, 1e-4),
+      );
+      // iOS 26 presets keep the existing compact-pill safety cap without
+      // widening directional/Fresnel rim bands on taller surfaces.
       expect(
         resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Light, 44),
         equals(LiquidGlassSettings.ios26Light.effectiveThickness),
       );
       expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Dark, 120),
+        equals(LiquidGlassSettings.ios26Dark.effectiveThickness),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 62)
+            .effectiveRefractScale,
+        equals(1.0),
+      );
+      // iOS 27 adaptive paraxial presets follow live iOS 27 CoreAnimation
+      // inputInnerRefractionHeight = min(0.25 * h, 20.0) pt.
+      expect(
         resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Light, 44),
-        equals(LiquidGlassSettings.ios27Light.effectiveThickness),
+        closeTo(33.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Light, 56),
+        closeTo(42.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Light, 62),
+        closeTo(46.5, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Dark, 80),
+        closeTo(60.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Dark, 120),
+        closeTo(60.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(
+          LiquidGlassSettings.ios27Light.copyWith(visibility: 0.5),
+          62,
+        ),
+        closeTo(23.25, 1e-4),
       );
 
-      // Compact pills (h < 44 pt) cap thickness smoothly to avoid over-bending.
-      expect(
-        resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Light, 28),
-        closeTo(21.0, 1e-4),
-      );
-      expect(
-        resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Light, 24),
-        closeTo(18.0, 1e-4),
-      );
+      // Explicit caller thickness overrides stay capped on compact pills
+      // without scaling upward on taller controls.
+      final customAdaptive =
+          LiquidGlassSettings.ios27Light.copyWith(thickness: 20);
+      expect(resolveEffectiveGlassThickness(customAdaptive, 62), equals(20.0));
+      expect(resolveEffectiveGlassThickness(customAdaptive, 20), equals(15.0));
 
       // Non-size-adaptive presets stay bit-exact unchanged at all sizes.
       const custom = LiquidGlassSettings(thickness: 32);
       expect(resolveEffectiveGlassThickness(custom, 24), equals(32.0));
+      expect(resolveEffectiveGlassThickness(custom, 62), equals(32.0));
 
       // Drop-shadow opacity stays 1.0 for controls <= 64 pt and attenuates to
       // 0.55 on large platters >= 160 pt.
@@ -608,16 +652,26 @@ void main() {
       expect(mid.shadowOpacityScale, closeTo(0.775, 1e-3));
       expect(large.shadowOpacityScale, closeTo(0.55, 1e-4));
 
+      // CoreAnimation inner refraction amplitude A = min(0.50 * h, 60.0) pt:
+      // 2.0 / 1.92 at h <= 80 pt, ramping to 3.0 / 1.92 at h >= 120 pt.
+      expect(small.effectiveRefractScale, closeTo(2.0 / 1.92, 1e-4));
+      expect(large.effectiveRefractScale, closeTo(3.0 / 1.92, 1e-4));
+      expect(
+        resolveGlassFaceOptics(const LiquidGlassSettings(), 62)
+            .effectiveRefractScale,
+        equals(1.0),
+      );
+
       // iOS 27 live CoreAnimation frost calibration: 8 pt blur fill radius,
-      // 0.50 light / 0.65 dark cloud opacity for controls <= 64 pt (buttons &
-      // tab bars), ramping smoothly to 1.0 on large platters (160 pt) so large
-      // cards unlock zero-FrostRows single-pass frost, while explicit overrides
-      // pass through untouched.
+      // 0.50 cloud opacity in both light and dark for controls <= 64 pt
+      // (buttons & tab bars), ramping smoothly to 1.0 on large platters
+      // (160 pt) so large cards unlock zero-FrostRows single-pass frost, while
+      // explicit overrides pass through untouched.
       // iOS 26 presets resolve to 1.0 (single-pass full-shape frost).
       expect(LiquidGlassSettings.ios27Light.frost, equals(8.0));
       expect(LiquidGlassSettings.ios27Light.frostOpacity, equals(0.50));
       expect(LiquidGlassSettings.ios27Dark.frost, equals(8.0));
-      expect(LiquidGlassSettings.ios27Dark.frostOpacity, equals(0.65));
+      expect(LiquidGlassSettings.ios27Dark.frostOpacity, equals(0.50));
 
       final tabBarLight =
           resolveGlassFaceOptics(LiquidGlassSettings.ios27Light, 62);
@@ -636,7 +690,10 @@ void main() {
         160,
       );
       expect(tabBarLight.effectiveFrostOpacity, closeTo(0.50, 1e-4));
-      expect(tabBarDark.effectiveFrostOpacity, closeTo(0.65, 1e-4));
+      expect(tabBarDark.effectiveFrostOpacity, closeTo(0.50, 1e-4));
+      expect(tabBarLight.effectiveThickness, closeTo(46.5, 1e-4));
+      expect(tabBarDark.effectiveThickness, closeTo(46.5, 1e-4));
+      expect(tabBarLight.effectiveRefractScale, closeTo(2.0 / 1.92, 1e-4));
       expect(mid.effectiveFrostOpacity, closeTo(0.75, 1e-4));
       expect(large.effectiveFrostOpacity, equals(1.0));
       expect(ios26SmallLight.effectiveFrostOpacity, equals(1.0));
