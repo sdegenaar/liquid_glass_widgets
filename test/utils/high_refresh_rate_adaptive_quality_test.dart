@@ -280,6 +280,350 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final changeRefreshRate in [false, true]) {
+      testWidgets(
+          'recovers from degraded minimal back to standard after refresh rate change: $changeRefreshRate (#700)',
+          (tester) async {
+        tester.view.display.refreshRate = 60.0;
+        addTearDown(tester.view.display.resetRefreshRate);
+
+        late GlassQuality quality;
+        final changes = <(GlassQuality, GlassQuality)>[];
+        final diagnostics = <GlassAdaptiveDiagnostic>[];
+
+        await tester.pumpWidget(
+          GlassAdaptiveScope(
+            initialQuality: GlassQuality.standard,
+            maxQuality: GlassQuality.standard,
+            allowStepUp: true,
+            onQualityChanged: (from, to) => changes.add((from, to)),
+            onDiagnostic: diagnostics.add,
+            child: Builder(
+              builder: (context) {
+                quality = GlassAdaptiveScopeData.of(context).effectiveQuality;
+                return const SizedBox();
+              },
+            ),
+          ),
+        );
+        expect(quality, GlassQuality.standard);
+
+        Future<void> emitFrames(int count, {required int rasterMs}) async {
+          tester.binding.platformDispatcher.onReportTimings
+              ?.call(_frames(count, rasterMs * 1000));
+          await tester.pump();
+          await tester.pump();
+        }
+
+        // 2 over-budget windows at 60 Hz (windowSize = 10) degrade to minimal.
+        await emitFrames(20, rasterMs: 40);
+        expect(quality, GlassQuality.minimal);
+        expect(
+            changes, equals([(GlassQuality.standard, GlassQuality.minimal)]));
+
+        if (changeRefreshRate) {
+          tester.view.display.refreshRate = 120.0;
+          await tester.pump();
+          await tester.pump();
+
+          final state =
+              tester.state(find.byType(GlassAdaptiveScope)) as dynamic;
+          final adapter = state.adapter as GlassQualityAdapter;
+          expect(adapter.displayRefreshRate, equals(120.0));
+
+          // Refresh-rate change must preserve degraded state with zero
+          // spurious callbacks or diagnostics.
+          expect(quality, GlassQuality.minimal);
+          expect(changes.length, equals(1));
+          expect(diagnostics.length, equals(1));
+        }
+
+        // 10 under-budget windows at the active refresh rate (100 frames at
+        // 60 Hz, 200 frames at 120 Hz) recover cleanly back to standard.
+        await emitFrames(changeRefreshRate ? 200 : 100, rasterMs: 1);
+        expect(quality, GlassQuality.standard);
+        expect(
+          changes,
+          equals([
+            (GlassQuality.standard, GlassQuality.minimal),
+            (GlassQuality.minimal, GlassQuality.standard),
+          ]),
+        );
+      });
+    }
+
+    testWidgets(
+        'default config recovers premium after warm-up, degradation, and 60 -> 120 Hz switch (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      late GlassQuality quality;
+      await tester.pumpWidget(
+        GlassAdaptiveScope(
+          allowStepUp: true,
+          child: Builder(
+            builder: (context) {
+              quality = GlassAdaptiveScopeData.of(context).effectiveQuality;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+
+      Future<void> emitFrames(int count, {required int rasterMs}) async {
+        tester.binding.platformDispatcher.onReportTimings
+            ?.call(_frames(count, rasterMs * 1000));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Warm-up settles at premium (10 frames at 60 Hz).
+      await emitFrames(10, rasterMs: 4);
+      expect(quality, GlassQuality.premium);
+
+      // Degrade to standard (2 windows of 10 frames at 60 Hz).
+      await emitFrames(20, rasterMs: 40);
+      expect(quality, GlassQuality.standard);
+
+      // Refresh rate switches 60 -> 120 Hz while degraded.
+      tester.view.display.refreshRate = 120.0;
+      tester.binding.handleMetricsChanged();
+      await tester.pump();
+
+      // Sustained fast frames at 120 Hz (10 windows × 20 frames) recover premium.
+      await emitFrames(200, rasterMs: 2);
+      expect(quality, GlassQuality.premium);
+    });
+
+    testWidgets(
+        'frostStep recovers frostEnabled after 60 -> 120 Hz switch while frost is off (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      late GlassAdaptiveScopeData data;
+      await tester.pumpWidget(
+        GlassAdaptiveScope(
+          frostStep: true,
+          allowStepUp: true,
+          child: Builder(
+            builder: (context) {
+              data = GlassAdaptiveScopeData.of(context);
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+
+      Future<void> emitFrames(int count, {required int rasterMs}) async {
+        tester.binding.platformDispatcher.onReportTimings
+            ?.call(_frames(count, rasterMs * 1000));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Warm-up settles at premium with frost on.
+      await emitFrames(10, rasterMs: 4);
+      expect(data.effectiveQuality, GlassQuality.premium);
+      expect(data.frostEnabled, isTrue);
+
+      // First step down with frostStep turns frost off while keeping premium.
+      await emitFrames(20, rasterMs: 40);
+      expect(data.effectiveQuality, GlassQuality.premium);
+      expect(data.frostEnabled, isFalse);
+
+      // Display refresh rate switches 60 -> 120 Hz while frost is off.
+      tester.view.display.refreshRate = 120.0;
+      tester.binding.handleMetricsChanged();
+      await tester.pump();
+      expect(data.effectiveQuality, GlassQuality.premium);
+      expect(data.frostEnabled, isFalse);
+
+      // Sustained fast frames at 120 Hz recover frost cleanly.
+      await emitFrames(200, rasterMs: 2);
+      expect(data.effectiveQuality, GlassQuality.premium);
+      expect(data.frostEnabled, isTrue);
+    });
+
+    testWidgets(
+        'refresh rate change during Phase 2 warm-up stays in warm-up instead of skipping it (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      await tester.pumpWidget(
+        const GlassAdaptiveScope(
+          adaptToDisplayRefreshRate: true,
+          child: SizedBox.shrink(),
+        ),
+      );
+      await tester.pump();
+
+      final state = tester.state(find.byType(GlassAdaptiveScope)) as dynamic;
+      final adapter = state.adapter as GlassQualityAdapter;
+
+      // Feed 5 of 10 warmup frames at 60 Hz.
+      tester.binding.platformDispatcher.onReportTimings?.call(_frames(5, 4000));
+      await tester.pump();
+      expect(adapter.phase, AdaptivePhase.warmup);
+
+      // Switch 60 -> 120 Hz mid-warmup: must remain in warmup and scale the
+      // remaining warmup count to 20 frames (not skip to runtime).
+      tester.view.display.refreshRate = 120.0;
+      tester.binding.handleMetricsChanged();
+      await tester.pump();
+      expect(adapter.phase, AdaptivePhase.warmup);
+      expect(adapter.effectiveWarmupFrames, equals(20));
+
+      // 5 more frames (10 total) is not enough at 120 Hz; 15 more completes it.
+      tester.binding.platformDispatcher.onReportTimings?.call(_frames(5, 4000));
+      await tester.pump();
+      expect(adapter.phase, AdaptivePhase.warmup);
+
+      tester.binding.platformDispatcher.onReportTimings
+          ?.call(_frames(10, 4000));
+      await tester.pump();
+      expect(adapter.phase, AdaptivePhase.runtime);
+      expect(adapter.currentQuality, GlassQuality.premium);
+    });
+
+    testWidgets(
+        'adaptToDisplayRefreshRate: true resets stale-budget window counters on 60 -> 120 Hz while keeping current quality (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      late GlassQuality quality;
+      await tester.pumpWidget(
+        GlassAdaptiveScope(
+          adaptToDisplayRefreshRate: true,
+          initialQuality: GlassQuality.standard,
+          maxQuality: GlassQuality.standard,
+          allowStepUp: true,
+          child: Builder(
+            builder: (context) {
+              quality = GlassAdaptiveScopeData.of(context).effectiveQuality;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+
+      Future<void> emitFrames(int count, {required int rasterMs}) async {
+        tester.binding.platformDispatcher.onReportTimings
+            ?.call(_frames(count, rasterMs * 1000));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Degrade to minimal at 60 Hz (targetFrameMs = 16).
+      await emitFrames(20, rasterMs: 40);
+      expect(quality, GlassQuality.minimal);
+
+      // Accumulate 9 of 10 under-budget windows at 60 Hz (8 ms < 16 * 0.6 = 9.6 ms).
+      await emitFrames(90, rasterMs: 8);
+      expect(quality, GlassQuality.minimal);
+
+      // Switch 60 -> 120 Hz (targetFrameMs becomes 8 ms; 8 ms is NOT under
+      // budget at 120 Hz). Old 60 Hz under-budget counts must be cleared.
+      tester.view.display.refreshRate = 120.0;
+      tester.binding.handleMetricsChanged();
+      await tester.pump();
+
+      // One fast 120 Hz window (3 ms < 8 * 0.6 = 4.8 ms) must NOT immediately
+      // step up using the stale 60 Hz count of 9; it takes all 10 windows.
+      await emitFrames(20, rasterMs: 3);
+      expect(quality, GlassQuality.minimal);
+
+      await emitFrames(180, rasterMs: 3);
+      expect(quality, GlassQuality.standard);
+    });
+
+    testWidgets(
+        'app resume recovers quality after 60 -> 120 Hz switch while degraded (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      late GlassQuality quality;
+      await tester.pumpWidget(
+        GlassAdaptiveScope(
+          initialQuality: GlassQuality.standard,
+          maxQuality: GlassQuality.standard,
+          allowStepUp: true,
+          child: Builder(
+            builder: (context) {
+              quality = GlassAdaptiveScopeData.of(context).effectiveQuality;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+
+      Future<void> emitFrames(int count, {required int rasterMs}) async {
+        tester.binding.platformDispatcher.onReportTimings
+            ?.call(_frames(count, rasterMs * 1000));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      // Degrade to minimal at 60 Hz, then switch display to 120 Hz.
+      await emitFrames(20, rasterMs: 40);
+      expect(quality, GlassQuality.minimal);
+      tester.view.display.refreshRate = 120.0;
+      await tester.pump();
+      expect(quality, GlassQuality.minimal);
+
+      // Resuming the app triggers a fresh Phase 2 warmup at 120 Hz (20 frames)
+      // and restores standard quality.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await emitFrames(20, rasterMs: 4);
+      expect(quality, GlassQuality.standard);
+    });
+
+    testWidgets(
+        'allowStepUp: false stays degraded after 60 -> 120 Hz switch (#700)',
+        (tester) async {
+      tester.view.display.refreshRate = 60.0;
+      addTearDown(tester.view.display.resetRefreshRate);
+
+      late GlassQuality quality;
+      await tester.pumpWidget(
+        GlassAdaptiveScope(
+          initialQuality: GlassQuality.standard,
+          maxQuality: GlassQuality.premium,
+          allowStepUp: false,
+          child: Builder(
+            builder: (context) {
+              quality = GlassAdaptiveScopeData.of(context).effectiveQuality;
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+
+      Future<void> emitFrames(int count, {required int rasterMs}) async {
+        tester.binding.platformDispatcher.onReportTimings
+            ?.call(_frames(count, rasterMs * 1000));
+        await tester.pump();
+        await tester.pump();
+      }
+
+      await emitFrames(20, rasterMs: 40);
+      expect(quality, GlassQuality.minimal);
+
+      // Refresh-rate switch must NOT jump quality back up to initialQuality
+      // when allowStepUp is false.
+      tester.view.display.refreshRate = 120.0;
+      await tester.pump();
+      await tester.pump();
+      expect(quality, GlassQuality.minimal);
+
+      await emitFrames(200, rasterMs: 1);
+      expect(quality, GlassQuality.minimal);
+    });
+
     test('GlassAdaptiveScopeConfig equality includes adaptToDisplayRefreshRate',
         () {
       const a = GlassAdaptiveScopeConfig(adaptToDisplayRefreshRate: true);

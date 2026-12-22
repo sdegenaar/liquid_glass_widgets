@@ -105,25 +105,28 @@ class GlassQualityAdapter {
   GlassQualityAdapter({
     required this.minQuality,
     required this.maxQuality,
-    required this.targetFrameMs,
+    required int targetFrameMs,
     required this.allowStepUp,
     required void Function(GlassQuality from, GlassQuality to) onQualityChanged,
     this.initialQuality,
-    this.warmupPremiumThresholdMs = 20.0,
-    this.warmupStandardThresholdMs = 28.0,
+    double warmupPremiumThresholdMs = 20.0,
+    double warmupStandardThresholdMs = 28.0,
     double displayRefreshRate = 60.0,
     void Function(GlassQuality settled, double p75Ms, int frames)?
         onWarmupComplete,
     this.frostStep = false,
     void Function(bool frostEnabled)? onFrostChanged,
-  })  : displayRefreshRate =
-            displayRefreshRate.isFinite && displayRefreshRate > 0.0
-                ? displayRefreshRate
-                : 60.0,
+  })  : _targetFrameMs = targetFrameMs,
+        _warmupPremiumThresholdMs = warmupPremiumThresholdMs,
+        _warmupStandardThresholdMs = warmupStandardThresholdMs,
+        _displayRefreshRate = _sanitizeRefreshRate(displayRefreshRate),
         _onQualityChanged = onQualityChanged,
         _onWarmupComplete = onWarmupComplete,
         _onFrostChanged = onFrostChanged,
         _currentQuality = maxQuality;
+
+  static double _sanitizeRefreshRate(double hz) =>
+      hz.isFinite && hz > 0.0 ? hz : 60.0;
 
   // ── Configuration ──────────────────────────────────────────────────────────
 
@@ -147,7 +150,8 @@ class GlassQualityAdapter {
   /// The target frame duration in milliseconds (e.g. 16 for 60 Hz, 8 for
   /// ProMotion / 120 Hz, 7 for 144 Hz). Thresholds for degradation and upgrade
   /// are derived from this value.
-  final int targetFrameMs;
+  int get targetFrameMs => _targetFrameMs;
+  int _targetFrameMs;
 
   /// Active display refresh rate in Hz (defaults to `60.0`).
   ///
@@ -155,7 +159,8 @@ class GlassQualityAdapter {
   /// [windowSize]) above 60 Hz so Phase 2 and Phase 3 maintain consistent
   /// wall-clock sampling durations on 90 / 120 / 144 Hz displays instead of
   /// tripping degradation 2×–2.4× faster during brief animation bursts.
-  final double displayRefreshRate;
+  double get displayRefreshRate => _displayRefreshRate;
+  double _displayRefreshRate;
 
   /// Ratio of [displayRefreshRate] to the 60 Hz baseline (`1.0` at `<= 60 Hz`,
   /// `2.0` at `120 Hz`, `2.4` at `144 Hz`, clamped to `1.0..4.0`).
@@ -214,7 +219,8 @@ class GlassQualityAdapter {
   /// Values ≥ this threshold (and ≤ [warmupStandardThresholdMs]) result in
   /// [GlassQuality.standard]; values above [warmupStandardThresholdMs] result
   /// in [GlassQuality.minimal].
-  final double warmupPremiumThresholdMs;
+  double get warmupPremiumThresholdMs => _warmupPremiumThresholdMs;
+  double _warmupPremiumThresholdMs;
 
   /// The P75 warmup threshold (ms) **at or below which** the device is
   /// classified as capable of [GlassQuality.standard] (when P75 ≥
@@ -228,7 +234,8 @@ class GlassQualityAdapter {
   /// genuinely incapable hardware (P75 > 28 ms). The production crashes
   /// (Mali GPU / Impeller) are shader-related (premium path) — standard
   /// quality does not trigger those code paths.
-  final double warmupStandardThresholdMs;
+  double get warmupStandardThresholdMs => _warmupStandardThresholdMs;
+  double _warmupStandardThresholdMs;
 
   // ── Session cache ──────────────────────────────────────────────────────────
 
@@ -525,6 +532,43 @@ class GlassQualityAdapter {
     if (!_running) return;
     _running = false;
     SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
+  }
+
+  /// Updates the active display refresh rate and derived timing thresholds in
+  /// place without resetting [currentQuality], [frostEnabled], [phase], or the
+  /// cooldown timer.
+  ///
+  /// Clears the partial Phase 3 rolling window so the next evaluation spans
+  /// [effectiveWindowSize] frames at the new refresh rate. Only resets the
+  /// consecutive over/under-budget window counters when [targetFrameMs] itself
+  /// changes, preserving step-up recovery progress across refresh-rate
+  /// switches that keep the same frame budget.
+  void updateDisplayRefreshRate({
+    required double displayRefreshRate,
+    required int targetFrameMs,
+    required double warmupPremiumThresholdMs,
+    required double warmupStandardThresholdMs,
+  }) {
+    final sanitizedHz = _sanitizeRefreshRate(displayRefreshRate);
+    if (sanitizedHz == _displayRefreshRate &&
+        targetFrameMs == _targetFrameMs &&
+        warmupPremiumThresholdMs == _warmupPremiumThresholdMs &&
+        warmupStandardThresholdMs == _warmupStandardThresholdMs) {
+      return;
+    }
+    final budgetChanged = targetFrameMs != _targetFrameMs;
+    _displayRefreshRate = sanitizedHz;
+    _targetFrameMs = targetFrameMs;
+    _warmupPremiumThresholdMs = warmupPremiumThresholdMs;
+    _warmupStandardThresholdMs = warmupStandardThresholdMs;
+
+    _window.clear();
+    _sortBuffer = [];
+    _windowFrameCount = 0;
+    if (budgetChanged) {
+      _overBudgetWindowCount = 0;
+      _underBudgetWindowCount = 0;
+    }
   }
 
   /// Resets the adapter to Phase 2 and clears all accumulated data.
