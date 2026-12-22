@@ -62,12 +62,10 @@ void main() {
         LiquidGlassSettings.ios26Light,
         quality,
       );
-      expect(
-        s.blur,
-        greaterThanOrEqualTo(
-          LiquidGlassSettings.ios26Light.frost * GlassFrostBudget.blurPerFrost,
-        ),
-      );
+      // Full-opacity single-pass low blur (frost: 3.0, frostOpacity: 1.0)
+      // preserves its full 3.0 pt blur on standard/minimal instead of
+      // quartering to 0.75 pt.
+      expect(s.blur, closeTo(LiquidGlassSettings.ios26Light.frost, 0.001));
       expect(s.lightIntensity, greaterThan(0));
     });
   }
