@@ -85,25 +85,23 @@ class GlassTextMagnifier extends StatefulWidget {
   static const Duration _kInOutDuration = Duration(milliseconds: 165);
   static const Duration _kDragLagDuration = Duration(milliseconds: 35);
 
+  // Not a switch: Flutter forks add values to TargetPlatform (such as `ohos`),
+  // and an exhaustive switch without them does not compile there.
+  static bool get _isTouchMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.iOS ||
+          defaultTargetPlatform == TargetPlatform.android);
+
   static Widget? _adaptiveMagnifierBuilder(
     BuildContext context,
     MagnifierController controller,
     ValueNotifier<MagnifierInfo> magnifierInfo,
   ) {
-    if (kIsWeb) return null;
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.iOS:
-      case TargetPlatform.android:
-        return GlassTextMagnifier(
-          controller: controller,
-          magnifierInfo: magnifierInfo,
-        );
-      case TargetPlatform.fuchsia:
-      case TargetPlatform.linux:
-      case TargetPlatform.macOS:
-      case TargetPlatform.windows:
-        return null;
-    }
+    if (!_isTouchMobile) return null;
+    return GlassTextMagnifier(
+      controller: controller,
+      magnifierInfo: magnifierInfo,
+    );
   }
 
   /// Adaptive [TextMagnifierConfiguration] recommended as the default for
@@ -138,19 +136,7 @@ class GlassTextMagnifier extends StatefulWidget {
         MagnifierController controller,
         ValueNotifier<MagnifierInfo> magnifierInfo,
       ) {
-        if (mobileOnly) {
-          if (kIsWeb) return null;
-          switch (defaultTargetPlatform) {
-            case TargetPlatform.iOS:
-            case TargetPlatform.android:
-              break;
-            case TargetPlatform.fuchsia:
-            case TargetPlatform.linux:
-            case TargetPlatform.macOS:
-            case TargetPlatform.windows:
-              return null;
-          }
-        }
+        if (mobileOnly && !_isTouchMobile) return null;
         return GlassTextMagnifier(
           controller: controller,
           magnifierInfo: magnifierInfo,
