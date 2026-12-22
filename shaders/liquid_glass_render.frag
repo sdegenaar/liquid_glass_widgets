@@ -718,6 +718,11 @@ void main() {
     // !nativeLens avoids dead ALU and sqrt() with zero warp divergence.
     bool nativeLens = uNativeLens.w > 0.5;
     float pinch = nativeLens ? 0.0 : uPinchStrength;
+    // Scoped strictly to iOS 27 clear paraxial glass (frost == 0, rimShade > 0,
+    // rimShadeEnds == 0) so tinted/prominent frosted chrome (which also sets
+    // GlassBodyMode.clear for accurate hex fills) and iOS 26 presets stay exact.
+    bool isClearGlass = (uBodyMode > 0.5 && uFrost.x <= 0.0 && uLensModel > 0.5
+                      && uRimConfig.x > 0.001 && uRimConfig.z < 0.01);
 
     float height           = normalizedHeight * uThickness;
     float baseHeight       = uThickness * 8.0;
@@ -725,23 +730,26 @@ void main() {
     if (!nativeLens) {
         if (normalLenSq >= 1e-4) {
             if (uLensModel > 0.5) {
-                if (uFace.y > uFace.x && uRimConfig.x > 0.001) {
+                if ((uFace.y > uFace.x && uRimConfig.x > 0.001) || isClearGlass) {
                     // Live iOS 27.0 CoreAnimation glassBackground inner
-                    // refraction dome profile:
+                    // refraction dome profile (both .regular and .clear):
                     //   disp(d) = A * (1 - sqrt(1 - t^2)), t = 1 - d / B
-                    // Compensate for half of uNativeEdge's 1 px outward
-                    // expansion (exact texel-center alignment) so the inverted
-                    // rim tracks native UIKit to sub-half-pixel RMSE across
-                    // h = 44..120 pt while leaving iOS 26 (rimShade == 0),
-                    // indicators, clear, and custom paraxial presets unchanged.
-                    float caEdgePad = 0.5 * max(1.0, max(0.1, uEdgeConfig.z));
+                    // Compensate for uNativeEdge's 1 px outward expansion so
+                    // the inverted rim tracks native UIKit to sub-pixel RMSE
+                    // across h = 28..120 pt while leaving iOS 26 (rimShade ==
+                    // 0), indicators, and custom paraxial presets unchanged.
+                    // Clear glass (uFrost == 0) subtracts the full 1.0 * edgePad
+                    // to recover exact -sd; frosted glass keeps 0.5 * edgePad
+                    // to balance the 8 pt cloud blur inset.
+                    float caEdgePad = (isClearGlass ? 1.0 : 0.5)
+                                    * max(1.0, max(0.1, uEdgeConfig.z));
                     float caRimDist = max(0.0, rimDist - caEdgePad);
                     float caT = clamp(1.0 - caRimDist / max(uThickness, 1.0), 0.0, 1.0);
                     float caProfile = 1.0 - sqrt(max(0.0, 1.0 - caT * caT));
                     displacement = -rimN * (uRefractiveIndex - 1.0)
                                  * baseHeight * caProfile;
                 } else {
-                    // Paraxial lens for non-adaptive / indicator / clear
+                    // Paraxial lens for non-adaptive / indicator / iOS 26 clear
                     // surfaces: deviation = (n - 1) * sin(incidence)^2 * base.
                     displacement = -normalXY * (uRefractiveIndex - 1.0)
                                  * normalLen * baseHeight;
@@ -862,11 +870,6 @@ void main() {
     // darkening is applied last.
     vec2 lensDisplacement = displacement;
     bool isClearIndicator = (uLensModel > 0.5 && uFrost.x <= 0.0 && uBodyMode < 0.5);
-    // Scoped strictly to iOS 27 clear paraxial glass (frost == 0, rimShade > 0,
-    // rimShadeEnds == 0) so tinted/prominent frosted chrome (which also sets
-    // GlassBodyMode.clear for accurate hex fills) and iOS 26 presets stay exact.
-    bool isClearGlass = (uBodyMode > 0.5 && uFrost.x <= 0.0 && uLensModel > 0.5
-                      && uRimConfig.x > 0.001 && uRimConfig.z < 0.01);
     float rimLitness = dot(rimN, uLightDirection); // [-1, +1]
     float clearAcross = max(1.0 - rimLitness * rimLitness, 0.0);
     float hairline = 0.0;

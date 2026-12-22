@@ -55,9 +55,10 @@ Future<ByteData> _renderPlatter({
     for (var i = 0; i < geoUniforms.length; i++) {
       geoShader.setFloat(i, geoUniforms[i]);
     }
+    final isFrosted = settings.frost > 0.0;
     geoShader.setFloat(
       8 + LiquidGlassBlendGroup.maxShapesPerLayer * 7,
-      1.0, // uNativeEdge = frosted native platter
+      isFrosted ? 1.0 : 2.0, // uNativeEdge = 1 frosted platter, 2 clear lens
     );
 
     final geoRec = ui.PictureRecorder();
@@ -69,9 +70,9 @@ Future<ByteData> _renderPlatter({
     final matte = await geoPic.toImage(width, height);
     geoPic.dispose();
 
-    // Synthesize the exact interleaved Pass-1b backdrop texture:
-    //   even physical rows -> sharp backdrop
-    //   odd physical rows  -> 8 pt Gaussian-blurred backdrop (Pass 1b cloud)
+    // Synthesize Pass-1 backdrop texture:
+    // - Frosted platters: interleaved even (sharp) + odd (Pass-1b cloud blur)
+    // - Clear glass (frost == 0): Pass-1a blur directly (settings.effectiveBlur)
     final sharpRec = ui.PictureRecorder();
     final sharpCanvas = Canvas(sharpRec)..scale(dpr);
     paintBackdrop(sharpCanvas, Size(width / dpr, height / dpr));
@@ -79,37 +80,58 @@ Future<ByteData> _renderPlatter({
     final sharpImage = await sharpPic.toImage(width, height);
     sharpPic.dispose();
 
-    final blurRec = ui.PictureRecorder();
-    Canvas(blurRec).drawImage(
-      sharpImage,
-      Offset.zero,
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: face.effectiveFrostSigma * dpr,
-          sigmaY: face.effectiveFrostSigma * dpr,
-        ),
-    );
-    final blurPic = blurRec.endRecording();
-    final blurImage = await blurPic.toImage(width, height);
-    blurPic.dispose();
+    final ui.Image backdrop;
+    if (isFrosted) {
+      final blurRec = ui.PictureRecorder();
+      Canvas(blurRec).drawImage(
+        sharpImage,
+        Offset.zero,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: face.effectiveFrostSigma * dpr,
+            sigmaY: face.effectiveFrostSigma * dpr,
+          ),
+      );
+      final blurPic = blurRec.endRecording();
+      final blurImage = await blurPic.toImage(width, height);
+      blurPic.dispose();
 
-    final interleavedRec = ui.PictureRecorder();
-    final ic = Canvas(interleavedRec)
-      ..drawImage(sharpImage, Offset.zero, Paint());
-    final oddPath = Path();
-    for (var y = 1; y < height; y += 2) {
-      oddPath.addRect(Rect.fromLTWH(0, y.toDouble(), width.toDouble(), 1));
+      final interleavedRec = ui.PictureRecorder();
+      final ic = Canvas(interleavedRec)
+        ..drawImage(sharpImage, Offset.zero, Paint());
+      final oddPath = Path();
+      for (var y = 1; y < height; y += 2) {
+        oddPath.addRect(Rect.fromLTWH(0, y.toDouble(), width.toDouble(), 1));
+      }
+      ic
+        ..save()
+        ..clipPath(oddPath)
+        ..drawImage(blurImage, Offset.zero, Paint())
+        ..restore();
+      final interleavedPic = interleavedRec.endRecording();
+      backdrop = await interleavedPic.toImage(width, height);
+      interleavedPic.dispose();
+      sharpImage.dispose();
+      blurImage.dispose();
+    } else {
+      final blurSigma = settings.effectiveBlur * dpr;
+      final blurRec = ui.PictureRecorder();
+      Canvas(blurRec).drawImage(
+        sharpImage,
+        Offset.zero,
+        blurSigma > 0.0
+            ? (Paint()
+              ..imageFilter = ui.ImageFilter.blur(
+                sigmaX: blurSigma,
+                sigmaY: blurSigma,
+              ))
+            : Paint(),
+      );
+      final blurPic = blurRec.endRecording();
+      backdrop = await blurPic.toImage(width, height);
+      blurPic.dispose();
+      sharpImage.dispose();
     }
-    ic
-      ..save()
-      ..clipPath(oddPath)
-      ..drawImage(blurImage, Offset.zero, Paint())
-      ..restore();
-    final interleavedPic = interleavedRec.endRecording();
-    final backdrop = await interleavedPic.toImage(width, height);
-    interleavedPic.dispose();
-    sharpImage.dispose();
-    blurImage.dispose();
 
     try {
       final gc = settings.effectiveGlassColor;
@@ -138,13 +160,13 @@ Future<ByteData> _renderPlatter({
         scale, // 30 dprScale
         settings.effectiveEdgeAbsorption, // 31
         0.0, // 32 uPlatformViewMode
-        0.0, // 33 uBodyMode
+        settings.bodyMode == GlassBodyMode.clear ? 1.0 : 0.0, // 33 uBodyMode
         0.0, 0.0, 0.0, // 34..36 touch
         settings.effectiveRimShade, // 37
         settings.effectiveRimLight, // 38
         settings.rimShadeEnds, // 39
         1.0, // 40 uLensModel (paraxial)
-        face.effectiveFrostOpacity, // 41 uFrost.x
+        isFrosted ? face.effectiveFrostOpacity : 0.0, // 41 uFrost.x
         settings.frostClamp, // 42 uFrost.y
         ghostSigma, // 43 uFrost.z
         settings.blurWeight, // 44 uFrost.w
@@ -305,6 +327,102 @@ void main() {
       expect(blueMinusRed(105, 0), greaterThan(110));
       expect(blueMinusRed(150, 0), lessThanOrEqualTo(2));
       expect(blueMinusRed(150, -1), lessThanOrEqualTo(2));
+    });
+  }
+
+  for (final dpr in [2.0, 3.0]) {
+    test(
+        'ios27Clear matches CoreAnimation dome law across heights (44/62/120 pt) at ${dpr.toInt()}x DPR with zero outer-rim pickup',
+        () async {
+      // Live iOS 27.0 CoreAnimation .clear measurements:
+      //   h = 44 pt, s = 16 pt -> d_edge = 2.33 pt
+      //   h = 62 pt, s = 22 pt -> d_edge = 3.02 pt
+      //   h = 120 pt, s = 22 pt -> d_edge = 6.63 pt
+      const cases = <(double hPt, double stepPt, double minPt, double maxPt)>[
+        (44.0, 16.0, 1.9, 2.7),
+        (62.0, 22.0, 2.6, 3.4),
+        (120.0, 22.0, 6.0, 7.2),
+      ];
+
+      for (final (hPt, stepPt, minPt, maxPt) in cases) {
+        final wPt = math.max(180.0, hPt + 120.0);
+        final canvasHPt = hPt + 36.0;
+        final wPx = (wPt * dpr).round();
+        final hPx = (canvasHPt * dpr).round();
+        final bottomPt = (canvasHPt + hPt) / 2.0;
+        final topPt = (canvasHPt - hPt) / 2.0;
+
+        final pixels = await _renderPlatter(
+          settings: LiquidGlassSettings.ios27Clear,
+          width: wPx,
+          height: hPx,
+          dpr: dpr,
+          shapeWidthLogical: wPt - 20.0,
+          shapeHeightLogical: hPt,
+          paintBackdrop: (canvas, size) {
+            canvas.drawRect(
+              Offset.zero & size,
+              Paint()..color = const Color(0xFF000000),
+            );
+            // White step on right half starting stepPt above bottom rim.
+            canvas.drawRect(
+              Rect.fromLTRB(
+                wPt / 2,
+                bottomPt - math.min(hPt * 0.75, 48.0),
+                wPt,
+                bottomPt - stepPt,
+              ),
+              Paint()..color = const Color(0xFFFFFFFF),
+            );
+            // Vivid blue block 4 pt above top rim to assert inputRefractionOpacity == 0.
+            canvas.drawRect(
+              Rect.fromLTRB(wPt * 0.35, 0, wPt * 0.65, topPt - 4.0),
+              Paint()..color = const Color(0xFF0094FF),
+            );
+          },
+        );
+
+        double luma(int x, int y) {
+          final o = (y * wPx + x) * 4;
+          return (0.2126 * pixels.getUint8(o) +
+                  0.7152 * pixels.getUint8(o + 1) +
+                  0.0722 * pixels.getUint8(o + 2)) /
+              255.0;
+        }
+
+        // Sample straight-edge interior columns well inside the capsule body.
+        final xStep = ((wPt * 0.5 + 16.0) * dpr).round();
+        final bottomPx = (bottomPt * dpr).round();
+        final maxScanPx = ((stepPt - 2.0) * dpr).round();
+        double? dEdgePt;
+        for (var dp = 1; dp < maxScanPx - 1; dp++) {
+          final l0 = luma(xStep, bottomPx - 1 - dp);
+          final l1 = luma(xStep, bottomPx - 2 - dp);
+          if (l0 >= 0.585 && l1 < 0.585) {
+            final frac = (l0 - 0.585) / math.max(l0 - l1, 1e-6);
+            dEdgePt = (dp + 0.5 + frac) / dpr;
+            break;
+          }
+        }
+        expect(
+          dEdgePt,
+          isNotNull,
+          reason: 'h=$hPt s=$stepPt @ ${dpr}x should invert into rim band',
+        );
+        expect(
+          dEdgePt!,
+          inInclusiveRange(minPt, maxPt),
+          reason: 'h=$hPt s=$stepPt @ ${dpr}x',
+        );
+
+        // Native .clear sets inputRefractionOpacity = 0.0: zero exterior blue
+        // pickup at 4 pt gap above top rim.
+        final xMid = (wPt * 0.5 * dpr).round();
+        final yTop = (topPt * dpr).round();
+        final oTop = (yTop * wPx + xMid) * 4;
+        final bMinusR = pixels.getUint8(oTop + 2) - pixels.getUint8(oTop);
+        expect(bMinusR, lessThanOrEqualTo(2), reason: 'h=$hPt @ ${dpr}x');
+      }
     });
   }
 }
