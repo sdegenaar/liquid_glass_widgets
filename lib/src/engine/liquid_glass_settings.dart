@@ -304,18 +304,21 @@ class LiquidGlassSettings {
 
   /// iOS 26.0 `glassEffect(.regular)` in the light appearance.
   ///
-  /// Calibrated against the native iOS 26.0 simulator (`iPhone 17 Pro, iOS 26.0`):
-  /// brighter white frosted surface (`rgb(250, 250, 255)`) with a bright white
-  /// specular rim (`rimLight: 1.0`) and **no dark hairline border** (`rimShade: 0.0`).
+  /// Calibrated against the live iOS 26.0 simulator (`iPhone 17 Pro, iOS 26.0`):
+  /// crisp low-blur liquid glass (`frost: 3.0` ramping smoothly to `8.0` on
+  /// large platters, single-pass `frostOpacity: 1.0`, `frostWeight: 1.0`),
+  /// deep CoreAnimation spherical dome rim refraction (`-0.80 * h`), bright
+  /// luminous face (`faceBlack: 0.42..0.50`, `fill: +0.43`), and specular rim
+  /// with **no dark hairline border** (`rimShade: 0.0`).
   static const LiquidGlassSettings ios26Light = LiquidGlassSettings(
     glassColor: Color(0x9EFBFBFF),
     saturation: 2.1,
     blur: 0.6,
     blurWeight: 0.8,
-    frost: 14,
-    frostOpacity: 0.82,
+    frost: 3.0,
+    frostOpacity: 1.0,
     frostClamp: 0.44,
-    frostWeight: 2.0,
+    frostWeight: 1.0,
     thickness: 32,
     refractiveIndex: 1.24,
     lensModel: GlassLensModel.paraxial,
@@ -334,20 +337,22 @@ class LiquidGlassSettings {
 
   /// iOS 26.0 `glassEffect(.regular)` in the dark appearance.
   ///
-  /// Calibrated against the native iOS 26.0 simulator (`iPhone 17 Pro, iOS 26.0`):
-  /// deeper uniform dark platter (`rgb(25, 25, 26)`), `bodyShade: 0.0`, and
-  /// crisp 135° directional + Fresnel specular rim (`lightIntensity: 0.18`,
-  /// `ambientStrength: 0.05`, `fresnelStrength: 0.30`, `rimLight: 0.22`,
-  /// `rimShade: 0.0`).
+  /// Calibrated against the live iOS 26.0 simulator (`iPhone 17 Pro, iOS 26.0`):
+  /// crisp translucent smoked liquid glass (`frost: 3.0` ramping smoothly to
+  /// `8.0` on large platters, single-pass `frostOpacity: 1.0`,
+  /// `frostWeight: 1.0`), deep CoreAnimation spherical dome rim refraction
+  /// (`-0.80 * h`), `bodyShade: 0.0`, and crisp 135° directional + Fresnel
+  /// specular rim (`lightIntensity: 0.18`, `ambientStrength: 0.05`,
+  /// `fresnelStrength: 0.30`, `rimLight: 0.22`, `rimShade: 0.0`).
   static const LiquidGlassSettings ios26Dark = LiquidGlassSettings(
     glassColor: Color(0x19FFFFFF),
     saturation: 1.4,
     blur: 0.6,
     blurWeight: 2.5,
-    frost: 14,
-    frostOpacity: 0.85,
+    frost: 3.0,
+    frostOpacity: 1.0,
     frostClamp: -0.49,
-    frostWeight: 0.5,
+    frostWeight: 1.0,
     thickness: 32,
     refractiveIndex: 1.24,
     lensModel: GlassLensModel.paraxial,

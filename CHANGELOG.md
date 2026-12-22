@@ -6,7 +6,8 @@
 
 ## Bug Fixes
 
-- **iOS 27 background rim refraction parity:** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup for nearby content in both Light and Dark modes, while keeping iOS 26 and custom presets unchanged.
+- **iOS 26 live Liquid Glass clarity, refraction, and tone parity:** Calibrated `LiquidGlassSettings.ios26Light` and `LiquidGlassSettings.ios26Dark` (`GlassStyle.ios26`) directly against live iOS 26.0 UIKit — replacing the over-blurred `14 pt` dark/light soup with crisp size-adaptive low blur (`2.5–7.0 pt`), matching iOS 26's deeper spherical dome rim refraction, subtle exterior rim pickup, and balanced Light/Dark face tone, while eliminating the extra frost-weight backdrop pass in both Light and Dark iOS 26 modes.
+- **iOS 27 background rim refraction parity:** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup for nearby content in both Light and Dark modes, while keeping custom presets unchanged.
 - **iOS 27 clear glass edge refraction parity:** Calibrated `LiquidGlassSettings.ios27Clear` (`GlassButtonStyle.clear` and custom clear glass surfaces on `GlassQuality.premium`) to adapt rim refraction width and curvature smoothly across control heights from compact `mini` buttons to large platters in both Light and Dark modes, while keeping `ios26Clear` and explicit thickness overrides unchanged.
 
 # 1.32.0

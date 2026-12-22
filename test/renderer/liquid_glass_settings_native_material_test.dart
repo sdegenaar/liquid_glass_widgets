@@ -345,6 +345,33 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(countDstInBackdropLayers(), equals(1));
+
+        // Live iOS 26.0 uses unweighted single-pass low-blur glass in both
+        // Light and Dark modes (zero dstIn frostWeight BackdropFilterLayer).
+        for (final preset in const [
+          LiquidGlassSettings.ios26Dark,
+          LiquidGlassSettings.ios26Light,
+        ]) {
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: Center(
+                child: SizedBox(
+                  width: 180,
+                  height: 62,
+                  child: AdaptiveGlass(
+                    settings: preset,
+                    quality: GlassQuality.premium,
+                    useOwnLayer: true,
+                    shape: const LiquidRoundedSuperellipse(borderRadius: 31),
+                    child: const SizedBox.expand(),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(countDstInBackdropLayers(), equals(0));
+        }
       },
     );
   });

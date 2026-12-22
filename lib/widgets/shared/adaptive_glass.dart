@@ -907,8 +907,8 @@ class _FrostedFallback extends StatelessWidget {
     final double visibility = settings.visibility.clamp(0.0, 1.0);
     // Over a PlatformView (e.g. iOS UiKitView map/WebView), _FrostedFallback is
     // the sole blur surface (no refractive shader or frost cloud runs), so
-    // scale the preset's frost sigma by frostOpacity (4.0 pt for ios27Light,
-    // 5.2 pt for ios27Dark, ~11.5 pt for ios26Light) rather than dropping to
+    // scale the preset's frost sigma by frostOpacity (4.0 pt for ios27Light and
+    // ios27Dark, 3.0 pt for ios26Light and ios26Dark) rather than dropping to
     // the 0.25x GlassFrostBudget floor.
     final double platformFrostBlur = platformViewBackdrop && settings.frost > 0
         ? settings.frost * settings.frostOpacity.clamp(0.0, 1.0) * visibility
@@ -1363,11 +1363,15 @@ LiquidGlassSettings _withoutNativeMaterial(LiquidGlassSettings settings) {
       settings.bodyShade <= 0) {
     return settings;
   }
+  // Full-opacity single-pass low blur (iOS 26: frost: 3.0, frostOpacity: 1.0)
+  // has no crisp ghost pass to average against, so preserve its full sigma on
+  // standard/minimal fallbacks instead of quartering it to 0.75 pt.
+  final double frostFallbackBlur =
+      (settings.frostOpacity >= 0.999 && settings.frost <= 4.0)
+          ? settings.frost
+          : settings.frost * GlassFrostBudget.blurPerFrost;
   return settings.copyWith(
-    blur: math.max(
-      settings.blur,
-      settings.frost * GlassFrostBudget.blurPerFrost,
-    ),
+    blur: math.max(settings.blur, frostFallbackBlur),
     lightIntensity: (settings.lightIntensity +
             const LiquidGlassSettings().lightIntensity *
                 settings.rimLight.clamp(0.0, 1.0))

@@ -55,7 +55,10 @@ Future<ByteData> _renderPlatter({
     for (var i = 0; i < geoUniforms.length; i++) {
       geoShader.setFloat(i, geoUniforms[i]);
     }
+    // - **iOS 26:** Single-pass full-shape low-blur (`effectiveFrostOpacity = 1.0`,
+    //   `frostWeight = 1.0`, zero `FrostRows` and zero `_weightLayerHandle`).
     final isFrosted = settings.frost > 0.0;
+    final isFullShapeFrost = isFrosted && face.effectiveFrostOpacity >= 0.999;
     geoShader.setFloat(
       8 + LiquidGlassBlendGroup.maxShapesPerLayer * 7,
       isFrosted ? 1.0 : 2.0, // uNativeEdge = 1 frosted platter, 2 clear lens
@@ -81,7 +84,45 @@ Future<ByteData> _renderPlatter({
     sharpPic.dispose();
 
     final ui.Image backdrop;
-    if (isFrosted) {
+    if (isFullShapeFrost) {
+      // Full-shape single-pass frost (iOS 26 / large iOS 27 cards): Pass 1b
+      // blurs only inside the shape clip path (no FrostRows odd-row stripes).
+      final blurRec = ui.PictureRecorder();
+      Canvas(blurRec).drawImage(
+        sharpImage,
+        Offset.zero,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+            sigmaX: face.effectiveFrostSigma * dpr,
+            sigmaY: face.effectiveFrostSigma * dpr,
+          ),
+      );
+      final blurPic = blurRec.endRecording();
+      final blurImage = await blurPic.toImage(width, height);
+      blurPic.dispose();
+
+      final shapeRect = Rect.fromCenter(
+        center: Offset(width / 2.0, height / 2.0),
+        width: shapeWidthLogical * dpr,
+        height: shapeHeightLogical * dpr,
+      );
+      final shapeRRect = RRect.fromRectAndRadius(
+        shapeRect,
+        Radius.circular(radiusLogical * dpr),
+      );
+      final compRec = ui.PictureRecorder();
+      Canvas(compRec)
+        ..drawImage(sharpImage, Offset.zero, Paint())
+        ..save()
+        ..clipRRect(shapeRRect)
+        ..drawImage(blurImage, Offset.zero, Paint())
+        ..restore();
+      final compPic = compRec.endRecording();
+      backdrop = await compPic.toImage(width, height);
+      compPic.dispose();
+      sharpImage.dispose();
+      blurImage.dispose();
+    } else if (isFrosted) {
       final blurRec = ui.PictureRecorder();
       Canvas(blurRec).drawImage(
         sharpImage,
@@ -425,4 +466,75 @@ void main() {
       }
     });
   }
+
+  test(
+      '62 pt ios26Dark matches live iOS 26.0 dome refraction (-0.80h) and outer pickup (0 at 16 pt)',
+      () async {
+    const dpr = 3.0;
+    const wPx = 600;
+    const hPx = 330;
+    const topPt = 24.0;
+    const bottomPt = 86.0;
+
+    final pixels = await _renderPlatter(
+      settings: LiquidGlassSettings.ios26Dark,
+      width: wPx,
+      height: hPx,
+      dpr: dpr,
+      shapeWidthLogical: 180.0,
+      shapeHeightLogical: 62.0,
+      paintBackdrop: (canvas, size) {
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()..color = const Color(0xFF000000),
+        );
+        // White step on right half starting 22 pt above bottom rim.
+        // Live iOS 26.0 (B=15.5, A=49.6) inverts s=22 pt to d_edge ~3.3 pt.
+        canvas.drawRect(
+          const Rect.fromLTRB(100, bottomPt - 46.0, 200, bottomPt - 22.0),
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+        final blue = Paint()..color = const Color(0xFF0094FF);
+        // Vivid blue blocks at gap 4 pt & gap 16 pt above top rim.
+        canvas.drawRect(const Rect.fromLTRB(40, 0, 80, topPt - 4.0), blue);
+        canvas.drawRect(const Rect.fromLTRB(130, 0, 170, topPt - 16.0), blue);
+      },
+    );
+
+    double luma(int x, int y) {
+      final o = (y * wPx + x) * 4;
+      return 0.2126 * pixels.getUint8(o) +
+          0.7152 * pixels.getUint8(o + 1) +
+          0.0722 * pixels.getUint8(o + 2);
+    }
+
+    const xRef = 55 * 3;
+    const xStep = 140 * 3;
+    const bottomPx = 86 * 3;
+    var bestGrad = 0.0;
+    var bestIdx = -1;
+    final diffs = List<double>.generate(36, (dPx) {
+      final y = bottomPx - 1 - dPx;
+      return luma(xStep, y) - luma(xRef, y);
+    });
+    for (var k = 2; k < 30; k++) {
+      final g = diffs[k - 1] - diffs[k + 1];
+      if (g > bestGrad) {
+        bestGrad = g;
+        bestIdx = k;
+      }
+    }
+    final dRimPt = (bestIdx + 0.5) / dpr;
+    expect(dRimPt, inInclusiveRange(2.8, 4.1));
+
+    int blueMinusRed(int xPt, int dPx) {
+      final x = xPt * 3;
+      final y = (topPt * 3).round() + dPx;
+      final o = (y * wPx + x) * 4;
+      return pixels.getUint8(o + 2) - pixels.getUint8(o);
+    }
+
+    expect(blueMinusRed(60, 0), greaterThan(70));
+    expect(blueMinusRed(150, 0), lessThanOrEqualTo(2));
+  });
 }

@@ -730,19 +730,21 @@ void main() {
     if (!nativeLens) {
         if (normalLenSq >= 1e-4) {
             if (uLensModel > 0.5) {
-                if ((uFace.y > uFace.x && uRimConfig.x > 0.001) || isClearGlass) {
-                    // Live iOS 27.0 CoreAnimation glassBackground inner
-                    // refraction dome profile (both .regular and .clear):
+                if (uFace.y > uFace.x || isClearGlass) {
+                    // Live iOS 26/27 CoreAnimation glassBackground inner
+                    // refraction dome profile (.regular and .clear):
                     //   disp(d) = A * (1 - sqrt(1 - t^2)), t = 1 - d / B
                     // Compensate for uNativeEdge's 1 px outward expansion so
                     // the inverted rim tracks native UIKit to sub-pixel RMSE
-                    // across h = 28..120 pt while leaving iOS 26 (rimShade ==
-                    // 0), indicators, and custom paraxial presets unchanged.
-                    // Clear glass (uFrost == 0) subtracts the full 1.0 * edgePad
-                    // to recover exact -sd; frosted glass keeps 0.5 * edgePad
-                    // to balance the 8 pt cloud blur inset.
-                    float caEdgePad = (isClearGlass ? 1.0 : 0.5)
-                                    * max(1.0, max(0.1, uEdgeConfig.z));
+                    // across h = 28..160 pt while leaving indicators and custom
+                    // paraxial presets unchanged. Clear glass (uFrost == 0) and
+                    // iOS 26 single-pass low-blur glass (uRimConfig.x <= 0.001)
+                    // subtract the full 1.0 * edgePad to recover exact -sd;
+                    // iOS 27 frosted glass keeps 0.5 * edgePad to balance the
+                    // 8 pt cloud blur inset.
+                    float caEdgePad = (isClearGlass || uRimConfig.x <= 0.001)
+                        ? max(1.0, max(0.1, uEdgeConfig.z))
+                        : (0.5 * max(1.0, max(0.1, uEdgeConfig.z)));
                     float caRimDist = max(0.0, rimDist - caEdgePad);
                     float caT = clamp(1.0 - caRimDist / max(uThickness, 1.0), 0.0, 1.0);
                     float caProfile = 1.0 - sqrt(max(0.0, 1.0 - caT * caT));
@@ -1267,19 +1269,19 @@ void main() {
             vec3 frost = frostAt(p, q, pCloud, invTexSize, flatInterior);
             refractColor.rgb = mix(frost, refractColor.rgb, hairline);
         }
-        // CoreAnimation iOS 27 glassBackground outer refraction:
-        //   inputOuterRefractionAmount = +16 pt, inputOuterRefractionHeight = 16 pt,
-        //   inputRefractionDistance0 = -1.0 pt, inputRefractionDistance1 = 0.0 pt,
-        //   inputRefractionOpacity = 0.60.
-        // Strictly confined to the outer 1 pt rim (sd in [-1, 0]) in DPR-
-        // invariant logical units (1x, 2x, 3x, 4x) so vivid exterior elements
-        // up to 16 pt outside the silhouette tint the rim cleanly without
-        // casting radial spokes into the bevel interior.
+        // CoreAnimation iOS 26/27 glassBackground outer refraction:
+        //   - iOS 27: +16 pt over sd in [-1, 0], inputRefractionOpacity = 0.60
+        //   - iOS 26: +min(0.20 * h, 32 pt) over sd in [-1, 0], opacity = 0.30
+        // Strictly confined to the outer 1 pt rim in DPR-invariant logical
+        // units (1x, 2x, 3x, 4x) so vivid exterior elements tint the rim
+        // cleanly without casting radial spokes into the bevel interior.
+        bool isIos27Outer = (uRimConfig.x > 0.001)
+                         && (uFrost.x > 0.0 && uFrost.x < 0.999);
+        bool isIos26Outer = (uRimConfig.x <= 0.001) && (uFrost.x >= 0.999);
         bool useOuterRefraction = (uFace.y > uFace.x)
                                && (uBodyMode < 0.5)
                                && (uLensModel > 0.5)
-                               && (uFrost.x > 0.0 && uFrost.x < 0.999)
-                               && (uRimConfig.x > 0.001)
+                               && (isIos27Outer || isIos26Outer)
                                && (pinch <= 0.001)
                                && (!nativeLens);
         if (useOuterRefraction && normalLenSq >= 1e-4) {
@@ -1288,10 +1290,18 @@ void main() {
             if (outerD > -0.15 && outerD < 1.0) {
                 float outerDClamped = max(0.0, outerD);
                 vec2 maxTexPx = max(physTexSize - vec2(1.5), vec2(0.5));
-                float tOut = clamp(1.0 - outerDClamped / 16.0, 0.0, 1.0);
-                // Subtract edgePadPt so exterior objects at >= 16.0 pt gap
+                float bevelPt = uThickness / pxPerPt;
+                float outMaxPt = isIos27Outer
+                    ? 16.0
+                    : min(0.80 * bevelPt, 16.0);
+                float outHeightPt = isIos27Outer
+                    ? 16.0
+                    : max(0.50 * bevelPt, 1.0);
+                float tOut = clamp(
+                    1.0 - outerDClamped / max(outHeightPt, 1.0), 0.0, 1.0);
+                // Subtract edgePadPt so exterior objects at >= outMaxPt gap
                 // never bleed onto pixel 0 at any DPR (1x / 2x / 3x).
-                float outDispPt = (16.0 - edgePadPt)
+                float outDispPt = max(0.0, outMaxPt - edgePadPt)
                                 * (1.0 - sqrt(max(0.0, 1.0 - tOut * tOut)));
                 vec2 outerPos = clamp(
                     fragCoord + uCaptureOffset + rimN * (outDispPt * pxPerPt),
@@ -1305,11 +1315,12 @@ void main() {
                     vec2(floor(outerPos.x), outerPos.y),
                     invTexSize
                 );
-                // Calibrated against live iOS 27 rimbleed (Light B-R +90/+76,
-                // Dark B-R +221/+201 at 4/8 pt gaps). Gate off on the outer
-                // AA fringe (outerD < 0) so objects at >= 16 pt gap never
-                // bleed onto pixel -1 outside the logical silhouette.
-                float outerStrength = uFrost.y > 0.0 ? 0.62 : 0.85;
+                // Calibrated against live rimbleed captures:
+                // - iOS 27 (Light B-R +90/+76, Dark +221/+201 at 4/8 pt gaps)
+                // - iOS 26 (Light B-R +32/+26, Dark +125/+108 at 4/8 pt gaps)
+                float outerStrength = isIos27Outer
+                    ? (uFrost.y > 0.0 ? 0.62 : 0.85)
+                    : (uFrost.y > 0.0 ? 0.55 : 0.90);
                 float outerEdgeGate = smoothstep(-0.12, 0.02, outerD);
                 float outerMix = outerStrength
                                * clamp(1.0 - outerDClamped, 0.0, 1.0)
