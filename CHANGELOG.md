@@ -1,6 +1,6 @@
 # 1.32.1
 
-Calibrates iOS 27 regular and clear rim refraction and iOS 26 clarity, dome refraction, and tone against live UIKit, removes a redundant Dark Mode backdrop pass, and fixes `GlassTextMagnifier` builds on Flutter forks that extend `TargetPlatform`.
+Calibrates iOS 27 regular and clear rim refraction and iOS 26 clarity, dome refraction, and tone against live UIKit, removes a redundant Dark Mode backdrop pass, fixes `GlassAdaptiveScope` recovery after display refresh-rate changes, and fixes `GlassTextMagnifier` builds on Flutter forks that extend `TargetPlatform`.
 
 ## Performance
 
@@ -11,9 +11,10 @@ Calibrates iOS 27 regular and clear rim refraction and iOS 26 clarity, dome refr
 - **iOS 26 live Liquid Glass clarity, refraction, and tone parity (#698):** Calibrated `LiquidGlassSettings.ios26Light` and `LiquidGlassSettings.ios26Dark` (`GlassStyle.ios26`) directly against live iOS 26.0 UIKit — replacing the over-blurred `14 pt` backdrop with crisp size-adaptive low blur (`2.5–7.0 pt`), matching iOS 26's deeper spherical dome refraction, subtle exterior rim pickup, and balanced Light/Dark face tone while removing the extra frost-weight backdrop pass in both modes.
 - **iOS 27 background rim refraction parity (#694):** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup in both Light and Dark modes, while keeping custom presets unchanged.
 - **iOS 27 clear glass edge refraction parity (#695):** Calibrated `LiquidGlassSettings.ios27Clear` (`GlassButtonStyle.clear` and custom clear glass surfaces on `GlassQuality.premium`) to adapt rim refraction width and curvature smoothly across control heights from compact `mini` buttons to large platters in both Light and Dark modes, while keeping `ios26Clear` and explicit thickness overrides unchanged.
+- **`GlassAdaptiveScope` recovery after display refresh-rate changes (#700):** Preserves active quality, `frostStep` state, warm-up progress, and cooldown timing when the display's refresh rate changes (such as 60 ↔ 120 Hz) instead of resetting monitoring state. Fixes degraded scopes staying stuck at reduced quality or frost-off even after frame times recover, and avoids spurious quality-change callbacks.
 - **Builds on Flutter forks with extra `TargetPlatform` values (#697, #699):** Replaced exhaustive `switch (defaultTargetPlatform)` checks in `GlassTextMagnifier` so apps build cleanly on SDK forks that extend `TargetPlatform` (such as OpenHarmony). Non-iOS/Android platforms return `null` by default (matching desktop and web) and can opt in via `GlassTextMagnifier.configuration(mobileOnly: false)` or a custom `magnifierConfiguration`.
 
-Thanks to [@erenmalkoc](https://github.com/erenmalkoc) (#699) and [@isfk](https://github.com/isfk) (#697) for fixing and reporting the Flutter-fork `TargetPlatform` build issue.
+Thanks to [@erenmalkoc](https://github.com/erenmalkoc) (#699), [@isfk](https://github.com/isfk) (#697), and [@AlexDochioiu](https://github.com/AlexDochioiu) (#700) for their fixes and detailed bug reports.
 
 # 1.32.0
 

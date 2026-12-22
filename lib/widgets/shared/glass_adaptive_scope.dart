@@ -769,7 +769,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
       _adapterInitialized = true;
       _adapter.start();
     } else if (hz != _activeRefreshRate) {
-      _recreateAdapterForRefreshRate(hz);
+      _updateAdapterForRefreshRate(hz);
     }
   }
 
@@ -781,7 +781,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     }
     final hz = _resolveDisplayRefreshRate();
     if (hz != _activeRefreshRate) {
-      _recreateAdapterForRefreshRate(hz);
+      _updateAdapterForRefreshRate(hz);
     }
   }
 
@@ -796,11 +796,15 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     return 60.0;
   }
 
-  void _recreateAdapterForRefreshRate(double hz) {
+  void _updateAdapterForRefreshRate(double hz) {
     _activeRefreshRate = hz;
-    _adapter.stop();
-    _createAdapter(hz);
-    _adapter.start();
+    final thresholds = _resolveRefreshRateThresholds(hz);
+    _adapter.updateDisplayRefreshRate(
+      displayRefreshRate: hz,
+      targetFrameMs: thresholds.targetFrameMs,
+      warmupPremiumThresholdMs: thresholds.warmupPremiumThresholdMs,
+      warmupStandardThresholdMs: thresholds.warmupStandardThresholdMs,
+    );
   }
 
   @override
@@ -857,7 +861,11 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     }
   }
 
-  void _createAdapter(double refreshRateHz) {
+  ({
+    int targetFrameMs,
+    double warmupPremiumThresholdMs,
+    double warmupStandardThresholdMs,
+  }) _resolveRefreshRateThresholds(double refreshRateHz) {
     final bool scaleBudgetForRefresh =
         widget.adaptToDisplayRefreshRate && refreshRateHz > 60.0;
     final int effectiveTargetFrameMs =
@@ -875,16 +883,24 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
             widget.warmupStandardThresholdMs == _kDefaultWarmupStandardMs
         ? effectiveTargetFrameMs + _kWarmupStandardHeadroomMs
         : widget.warmupStandardThresholdMs;
+    return (
+      targetFrameMs: effectiveTargetFrameMs,
+      warmupPremiumThresholdMs: effectiveWarmupPremiumMs,
+      warmupStandardThresholdMs: effectiveWarmupStandardMs,
+    );
+  }
 
+  void _createAdapter(double refreshRateHz) {
+    final thresholds = _resolveRefreshRateThresholds(refreshRateHz);
     _adapter = GlassQualityAdapter(
       minQuality: widget.minQuality,
       maxQuality: widget.maxQuality,
-      targetFrameMs: effectiveTargetFrameMs,
+      targetFrameMs: thresholds.targetFrameMs,
       displayRefreshRate: refreshRateHz,
       allowStepUp: widget.allowStepUp,
       initialQuality: widget.initialQuality,
-      warmupPremiumThresholdMs: effectiveWarmupPremiumMs,
-      warmupStandardThresholdMs: effectiveWarmupStandardMs,
+      warmupPremiumThresholdMs: thresholds.warmupPremiumThresholdMs,
+      warmupStandardThresholdMs: thresholds.warmupStandardThresholdMs,
       onQualityChanged: _onQualityChanged,
       onWarmupComplete: _onWarmupComplete,
       frostStep: widget.frostStep,
