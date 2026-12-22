@@ -662,6 +662,74 @@ void main() {
         equals(1.0),
       );
 
+      // Live iOS 27.0 CoreAnimation .clear dome refraction:
+      //   B_clear = min(0.36 * h, 20.0) pt -> thickness = clamp(1.08 * h, 8, 60)
+      //   A_clear = min(0.65 * h, 60.0) pt via effectiveRefractScale
+      // Keeps uFace disabled (isActive == false) across all heights, honors
+      // explicit overrides, and leaves ios26Clear untouched.
+      const clearHeights = <(double h, double bPt, double aPt)>[
+        (28, 10.08, 18.2),
+        (34, 12.24, 22.1),
+        (44, 15.84, 28.6),
+        (50, 18.0, 32.5),
+        (62, 20.0, 40.3),
+        (120, 20.0, 60.0),
+      ];
+      for (final (h, expectedB, expectedA) in clearHeights) {
+        final clearOptics =
+            resolveGlassFaceOptics(LiquidGlassSettings.ios27Clear, h);
+        expect(clearOptics.isActive, isFalse, reason: 'h=$h');
+        expect(
+          clearOptics.effectiveThickness,
+          closeTo(expectedB * 3.0, 1e-4),
+          reason: 'h=$h thickness',
+        );
+        expect(
+          resolveEffectiveGlassThickness(LiquidGlassSettings.ios27Clear, h),
+          closeTo(expectedB * 3.0, 1e-4),
+          reason: 'h=$h synchronized thickness',
+        );
+        final resolvedA = clearOptics.effectiveRefractScale *
+            2.24 *
+            (clearOptics.effectiveThickness / 3.0);
+        expect(resolvedA, closeTo(expectedA, 1e-3), reason: 'h=$h amplitude');
+      }
+      expect(
+        resolveEffectiveGlassThickness(
+          LiquidGlassSettings.ios27Clear.copyWith(visibility: 0.5),
+          50,
+        ),
+        closeTo(27.0, 1e-4),
+      );
+      final customClearThickness =
+          LiquidGlassSettings.ios27Clear.copyWith(thickness: 24);
+      expect(
+        resolveEffectiveGlassThickness(customClearThickness, 62),
+        equals(24.0),
+      );
+      expect(
+        resolveGlassFaceOptics(customClearThickness, 62).effectiveRefractScale,
+        equals(1.0),
+      );
+      final nonAdaptiveClear =
+          LiquidGlassSettings.ios27Clear.copyWith(sizeAdaptive: false);
+      expect(
+          resolveEffectiveGlassThickness(nonAdaptiveClear, 28), equals(40.0));
+      expect(
+        resolveGlassFaceOptics(nonAdaptiveClear, 28).effectiveRefractScale,
+        equals(1.0),
+      );
+      expect(LiquidGlassSettings.ios26Clear.sizeAdaptive, isFalse);
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Clear, 62),
+        equals(28.0),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Clear, 62)
+            .effectiveRefractScale,
+        equals(1.0),
+      );
+
       // iOS 27 live CoreAnimation frost calibration: 8 pt blur fill radius,
       // 0.50 cloud opacity in both light and dark for controls <= 64 pt
       // (buttons & tab bars), ramping smoothly to 1.0 on large platters

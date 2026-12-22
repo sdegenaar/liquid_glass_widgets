@@ -117,9 +117,10 @@ final class ResolvedGlassFaceOptics {
 
   /// Multiplier applied to `uOpticalProps.w` (`uRefractScale`) so the
   /// CoreAnimation dome profile `A * (1 - sqrt(1 - t^2))` matches live iOS 27
-  /// `inputInnerRefractionAmount = -min(0.50 * h, 60.0)` pt across all control
-  /// heights while keeping custom `refractiveIndex` linear down to `n = 1.0`.
-  /// Always `1.0` when face optics are inactive.
+  /// `inputInnerRefractionAmount` (`-min(0.50 * h, 60.0)` pt for `.regular`,
+  /// `-min(0.65 * h, 60.0)` pt for `.clear`) across all control heights while
+  /// keeping custom `refractiveIndex` linear down to `n = 1.0`. Always `1.0`
+  /// outside size-adaptive iOS 27 regular and clear paraxial presets.
   final double effectiveRefractScale;
 
   /// Multiplier applied to drop-shadow alpha for large size-adaptive platters:
@@ -164,6 +165,14 @@ bool _isIos27Settings(LiquidGlassSettings settings) {
       (isDark && (settings.frostClamp - (-0.45)).abs() < 0.01);
 }
 
+bool _isIos27ClearBaseline(LiquidGlassSettings settings) =>
+    settings.bodyMode == GlassBodyMode.clear &&
+    settings.frost <= 0.001 &&
+    settings.lensModel == GlassLensModel.paraxial &&
+    settings.rimShade > 0.0 &&
+    settings.rimShadeEnds < 0.01 &&
+    (settings.thickness - 40.0).abs() < 0.01;
+
 /// Resolves the logical bevel thickness shared between the cached geometry
 /// matte (`RenderLiquidGlassBlendGroup`) and the render pass
 /// (`LiquidGlassRenderObject`).
@@ -174,6 +183,11 @@ bool _isIos27Settings(LiquidGlassSettings settings) {
 ///   (`clamp(0.75 * h, 8.0, 60.0)` in 3×-referenced units, scaled by
 ///   `visibility`): `18.0` at `24 pt`, `33.0` at `44 pt`, `42.0` at `56 pt`,
 ///   `46.5` at `62 pt` (`GlassTabBar`), and `60.0` at `h >= 80 pt`.
+/// - iOS 27 clear paraxial presets (`ios27Clear`, `thickness == 40.0`) track
+///   live iOS 27 CoreAnimation `.clear` `inputInnerRefractionHeight =
+///   min(0.36 * h, 20.0)` pt (`clamp(1.08 * h, 8.0, 60.0)` in 3×-referenced
+///   units, scaled by `visibility`): `30.24` at `28 pt`, `36.72` at `34 pt`,
+///   `47.52` at `44 pt`, `54.0` at `50 pt`, and `60.0` at `h >= 55.6 pt`.
 /// - iOS 26 presets and explicit caller overrides away from the preset
 ///   baseline keep the compact-pill safety cap `min(base, max(8.0, 0.75 * h))`
 ///   without widening `ios26Dark` directional/Fresnel rim bands.
@@ -195,6 +209,10 @@ double resolveEffectiveGlassThickness(
       (settings.thickness - 32.0).abs() < 0.01;
   if (usesIos27Baseline) {
     final target = (shortestSide * 0.75).clamp(8.0, 60.0);
+    return target * settings.visibility.clamp(0.0, 1.0);
+  }
+  if (_isIos27ClearBaseline(settings)) {
+    final target = (shortestSide * 1.08).clamp(8.0, 60.0);
     return target * settings.visibility.clamp(0.0, 1.0);
   }
   final cap = math.max(8.0, shortestSide * 0.75);
@@ -235,7 +253,8 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
   final baseFrost = settings.effectiveFrost;
   final effectiveThickness =
       resolveEffectiveGlassThickness(settings, shortestSide);
-  ResolvedGlassFaceOptics inactive() => ResolvedGlassFaceOptics(
+  ResolvedGlassFaceOptics inactive({double refractScale = 1.0}) =>
+      ResolvedGlassFaceOptics(
         faceBlack: 0.0,
         faceWhite: 0.0,
         faceMaxLuma: 1.0,
@@ -246,14 +265,29 @@ ResolvedGlassFaceOptics resolveGlassFaceOptics(
         lumaBracketTint: 0.0,
         effectiveFrostSigma: baseFrost,
         effectiveFrostOpacity: settings.frostOpacity.clamp(0.0, 1.0),
-        effectiveThickness: settings.effectiveThickness,
-        effectiveRefractScale: 1.0,
+        effectiveThickness: effectiveThickness,
+        effectiveRefractScale: refractScale,
         shadowOpacityScale: 1.0,
       );
 
   if (!settings.sizeAdaptive ||
       settings.bodyMode == GlassBodyMode.clear ||
       settings.visibility <= 0.001) {
+    // Live iOS 27 CoreAnimation `.clear` keeps `uFace` disabled (uses the
+    // shader's appearance-invariant `isClearGlass` additive lift), while
+    // tracking `B = min(0.36 * h, 20.0)` pt and `A = min(0.65 * h, 60.0)` pt
+    // across all native heights (`28..120+ pt`). With preset `n = 1.28`,
+    // `8 * (n - 1) = 2.24`, so scaling by `A / (2.24 * B)` hits exact `A`
+    // while keeping custom `refractiveIndex` linear down to `0` at `n = 1.0`.
+    if (settings.sizeAdaptive &&
+        settings.visibility > 0.001 &&
+        shortestSide.isFinite &&
+        shortestSide > 0.0 &&
+        _isIos27ClearBaseline(settings)) {
+      final double baseBevelPt = (0.36 * shortestSide).clamp(8.0 / 3.0, 20.0);
+      final double targetAmpPt = math.min(0.65 * shortestSide, 60.0);
+      return inactive(refractScale: targetAmpPt / (2.24 * baseBevelPt));
+    }
     return inactive();
   }
 

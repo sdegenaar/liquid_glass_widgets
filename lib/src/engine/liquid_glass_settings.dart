@@ -521,10 +521,11 @@ class LiquidGlassSettings {
   );
 
   /// iOS 27 `UIGlassEffect.Style.clear` preset — calibrated against live
-  /// iOS 27.0 `UIButton.Configuration.clearGlass()` across both Light and Dark
-  /// appearances (`blur: 0.75`, `saturation: 1.06`, no frost veil or drop
-  /// shadow, deep paraxial edge refraction, appearance-invariant additive face
-  /// lift, symmetric `1 pt` vertical specular rim, and crisp end-cap hairline).
+  /// iOS 27.0 `UIButton.Configuration.clearGlass()` and `.glassEffect(.clear)`
+  /// across both Light and Dark appearances (`blur: 0.75`, `saturation: 1.06`,
+  /// no frost veil or drop shadow, size-adaptive CoreAnimation dome edge
+  /// refraction, appearance-invariant additive face lift, symmetric `1 pt`
+  /// vertical specular rim, and crisp end-cap hairline).
   static const LiquidGlassSettings ios27Clear = LiquidGlassSettings(
     glassColor: Color(0x00FFFFFF),
     bodyMode: GlassBodyMode.clear,
@@ -544,6 +545,7 @@ class LiquidGlassSettings {
     rimShadeEnds: 0.0,
     rimLight: 1.0,
     shadowElevation: 0,
+    sizeAdaptive: true,
   );
 
   /// Resolves [ios26Clear] or [ios27Clear] based on the ambient
