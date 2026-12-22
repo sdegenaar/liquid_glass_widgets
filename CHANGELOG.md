@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **iOS 27 background rim refraction parity:** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup for nearby content in both Light and Dark modes, while keeping iOS 26, clear, and custom presets unchanged.
+
 # 1.32.0
 
 Adds `AdaptiveGlass.cutout` for GPU-carved glass geometry, `GlassAppBar.scrollController` and adaptive minimal-quality blur fallback, half-resolution and off-strip `ProgressiveBlur` speedups, production layer and animation leak fixes, and a unified flagship showcase and README refresh.

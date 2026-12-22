@@ -447,7 +447,7 @@ class LiquidGlassSettings {
     blur: 0.6,
     blurWeight: 2.5,
     frost: 8,
-    frostOpacity: 0.65,
+    frostOpacity: 0.5,
     frostClamp: -0.45,
     frostWeight: 0.5,
     thickness: 32,
@@ -656,9 +656,10 @@ class LiquidGlassSettings {
   /// At `1.0` (the default) the frost replaces the content under it. Below
   /// that a copy of the content, blurred by [blur], shows through and keeps
   /// `1 - frostOpacity` of its contrast against the cloud; see [frostClamp]
-  /// for the side of it that is held back. Calibrated to `0.50` light, `0.65`
-  /// dark on controls up to 64 pt, ramping smoothly upward on larger platters
-  /// when [sizeAdaptive] is enabled.
+  /// for the side of it that is held back. Calibrated to `0.50` in both light
+  /// and dark appearances on controls up to 64 pt (matching live iOS 27
+  /// `inputBlurFillNormalOpacity = 0.50`), ramping smoothly upward on larger
+  /// platters when [sizeAdaptive] is enabled.
   final double frostOpacity;
 
   /// How far the copy of the content showing through the [frost] may stray

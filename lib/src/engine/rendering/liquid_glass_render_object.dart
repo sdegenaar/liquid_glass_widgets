@@ -1711,7 +1711,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     shader.setFloat(10, s.effectiveRefractiveIndex);
     shader.setFloat(11, s.effectiveChromaticAberration);
     shader.setFloat(12, face.effectiveThickness * scale);
-    shader.setFloat(13, 1.0); // uRefractScale
+    shader.setFloat(13, face.effectiveRefractScale); // uRefractScale
     shader.setFloat(14, s.effectiveLightIntensity);
     shader.setFloat(15, s.effectiveAmbientStrength);
     shader.setFloat(16, s.effectiveSaturation);

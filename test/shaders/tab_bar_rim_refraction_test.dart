@@ -1,0 +1,310 @@
+// Pixel-level regression tests for iOS 27 CoreAnimation glassBackground rim
+// refraction (inner dome profile, refracted bevel cloud, and outer rim color
+// pickup) evaluated directly through liquid_glass_geometry_blended.frag +
+// liquid_glass_render.frag.
+
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/rendering.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/engine/glass_face_optics.dart';
+import 'package:liquid_glass_widgets/src/engine/shaders.dart';
+
+Future<ByteData> _renderPlatter({
+  required LiquidGlassSettings settings,
+  required int width,
+  required int height,
+  required double dpr,
+  required double shapeWidthLogical,
+  required double shapeHeightLogical,
+  required void Function(Canvas canvas, Size size) paintBackdrop,
+}) async {
+  final scale = dpr / 3.0;
+  final shortest = math.min(shapeWidthLogical, shapeHeightLogical);
+  final face = resolveGlassFaceOptics(settings, shortest);
+
+  final geoProgram =
+      await ui.FragmentProgram.fromAsset(ShaderKeys.blendedGeometry);
+  final geoShader = geoProgram.fragmentShader();
+  final renderProgram =
+      await ui.FragmentProgram.fromAsset(ShaderKeys.liquidGlassRender);
+  final renderShader = renderProgram.fragmentShader();
+
+  try {
+    final radiusLogical = shortest / 2.0;
+    final geoUniforms = <double>[
+      width.toDouble(),
+      height.toDouble(),
+      settings.effectiveRefractiveIndex,
+      settings.effectiveChromaticAberration,
+      face.effectiveThickness * scale,
+      0.0, // blend
+      1.0, // numShapes
+      dpr,
+      1.0, // RawShapeType.squircle
+      width / 2.0,
+      height / 2.0,
+      shapeWidthLogical * dpr,
+      shapeHeightLogical * dpr,
+      radiusLogical * dpr,
+      radiusLogical * dpr,
+    ];
+    for (var i = 0; i < geoUniforms.length; i++) {
+      geoShader.setFloat(i, geoUniforms[i]);
+    }
+    geoShader.setFloat(
+      8 + LiquidGlassBlendGroup.maxShapesPerLayer * 7,
+      1.0, // uNativeEdge = frosted native platter
+    );
+
+    final geoRec = ui.PictureRecorder();
+    Canvas(geoRec).drawRect(
+      Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+      Paint()..shader = geoShader,
+    );
+    final geoPic = geoRec.endRecording();
+    final matte = await geoPic.toImage(width, height);
+    geoPic.dispose();
+
+    // Synthesize the exact interleaved Pass-1b backdrop texture:
+    //   even physical rows -> sharp backdrop
+    //   odd physical rows  -> 8 pt Gaussian-blurred backdrop (Pass 1b cloud)
+    final sharpRec = ui.PictureRecorder();
+    final sharpCanvas = Canvas(sharpRec)..scale(dpr);
+    paintBackdrop(sharpCanvas, Size(width / dpr, height / dpr));
+    final sharpPic = sharpRec.endRecording();
+    final sharpImage = await sharpPic.toImage(width, height);
+    sharpPic.dispose();
+
+    final blurRec = ui.PictureRecorder();
+    Canvas(blurRec).drawImage(
+      sharpImage,
+      Offset.zero,
+      Paint()
+        ..imageFilter = ui.ImageFilter.blur(
+          sigmaX: face.effectiveFrostSigma * dpr,
+          sigmaY: face.effectiveFrostSigma * dpr,
+        ),
+    );
+    final blurPic = blurRec.endRecording();
+    final blurImage = await blurPic.toImage(width, height);
+    blurPic.dispose();
+
+    final interleavedRec = ui.PictureRecorder();
+    final ic = Canvas(interleavedRec)
+      ..drawImage(sharpImage, Offset.zero, Paint());
+    final oddPath = Path();
+    for (var y = 1; y < height; y += 2) {
+      oddPath.addRect(Rect.fromLTWH(0, y.toDouble(), width.toDouble(), 1));
+    }
+    ic
+      ..save()
+      ..clipPath(oddPath)
+      ..drawImage(blurImage, Offset.zero, Paint())
+      ..restore();
+    final interleavedPic = interleavedRec.endRecording();
+    final backdrop = await interleavedPic.toImage(width, height);
+    interleavedPic.dispose();
+    sharpImage.dispose();
+    blurImage.dispose();
+
+    try {
+      final gc = settings.effectiveGlassColor;
+      final ghostSigma = settings.effectiveBlur * dpr;
+      final renderUniforms = <double>[
+        width.toDouble(), height.toDouble(), // 0..1 uSize
+        0.0, 0.0, // 2..3 uGeometryOffset
+        width.toDouble(), height.toDouble(), // 4..5 uGeometrySize
+        gc.r, gc.g, gc.b, gc.a, // 6..9 uGlassColor
+        settings.effectiveRefractiveIndex, // 10
+        settings.effectiveChromaticAberration, // 11
+        face.effectiveThickness * scale, // 12
+        face.effectiveRefractScale, // 13 uRefractScale
+        settings.effectiveLightIntensity, // 14
+        settings.effectiveAmbientStrength, // 15
+        settings.effectiveSaturation, // 16
+        math.cos(settings.lightAngle), // 17
+        -math.sin(settings.lightAngle), // 18
+        settings.effectiveWhitenStrength, // 19
+        settings.whitenGated ? 1.0 : 0.0, // 20
+        settings.pinchStrength, // 21
+        0.0, 0.0, 0.0, 0.0, // 22..25 uBackgroundFallback
+        0.0, 0.0, // 26..27 uCaptureOffset
+        settings.effectiveAmbientRim * scale, // 28
+        settings.effectiveFresnelStrength, // 29
+        scale, // 30 dprScale
+        settings.effectiveEdgeAbsorption, // 31
+        0.0, // 32 uPlatformViewMode
+        0.0, // 33 uBodyMode
+        0.0, 0.0, 0.0, // 34..36 touch
+        settings.effectiveRimShade, // 37
+        settings.effectiveRimLight, // 38
+        settings.rimShadeEnds, // 39
+        1.0, // 40 uLensModel (paraxial)
+        face.effectiveFrostOpacity, // 41 uFrost.x
+        settings.frostClamp, // 42 uFrost.y
+        ghostSigma, // 43 uFrost.z
+        settings.blurWeight, // 44 uFrost.w
+        settings.effectiveBodyShade, // 45 uBodyShade
+        0.0, 0.0, 0.0, 0.0, // 46..49 uNativeLens
+        0.0, 0.0, 1.0, 0.0, // 50..53 uNativeAberration
+        face.faceBlack, face.faceWhite, face.faceMaxLuma,
+        face.faceFillAlpha, // 54..57 uFace
+        face.faceChroma, face.bleedStrength, face.bleedSign,
+        face.lumaBracketTint, // 58..61 uFaceExtra
+      ];
+      for (var i = 0; i < renderUniforms.length; i++) {
+        renderShader.setFloat(i, renderUniforms[i]);
+      }
+      renderShader
+        ..setImageSampler(0, backdrop)
+        ..setImageSampler(1, matte);
+
+      final outRec = ui.PictureRecorder();
+      Canvas(outRec).drawRect(
+        Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
+        Paint()..shader = renderShader,
+      );
+      final outPic = outRec.endRecording();
+      final outImage = await outPic.toImage(width, height);
+      outPic.dispose();
+      final bytes =
+          (await outImage.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+      outImage.dispose();
+      return bytes;
+    } finally {
+      backdrop.dispose();
+      matte.dispose();
+    }
+  } finally {
+    geoShader.dispose();
+    renderShader.dispose();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+      '62 pt iOS 27 tab-bar platter refracts s=16 pt interior step into a ~2.9 pt inverted rim band',
+      () async {
+    // 140 x 100 pt canvas at 3x (420 x 300 px) with a centred 120 x 62 pt
+    // capsule (top = 19 pt, bottom = 81 pt). A white block sits inside the
+    // right half at d in [16, 40] pt from the bottom edge; the left half stays
+    // pure black as the clean baseline reference.
+    const dpr = 3.0;
+    const wPt = 140.0;
+    const wPx = 420;
+    const hPx = 300;
+    const bottomPt = 81.0;
+
+    final pixels = await _renderPlatter(
+      settings: LiquidGlassSettings.ios27Dark,
+      width: wPx,
+      height: hPx,
+      dpr: dpr,
+      shapeWidthLogical: 120.0,
+      shapeHeightLogical: 62.0,
+      paintBackdrop: (canvas, size) {
+        canvas.drawRect(
+          Offset.zero & size,
+          Paint()..color = const Color(0xFF000000),
+        );
+        // White step on right half starting 16 pt above the bottom rim.
+        canvas.drawRect(
+          const Rect.fromLTRB(wPt / 2, bottomPt - 40.0, wPt, bottomPt - 16.0),
+          Paint()..color = const Color(0xFFFFFFFF),
+        );
+      },
+    );
+
+    double luma(int x, int y) {
+      final o = (y * wPx + x) * 4;
+      return 0.2126 * pixels.getUint8(o) +
+          0.7152 * pixels.getUint8(o + 1) +
+          0.0722 * pixels.getUint8(o + 2);
+    }
+
+    // Sample straight-edge interior columns away from the split and end caps.
+    const xRef = 50 * 3; // pure black reference column
+    const xStep = 90 * 3; // s = 16 pt column
+    const bottomPx = 81 * 3;
+
+    // Inside the inverted rim band (d = 2.0 pt, well past the old ~1.0 pt
+    // paraxial t^2 limit), the refracted white block must read brightly.
+    final bandDiff = luma(xStep, bottomPx - 6) - luma(xRef, bottomPx - 6);
+    expect(bandDiff, greaterThan(30.0));
+
+    // Locate the inverted rim edge (steepest drop in diff going inward from
+    // the rim) and verify it tracks native iOS 27's measured d = 2.94 pt
+    // within 0.6 pt (old t^2 model landed at ~1.0 pt).
+    var bestGrad = 0.0;
+    var bestIdx = -1;
+    final diffs = List<double>.generate(36, (dPx) {
+      final y = bottomPx - 1 - dPx;
+      return luma(xStep, y) - luma(xRef, y);
+    });
+    for (var k = 2; k < 30; k++) {
+      final g = diffs[k - 1] - diffs[k + 1];
+      if (g > bestGrad) {
+        bestGrad = g;
+        bestIdx = k;
+      }
+    }
+    final dRimPt = (bestIdx + 0.5) / dpr;
+    expect(dRimPt, inInclusiveRange(2.3, 3.6));
+  });
+
+  for (final dpr in [2.0, 3.0]) {
+    test(
+        'iOS 27 outer refraction at ${dpr.toInt()}x DPR picks up vivid color at 4 pt / 8 pt gaps and stays zero at 16 pt',
+        () async {
+      // 200 x 110 pt canvas with a centred 180 x 62 pt capsule
+      // (top = 24 pt, bottom = 86 pt) and 3 vivid blue blocks above the top
+      // edge at gaps 4 pt, 8 pt, and 16 pt.
+      final wPx = (200 * dpr).round();
+      final hPx = (110 * dpr).round();
+      const topPt = 24.0;
+
+      final pixels = await _renderPlatter(
+        settings: LiquidGlassSettings.ios27Dark,
+        width: wPx,
+        height: hPx,
+        dpr: dpr,
+        shapeWidthLogical: 180.0,
+        shapeHeightLogical: 62.0,
+        paintBackdrop: (canvas, size) {
+          canvas.drawRect(
+            Offset.zero & size,
+            Paint()..color = const Color(0xFF000000),
+          );
+          final blue = Paint()..color = const Color(0xFF0094FF);
+          // Block 1 (x = 40..80): gap = 4 pt
+          canvas.drawRect(const Rect.fromLTRB(40, 0, 80, topPt - 4.0), blue);
+          // Block 2 (x = 85..125): gap = 8 pt
+          canvas.drawRect(const Rect.fromLTRB(85, 0, 125, topPt - 8.0), blue);
+          // Block 3 (x = 130..170): gap = 16 pt
+          canvas.drawRect(const Rect.fromLTRB(130, 0, 170, topPt - 16.0), blue);
+        },
+      );
+
+      int blueMinusRed(int xPt, int dPx) {
+        final x = (xPt * dpr).round();
+        final y = (topPt * dpr).round() + dPx;
+        final o = (y * wPx + x) * 4;
+        return pixels.getUint8(o + 2) - pixels.getUint8(o);
+      }
+
+      // At d = 0 px inside the logical top edge:
+      //   gap 4 pt & gap 8 pt pick up vivid cyan-blue outer refraction
+      //   gap 16 pt stays completely neutral (<= 2 LSB) at both d = 0 and d = -1.
+      expect(blueMinusRed(60, 0), greaterThan(110));
+      expect(blueMinusRed(105, 0), greaterThan(110));
+      expect(blueMinusRed(150, 0), lessThanOrEqualTo(2));
+      expect(blueMinusRed(150, -1), lessThanOrEqualTo(2));
+    });
+  }
+}

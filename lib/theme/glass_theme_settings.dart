@@ -206,7 +206,7 @@ class GlassThemeSettings {
     blur: 0.6,
     blurWeight: 2.5,
     frost: 8,
-    frostOpacity: 0.65,
+    frostOpacity: 0.5,
     frostClamp: -0.45,
     frostWeight: 0.5,
     thickness: 32,
