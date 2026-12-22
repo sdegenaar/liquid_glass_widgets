@@ -260,13 +260,22 @@ class _HomePageState extends State<HomePage> {
     await pause(450);
     if (!mounted) return;
     // Slowly glide back up over the vivid cards so GlassTabBar smoothly expands
-    // back open with full refraction across the floating pill.
+    // back open with full refraction across the floating pill, bringing the
+    // Collections chip row and Sort & View trigger button cleanly into view.
     await _scroll.animateTo(
       _heroHeight + 60,
       duration: const Duration(milliseconds: 1800),
       curve: Curves.easeInOutSine,
     );
-    await pause(500);
+    await pause(450);
+    if (!mounted) return;
+    // Open the Sort & View pull-down menu while its trigger button is visibly
+    // anchored in the chip row above the photo grid.
+    _sortMenu.open();
+    await pause(1250);
+    if (!mounted) return;
+    _sortMenu.close();
+    await pause(450);
     if (!mounted) return;
     // Showcase smooth tab-bar lens glide across Saved -> Trips -> Explore.
     setState(() {
@@ -283,14 +292,9 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     setState(() {
       _selectedTab = 0;
-      _pastHero = true;
+      _pastHero = false;
     });
-    await pause(450);
-    if (!mounted) return;
-    _sortMenu.open();
-    await pause(1200);
-    _sortMenu.close();
-    await pause(450);
+    await pause(500);
     if (!mounted) return;
     _openDetail(sampleDestinations.first);
   }

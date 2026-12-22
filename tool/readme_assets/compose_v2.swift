@@ -363,7 +363,7 @@ if which == "all" || which == "reels" || which == "reel" {
         buildReel(name: "alabaster_dunes_reel", palette: graphite, startSec: 0.4, endSec: 17.9, fps: 24, quality: 82, canvasW: 480, phoneW: 404)
     }
     if wantReel("motion_reel") {
-        buildReel(name: "motion_reel", palette: orchid, startSec: 0.8, endSec: 19.6, fps: 15, quality: 74, canvasW: 420, phoneW: 356)
+        buildReel(name: "motion_reel", palette: orchid, startSec: 0.45, endSec: 20.3, fps: 15, quality: 74, canvasW: 420, phoneW: 356)
     }
     if wantReel("timetable_merge_reel") {
         buildReel(name: "timetable_merge_reel", palette: ember, startSec: 0.4, endSec: 16.6, fps: 16, quality: 76, canvasW: 440, phoneW: 372)

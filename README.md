@@ -49,7 +49,7 @@
       <br><sub><strong>Alabaster Dunes Keynote Optics</strong><br>Slow-motion droplet refraction, metaball orb fusion &amp; Day ↔ Night sweep</sub>
     </td>
     <td align="center" width="33%">
-      <img src="docs/assets/readme/motion_reel.webp" width="250" alt="Wanderlust travel app live iOS 27 motion reel: hero pager glide, accent GlassPalettePicker menu, slow-motion curved-rim GlassTabBar refraction and scroll-to-minimize over photography, tab switching, sort menu, and graphical booking calendar">
+      <img src="docs/assets/readme/motion_reel.webp" width="250" alt="Wanderlust travel app live iOS 27 motion reel: hero pager glide, accent GlassPalettePicker menu, slow-motion curved-rim GlassTabBar refraction and scroll-to-minimize over photography, sort menu, tab switching, and graphical booking calendar">
       <br><sub><strong>Wanderlust Luxury Travel App</strong><br>Hero parallax, inline accent palettes, floating tabs, menus &amp; booking</sub>
     </td>
     <td align="center" width="33%">
