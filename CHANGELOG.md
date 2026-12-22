@@ -1,15 +1,19 @@
-# Unreleased
+# 1.32.1
+
+Calibrates iOS 27 regular and clear rim refraction and iOS 26 clarity, dome refraction, and tone against live UIKit, removes a redundant Dark Mode backdrop pass, and fixes `GlassTextMagnifier` builds on Flutter forks that extend `TargetPlatform`.
 
 ## Performance
 
-- **Eliminated redundant frost-weight backdrop pass in iOS 27 Dark Mode:** Set `LiquidGlassSettings.ios27Dark.frostWeight` (and `GlassThemeSettings.ios27Dark.frostWeight`) to `1.0`, removing an extra `BackdropFilterLayer` / composed color-matrix pass on every Dark iOS 27 frosted surface while bringing high-contrast stripes and dense white-on-black typography closer to native iOS 27 brightness. `ios27Light` keeps `frostWeight: 2.0` to preserve bright frosted clarity over dense black-on-white typography.
+- **Eliminated redundant frost-weight backdrop pass in iOS 27 Dark Mode (#696):** Set `LiquidGlassSettings.ios27Dark.frostWeight` (and `GlassThemeSettings.ios27Dark.frostWeight`) to `1.0`, removing an extra `BackdropFilterLayer` / color-matrix pass on Dark iOS 27 frosted surfaces while bringing high-contrast content closer to native iOS 27 brightness. `ios27Light` keeps `frostWeight: 2.0` to preserve bright frosted clarity over dense black-on-white typography.
 
 ## Bug Fixes
 
-- **iOS 26 live Liquid Glass clarity, refraction, and tone parity:** Calibrated `LiquidGlassSettings.ios26Light` and `LiquidGlassSettings.ios26Dark` (`GlassStyle.ios26`) directly against live iOS 26.0 UIKit — replacing the over-blurred `14 pt` dark/light soup with crisp size-adaptive low blur (`2.5–7.0 pt`), matching iOS 26's deeper spherical dome rim refraction, subtle exterior rim pickup, and balanced Light/Dark face tone, while eliminating the extra frost-weight backdrop pass in both Light and Dark iOS 26 modes.
-- **iOS 27 background rim refraction parity:** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup for nearby content in both Light and Dark modes, while keeping custom presets unchanged.
-- **iOS 27 clear glass edge refraction parity:** Calibrated `LiquidGlassSettings.ios27Clear` (`GlassButtonStyle.clear` and custom clear glass surfaces on `GlassQuality.premium`) to adapt rim refraction width and curvature smoothly across control heights from compact `mini` buttons to large platters in both Light and Dark modes, while keeping `ios26Clear` and explicit thickness overrides unchanged.
-- **Builds on Flutter forks with extra platforms (#697):** `GlassTextMagnifier` no longer fails to compile on SDKs that add values to `TargetPlatform`, such as the OpenHarmony fork. Those platforms use Flutter's default text magnifier.
+- **iOS 26 live Liquid Glass clarity, refraction, and tone parity (#698):** Calibrated `LiquidGlassSettings.ios26Light` and `LiquidGlassSettings.ios26Dark` (`GlassStyle.ios26`) directly against live iOS 26.0 UIKit — replacing the over-blurred `14 pt` backdrop with crisp size-adaptive low blur (`2.5–7.0 pt`), matching iOS 26's deeper spherical dome refraction, subtle exterior rim pickup, and balanced Light/Dark face tone while removing the extra frost-weight backdrop pass in both modes.
+- **iOS 27 background rim refraction parity (#694):** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup in both Light and Dark modes, while keeping custom presets unchanged.
+- **iOS 27 clear glass edge refraction parity (#695):** Calibrated `LiquidGlassSettings.ios27Clear` (`GlassButtonStyle.clear` and custom clear glass surfaces on `GlassQuality.premium`) to adapt rim refraction width and curvature smoothly across control heights from compact `mini` buttons to large platters in both Light and Dark modes, while keeping `ios26Clear` and explicit thickness overrides unchanged.
+- **Builds on Flutter forks with extra `TargetPlatform` values (#697, #699):** Replaced exhaustive `switch (defaultTargetPlatform)` checks in `GlassTextMagnifier` so apps build cleanly on SDK forks that extend `TargetPlatform` (such as OpenHarmony). Non-iOS/Android platforms return `null` by default (matching desktop and web) and can opt in via `GlassTextMagnifier.configuration(mobileOnly: false)` or a custom `magnifierConfiguration`.
+
+Thanks to [@erenmalkoc](https://github.com/erenmalkoc) (#699) and [@isfk](https://github.com/isfk) (#697) for fixing and reporting the Flutter-fork `TargetPlatform` build issue.
 
 # 1.32.0
 

@@ -241,33 +241,47 @@ void main() {
           ),
         );
 
-        debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        expect(
-          GlassTextMagnifier.adaptiveConfiguration
-              .magnifierBuilder(captured, controller, info),
-          isA<GlassTextMagnifier>(),
-        );
+        for (final mobilePlatform in [
+          TargetPlatform.iOS,
+          TargetPlatform.android,
+        ]) {
+          debugDefaultTargetPlatformOverride = mobilePlatform;
+          expect(
+            GlassTextMagnifier.adaptiveConfiguration
+                .magnifierBuilder(captured, controller, info),
+            isA<GlassTextMagnifier>(),
+          );
+          expect(
+            GlassTextMagnifier.configuration()
+                .magnifierBuilder(captured, controller, info),
+            isA<GlassTextMagnifier>(),
+          );
+        }
 
-        debugDefaultTargetPlatformOverride = TargetPlatform.android;
-        expect(
-          GlassTextMagnifier.adaptiveConfiguration
-              .magnifierBuilder(captured, controller, info),
-          isA<GlassTextMagnifier>(),
-        );
-
-        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
-        expect(
-          GlassTextMagnifier.adaptiveConfiguration
-              .magnifierBuilder(captured, controller, info),
-          isNull,
-        );
-
-        // Explicit mobileOnly: false enables magnifier on desktop too.
-        expect(
-          GlassTextMagnifier.configuration(mobileOnly: false)
-              .magnifierBuilder(captured, controller, info),
-          isA<GlassTextMagnifier>(),
-        );
+        for (final nonMobilePlatform in [
+          TargetPlatform.macOS,
+          TargetPlatform.windows,
+          TargetPlatform.linux,
+          TargetPlatform.fuchsia,
+        ]) {
+          debugDefaultTargetPlatformOverride = nonMobilePlatform;
+          expect(
+            GlassTextMagnifier.adaptiveConfiguration
+                .magnifierBuilder(captured, controller, info),
+            isNull,
+          );
+          expect(
+            GlassTextMagnifier.configuration()
+                .magnifierBuilder(captured, controller, info),
+            isNull,
+          );
+          // Explicit mobileOnly: false enables magnifier on non-mobile targets.
+          expect(
+            GlassTextMagnifier.configuration(mobileOnly: false)
+                .magnifierBuilder(captured, controller, info),
+            isA<GlassTextMagnifier>(),
+          );
+        }
 
         debugDefaultTargetPlatformOverride = null;
       },
