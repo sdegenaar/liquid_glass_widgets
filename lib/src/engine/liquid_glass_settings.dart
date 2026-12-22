@@ -449,7 +449,7 @@ class LiquidGlassSettings {
     frost: 8,
     frostOpacity: 0.5,
     frostClamp: -0.45,
-    frostWeight: 0.5,
+    frostWeight: 1.0,
     thickness: 32,
     refractiveIndex: 1.24,
     lensModel: GlassLensModel.paraxial,
