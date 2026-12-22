@@ -5,9 +5,12 @@
 // the matching GlassThemeSettings overrides, and the ios27Light / ios27Dark
 // presets.
 
+import 'dart:ui' as ui;
+
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:liquid_glass_widgets/src/engine/liquid_glass_settings.dart';
-import 'package:liquid_glass_widgets/theme/glass_theme_settings.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 void main() {
   const tuned = LiquidGlassSettings(
@@ -251,7 +254,10 @@ void main() {
       const s = LiquidGlassSettings.ios27Dark;
       expect(s.frost, greaterThan(0));
       expect(s.frostClamp, lessThan(0));
-      expect(s.frostWeight, lessThan(1));
+      // Unweighted sRGB frost (frostWeight == 1.0) avoids double-darkening
+      // under directional Darken and eliminates the extra dstIn / composed
+      // frostWeight backdrop pass on every Dark iOS 27 frosted surface.
+      expect(s.frostWeight, 1.0);
       expect(s.rimShade, greaterThan(0));
       expect(s.bodyShade, greaterThan(0));
       expect(s.lensModel, GlassLensModel.paraxial);
@@ -272,5 +278,74 @@ void main() {
         expect(themePreset.applyTo(defaults), equals(liquidPreset));
       }
     });
+
+    testWidgets(
+      'ios27Dark pushes zero dstIn frostWeight BackdropFilterLayer while ios27Light retains one',
+      skip: !ui.ImageFilter.isShaderFilterSupported,
+      (tester) async {
+        await tester.runAsync(() => LiquidGlassWidgets.initialize());
+
+        int countDstInBackdropLayers() {
+          var count = 0;
+          void walk(Layer? layer) {
+            if (layer == null) return;
+            if (layer is BackdropFilterLayer &&
+                layer.blendMode == BlendMode.dstIn) {
+              count++;
+            }
+            if (layer is ContainerLayer) {
+              var child = layer.firstChild;
+              while (child != null) {
+                walk(child);
+                child = child.nextSibling;
+              }
+            }
+          }
+
+          walk(tester.binding.renderView.debugLayer);
+          return count;
+        }
+
+        await tester.pumpWidget(
+          const CupertinoApp(
+            home: Center(
+              child: SizedBox(
+                width: 180,
+                height: 62,
+                child: AdaptiveGlass(
+                  settings: LiquidGlassSettings.ios27Dark,
+                  quality: GlassQuality.premium,
+                  useOwnLayer: true,
+                  shape: LiquidRoundedSuperellipse(borderRadius: 31),
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(countDstInBackdropLayers(), equals(0));
+
+        await tester.pumpWidget(
+          const CupertinoApp(
+            home: Center(
+              child: SizedBox(
+                width: 180,
+                height: 62,
+                child: AdaptiveGlass(
+                  settings: LiquidGlassSettings.ios27Light,
+                  quality: GlassQuality.premium,
+                  useOwnLayer: true,
+                  shape: LiquidRoundedSuperellipse(borderRadius: 31),
+                  child: SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(countDstInBackdropLayers(), equals(1));
+      },
+    );
   });
 }

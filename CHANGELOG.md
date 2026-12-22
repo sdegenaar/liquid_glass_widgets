@@ -1,5 +1,9 @@
 # Unreleased
 
+## Performance
+
+- **Eliminated redundant frost-weight backdrop pass in iOS 27 Dark Mode:** Set `LiquidGlassSettings.ios27Dark.frostWeight` (and `GlassThemeSettings.ios27Dark.frostWeight`) to `1.0`, removing an extra `BackdropFilterLayer` / composed color-matrix pass on every Dark iOS 27 frosted surface while bringing high-contrast stripes and dense white-on-black typography closer to native iOS 27 brightness. `ios27Light` keeps `frostWeight: 2.0` to preserve bright frosted clarity over dense black-on-white typography.
+
 ## Bug Fixes
 
 - **iOS 27 background rim refraction parity:** Calibrated iOS 27 frosted glass (`GlassTabBar`, buttons, and size-adaptive platters on `GlassQuality.premium`) to match native iOS 27 UIKit rim refraction depth, curvature, contrast, and subtle exterior rim color pickup for nearby content in both Light and Dark modes, while keeping iOS 26 and custom presets unchanged.

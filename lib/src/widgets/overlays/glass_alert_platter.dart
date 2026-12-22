@@ -391,10 +391,10 @@ LiquidGlassSettings resolveGlassAlertPlatterSettings(
   }
 
   // On GlassQuality.standard, lightweight_glass.frag lacks Premium's odd-row
-  // frost cloud (frost: 14, frostOpacity: 1.0) and luminance-weighted frost
-  // (frostWeight: 0.5, frostClamp: -0.45/-0.49). Preserve the full frost
-  // sigma on standard alerts, and boost ambient darkening + tint floor on
-  // dark ios26 (2% alpha) and ios27 (12% alpha) when using unmodified tints.
+  // frost cloud (frost: 8/14, frostOpacity: 1.0) and directional darken clamp
+  // (frostClamp: -0.45/-0.49). Preserve the full frost sigma on standard
+  // alerts, and boost ambient darkening + tint floor on dark ios26 (2% alpha)
+  // and ios27 (12% alpha) when using unmodified tints.
   if (effectiveQuality == GlassQuality.standard &&
       style != GlassStyle.classic) {
     if (isDark) {
