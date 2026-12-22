@@ -321,10 +321,15 @@ void main() {
           resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 160);
 
       expect(small44.isActive, isTrue);
-      expect(small44.faceWhite, lessThan(0.75));
-      expect(small44.faceFillAlpha, lessThan(0.0));
+      expect(small44.faceWhite, closeTo(0.84, 1e-4));
+      expect(small44.faceFillAlpha, closeTo(-0.38, 1e-4));
       expect(large160.faceWhite, lessThan(small44.faceWhite));
       expect(large160.faceFillAlpha, lessThan(small44.faceFillAlpha));
+      // Dark plateau settles by h = 104..120 pt (live iPhone 17 Pro iOS 26.0).
+      final card120 =
+          resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 120);
+      expect(card120.faceWhite, closeTo(large160.faceWhite, 1e-4));
+      expect(card120.faceFillAlpha, closeTo(large160.faceFillAlpha, 1e-4));
     });
 
     test('disabled for custom, classic, clear, and GlassBodyMode.clear', () {
@@ -586,20 +591,51 @@ void main() {
         resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Light, 28),
         closeTo(21.0, 1e-4),
       );
-      // iOS 26 presets keep the existing compact-pill safety cap without
-      // widening directional/Fresnel rim bands on taller surfaces.
+      // Live iOS 26.0 CoreAnimation glassBackground:
+      //   B = min(0.25 * h, 20.0) pt -> thickness = clamp(0.75 * h, 8, 60)
+      //   A = min(0.80 * h, 60.0) pt via effectiveRefractScale
+      //   sigma(h) = quantize(lerp(7/3, 7.0, (h - 48) / 112)) pt (2.5..7.0 pt)
       expect(
         resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Light, 44),
-        equals(LiquidGlassSettings.ios26Light.effectiveThickness),
+        closeTo(33.0, 1e-4),
+      );
+      expect(
+        resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Dark, 62),
+        closeTo(46.5, 1e-4),
       );
       expect(
         resolveEffectiveGlassThickness(LiquidGlassSettings.ios26Dark, 120),
-        equals(LiquidGlassSettings.ios26Dark.effectiveThickness),
+        closeTo(60.0, 1e-4),
       );
       expect(
         resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 62)
             .effectiveRefractScale,
-        equals(1.0),
+        closeTo(3.2 / 1.92, 1e-4),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 120)
+            .effectiveRefractScale,
+        closeTo(3.0 / 1.92, 1e-4),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 44)
+            .effectiveFrostSigma,
+        closeTo(2.5, 1e-4),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 62)
+            .effectiveFrostSigma,
+        closeTo(3.0, 1e-4),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 120)
+            .effectiveFrostSigma,
+        closeTo(5.5, 1e-4),
+      );
+      expect(
+        resolveGlassFaceOptics(LiquidGlassSettings.ios26Dark, 160)
+            .effectiveFrostSigma,
+        closeTo(7.0, 1e-4),
       );
       // iOS 27 adaptive paraxial presets follow live iOS 27 CoreAnimation
       // inputInnerRefractionHeight = min(0.25 * h, 20.0) pt.

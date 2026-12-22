@@ -56,7 +56,7 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(resolved.lensModel, GlassLensModel.paraxial);
-                expect(resolved.frost, 14.0);
+                expect(resolved.frost, LiquidGlassSettings.ios26Light.frost);
                 expect(resolved.rimShade, 0.0);
                 if (brightness == Brightness.light) {
                   expect(resolved.ambientStrength, 0.0);
@@ -171,7 +171,8 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(menuSettings.lensModel, GlassLensModel.paraxial);
-                expect(menuSettings.frost, 14.0);
+                expect(
+                    menuSettings.frost, LiquidGlassSettings.ios26Light.frost);
                 expect(menuSettings.frostOpacity, 1.0);
                 expect(menuSettings.rimShade, 0.0);
                 break;
@@ -327,7 +328,10 @@ void main() {
                 platterGlass.settings.lensModel,
                 GlassLensModel.paraxial,
               );
-              expect(platterGlass.settings.frost, 14.0);
+              expect(
+                platterGlass.settings.frost,
+                LiquidGlassSettings.ios26Light.frost,
+              );
               expect(platterGlass.settings.frostOpacity, 1.0);
               expect(platterGlass.settings.rimShade, 0.0);
               break;
@@ -661,7 +665,10 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(platterSettings.lensModel, GlassLensModel.paraxial);
-                expect(platterSettings.frost, 14.0);
+                expect(
+                  platterSettings.frost,
+                  LiquidGlassSettings.ios26Light.frost,
+                );
                 expect(platterSettings.frostOpacity, 1.0);
                 expect(platterSettings.rimShade, 0.0);
                 break;
@@ -732,7 +739,10 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(sheetSettings.lensModel, GlassLensModel.paraxial);
-                expect(sheetSettings.frost, 14.0);
+                expect(
+                  sheetSettings.frost,
+                  LiquidGlassSettings.ios26Light.frost,
+                );
                 expect(sheetSettings.frostOpacity, 1.0);
                 expect(sheetSettings.rimShade, 0.0);
                 break;
@@ -794,7 +804,7 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(popSettings.lensModel, GlassLensModel.paraxial);
-                expect(popSettings.frost, 14.0);
+                expect(popSettings.frost, LiquidGlassSettings.ios26Light.frost);
                 expect(popSettings.frostOpacity, 1.0);
                 expect(popSettings.rimShade, 0.0);
                 break;
@@ -859,7 +869,10 @@ void main() {
                 break;
               case GlassStyle.ios26:
                 expect(toastSettings.lensModel, GlassLensModel.paraxial);
-                expect(toastSettings.frost, 14.0);
+                expect(
+                  toastSettings.frost,
+                  LiquidGlassSettings.ios26Light.frost,
+                );
                 expect(toastSettings.frostOpacity, 1.0);
                 expect(toastSettings.rimShade, 0.0);
                 break;
