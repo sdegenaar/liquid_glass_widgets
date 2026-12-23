@@ -71,6 +71,7 @@ void main() {
     double? capturedAngle;
 
     final streamNotifier = ValueNotifier<Stream<double>?>(controller.stream);
+    addTearDown(streamNotifier.dispose);
 
     await tester.pumpWidget(
       MaterialApp(

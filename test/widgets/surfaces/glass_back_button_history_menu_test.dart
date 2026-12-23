@@ -53,6 +53,7 @@ void main() {
       'single tap pops 1 level immediately without opening history menu',
       (tester) async {
         final path = GlassNavigationPath(['category', 'detail']);
+        addTearDown(path.dispose);
 
         await tester.pumpWidget(
           CupertinoApp(
@@ -100,6 +101,7 @@ void main() {
         });
 
         final path = GlassNavigationPath(['category', 'detail']);
+        addTearDown(path.dispose);
 
         await tester.pumpWidget(
           CupertinoApp(
@@ -158,6 +160,7 @@ void main() {
       'selecting an ancestor pops multiple levels and keeps GlassNavigationPath in sync',
       (tester) async {
         final path = GlassNavigationPath(['a', 'b', 'c']);
+        addTearDown(path.dispose);
         final titles = {'a': 'Section A', 'b': 'Section B', 'c': 'Section C'};
 
         await tester.pumpWidget(
@@ -217,6 +220,7 @@ void main() {
       'continuous hold, drag onto ancestor row, and release pops without lifting',
       (tester) async {
         final path = GlassNavigationPath(['category', 'detail']);
+        addTearDown(path.dispose);
 
         await tester.pumpWidget(
           CupertinoApp(
@@ -494,6 +498,7 @@ void main() {
 
         // Verify shell-wide opt-out.
         final path = GlassNavigationPath(['detail']);
+        addTearDown(path.dispose);
         await tester.pumpWidget(
           CupertinoApp(
             home: GlassNavigationStack(
@@ -559,6 +564,7 @@ void main() {
       'Escape key and barrier tap dismiss open history menu without popping',
       (tester) async {
         final path = GlassNavigationPath(['detail']);
+        addTearDown(path.dispose);
 
         await tester.pumpWidget(
           CupertinoApp(
@@ -600,6 +606,7 @@ void main() {
         final semanticsHandle = tester.ensureSemantics();
         try {
           final path = GlassNavigationPath(['detail']);
+          addTearDown(path.dispose);
 
           await tester.pumpWidget(
             CupertinoApp(
@@ -650,6 +657,7 @@ void main() {
       'dragging away off the menu and releasing does not accidentally pop',
       (tester) async {
         final path = GlassNavigationPath(['category', 'detail']);
+        addTearDown(path.dispose);
 
         await tester.pumpWidget(
           CupertinoApp(

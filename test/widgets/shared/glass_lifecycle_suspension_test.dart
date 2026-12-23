@@ -43,6 +43,7 @@ Widget _lightweightGlass({GlobalKey? backgroundKey}) => createTestApp(
 
 void main() {
   setUp(LightweightLiquidGlass.resetForTesting);
+  tearDown(LightweightLiquidGlass.resetForTesting);
 
   // ── GlassEffect ────────────────────────────────────────────────────────────
 

@@ -754,6 +754,7 @@ void main() {
       testWidgets('Space key toggles switch when focused', (tester) async {
         bool value = false;
         final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
           createTestApp(
@@ -780,6 +781,7 @@ void main() {
       testWidgets('Enter key toggles switch when focused', (tester) async {
         bool value = false;
         final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
           createTestApp(

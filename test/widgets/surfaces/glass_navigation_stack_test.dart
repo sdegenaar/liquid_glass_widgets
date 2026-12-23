@@ -57,6 +57,7 @@ void main() {
     testWidgets('typed navigation via GlassNavigationPath and destinations map',
         (tester) async {
       final path = GlassNavigationPath();
+      addTearDown(path.dispose);
 
       await tester.pumpWidget(
         CupertinoApp(
@@ -155,6 +156,7 @@ void main() {
     test('GlassNavigationPath helpers: isEmpty, isNotEmpty, popToRoot, clear',
         () {
       final path = GlassNavigationPath();
+      addTearDown(path.dispose);
       expect(path.isEmpty, isTrue);
       expect(path.isNotEmpty, isFalse);
 
@@ -249,6 +251,8 @@ void main() {
       final key2 = GlobalKey<NavigatorState>();
       final path1 = GlassNavigationPath();
       final path2 = GlassNavigationPath();
+      addTearDown(path1.dispose);
+      addTearDown(path2.dispose);
 
       await tester.pumpWidget(
         CupertinoApp(
@@ -317,6 +321,7 @@ void main() {
         'supports recursive Push Deeper and syncs path when Navigator pops',
         (tester) async {
       final path = GlassNavigationPath();
+      addTearDown(path.dispose);
 
       Widget buildDetail(BuildContext context, String value) {
         return CupertinoPageScaffold(
@@ -436,6 +441,7 @@ void main() {
 
       testWidgets('rapid appends push every route in order', (tester) async {
         final path = GlassNavigationPath();
+        addTearDown(path.dispose);
         await tester.pumpWidget(app(path));
 
         path
@@ -456,6 +462,7 @@ void main() {
       testWidgets('append racing a pop in the same frame stays in sync',
           (tester) async {
         final path = GlassNavigationPath();
+        addTearDown(path.dispose);
         await tester.pumpWidget(app(path));
 
         path.append('a');
@@ -478,6 +485,8 @@ void main() {
       testWidgets('swapping the path reconciles the navigator', (tester) async {
         final first = GlassNavigationPath();
         final second = GlassNavigationPath()..append('x');
+        addTearDown(first.dispose);
+        addTearDown(second.dispose);
         await tester.pumpWidget(app(first));
         first.append('a');
         await tester.pumpAndSettle();
@@ -497,7 +506,9 @@ void main() {
         expect(find.text('Detail x'), findsOneWidget);
 
         // Swapping to an empty path returns to the root.
-        await tester.pumpWidget(app(GlassNavigationPath()));
+        final empty = GlassNavigationPath();
+        addTearDown(empty.dispose);
+        await tester.pumpWidget(app(empty));
         await tester.pumpAndSettle();
         expect(find.text('Root'), findsOneWidget);
       });
@@ -506,6 +517,7 @@ void main() {
           'a cancelled swipe-back keeps the path; a completed one pops it',
           (tester) async {
         final path = GlassNavigationPath();
+        addTearDown(path.dispose);
         await tester.pumpWidget(app(path));
         path.append('a');
         await tester.pumpAndSettle();
@@ -538,6 +550,7 @@ void main() {
           TextDirection direction = TextDirection.ltr,
         }) async {
           final path = GlassNavigationPath();
+          addTearDown(path.dispose);
           await tester.pumpWidget(
             CupertinoApp(
               builder: (context, child) =>
@@ -590,6 +603,7 @@ void main() {
       testWidgets('works under RTL and flips chevron to chevron_left',
           (tester) async {
         final path = GlassNavigationPath();
+        addTearDown(path.dispose);
         await tester.pumpWidget(
           app(
             path,
@@ -750,6 +764,7 @@ void main() {
         'initial non-empty path, navigatorKey swap, and Object destination fallback work',
         (tester) async {
       final path = GlassNavigationPath(['initial']);
+      addTearDown(path.dispose);
       final key1 = GlobalKey<NavigatorState>();
       final key2 = GlobalKey<NavigatorState>();
 
@@ -788,6 +803,7 @@ void main() {
         'GlassNavigationStack and GlassScaffold coordinate transitionCornerRadius without double clipping',
         (tester) async {
       final path = GlassNavigationPath();
+      addTearDown(path.dispose);
 
       await tester.pumpWidget(
         CupertinoApp(

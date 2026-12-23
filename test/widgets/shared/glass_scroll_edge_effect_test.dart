@@ -369,6 +369,7 @@ void main() {
         'recaptures background and clears stale texture on theme mode change',
         (tester) async {
       final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
+      addTearDown(themeNotifier.dispose);
 
       await tester.pumpWidget(
         ValueListenableBuilder<ThemeMode>(
@@ -437,6 +438,7 @@ void main() {
         'recaptures background on theme change even when fadeColor is null',
         (tester) async {
       final themeNotifier = ValueNotifier<ThemeMode>(ThemeMode.dark);
+      addTearDown(themeNotifier.dispose);
 
       await tester.pumpWidget(
         ValueListenableBuilder<ThemeMode>(

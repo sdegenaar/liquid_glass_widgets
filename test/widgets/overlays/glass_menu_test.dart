@@ -168,6 +168,7 @@ void main() {
     expect(find.text('RightItem'), findsOneWidget);
 
     addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
   });
 
   // ── GlassMenuItem tap-cancel (line 77) ──────────────────────────────────────
@@ -284,6 +285,7 @@ void main() {
 
     expect(find.text('FlipItem'), findsOneWidget);
     addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
   });
 
   // ── GlassMenuAlignment enum (PR #55) ─────────────────────────────────────────
@@ -359,6 +361,7 @@ void main() {
     expect(find.text('PaddedItem'), findsOneWidget);
     expect(tester.takeException(), isNull);
     addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
   });
 
   testWidgets('GlassMenu respects itemBorderRadius parameter', (tester) async {
@@ -2169,6 +2172,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = GlassMenuController();
       final triggerKey = GlobalKey();
@@ -2323,6 +2327,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = GlassMenuController();
       final triggerKey = GlobalKey();
@@ -2382,6 +2387,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = GlassMenuController();
       final triggerKey = GlobalKey();
@@ -2466,6 +2472,7 @@ void main() {
         tester.view.physicalSize = const Size(400, 850);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
 
         final controller = GlassMenuController();
 
@@ -2592,6 +2599,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       for (final (label, align, width) in <(String, Alignment, double)>[
         ('bottomCenter_wide', Alignment.bottomCenter, 240.0),
@@ -2680,6 +2688,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       for (final width in [160.0, 44.0]) {
         final controller = GlassMenuController();
@@ -2752,6 +2761,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = GlassMenuController();
       final triggerKey = GlobalKey();
@@ -2832,6 +2842,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
 
       final controller = GlassMenuController();
       final triggerKey = GlobalKey();

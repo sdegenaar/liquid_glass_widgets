@@ -46,6 +46,7 @@ void main() {
         addTearDown(tester.view.reset);
 
         final controller = MagnifierController();
+        addTearDown(controller.removeFromOverlay);
         final info = ValueNotifier<MagnifierInfo>(
           infoAt(gesture: const Offset(201, 400)),
         );
@@ -148,6 +149,7 @@ void main() {
       'hides when finger drags past hideBelowThreshold below the caret line',
       (tester) async {
         final controller = MagnifierController();
+        addTearDown(controller.removeFromOverlay);
         final info = ValueNotifier<MagnifierInfo>(
           infoAt(gesture: const Offset(200, 400)),
         );
@@ -224,6 +226,7 @@ void main() {
       'adaptiveConfiguration builds on iOS/Android and returns null on desktop',
       (tester) async {
         final controller = MagnifierController();
+        addTearDown(controller.removeFromOverlay);
         final info = ValueNotifier<MagnifierInfo>(
           infoAt(gesture: const Offset(200, 400)),
         );
@@ -355,6 +358,7 @@ void main() {
       'updates CurvedAnimation curve when animationCurve changes in didUpdateWidget',
       (tester) async {
         final controller = MagnifierController();
+        addTearDown(controller.removeFromOverlay);
         final info = ValueNotifier<MagnifierInfo>(
           infoAt(gesture: const Offset(201, 400)),
         );

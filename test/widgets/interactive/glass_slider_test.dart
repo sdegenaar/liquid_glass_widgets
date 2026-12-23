@@ -577,6 +577,7 @@ void main() {
           (tester) async {
         double value = 0.5;
         final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
           createTestApp(

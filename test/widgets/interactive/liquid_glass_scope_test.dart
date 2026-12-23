@@ -109,6 +109,7 @@ void main() {
       GlobalKey? secondKey;
 
       final controller = ValueNotifier(0);
+      addTearDown(controller.dispose);
 
       await tester.pumpWidget(
         createTestApp(

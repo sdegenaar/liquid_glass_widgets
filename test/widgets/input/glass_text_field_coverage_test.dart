@@ -248,6 +248,7 @@ void main() {
         (tester) async {
       int callCount = 0;
       final controller = TextEditingController();
+      addTearDown(controller.dispose);
 
       await tester.pumpWidget(
         createTestApp(

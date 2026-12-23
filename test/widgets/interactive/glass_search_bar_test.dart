@@ -93,6 +93,7 @@ void main() {
 
     testWidgets('clears text when clear button is tapped', (tester) async {
       final controller = TextEditingController(text: 'initial text');
+      addTearDown(controller.dispose);
 
       await tester.pumpWidget(
         createTestApp(

@@ -75,6 +75,7 @@ void main() {
       );
 
       final themeNotifier = ValueNotifier<GlassThemeData>(initialTheme);
+      addTearDown(themeNotifier.dispose);
 
       await tester.pumpWidget(
         MaterialApp(

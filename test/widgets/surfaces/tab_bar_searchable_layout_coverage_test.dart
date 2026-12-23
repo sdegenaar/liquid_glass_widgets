@@ -7,6 +7,7 @@ void main() {
     testWidgets('custom controller, dismiss pill, and focus callbacks',
         (tester) async {
       final searchCtrl = SearchableBottomBarController();
+      addTearDown(searchCtrl.dispose);
       int selectedIndex = 0;
       bool cancelTapped = false;
 

@@ -305,6 +305,7 @@ void main() {
         (tester) async {
       var callbacks = 0;
       final expanded = ValueNotifier<bool>(false);
+      addTearDown(expanded.dispose);
 
       await tester.pumpWidget(
         createTestApp(

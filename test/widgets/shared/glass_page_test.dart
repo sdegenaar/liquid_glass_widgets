@@ -674,10 +674,12 @@ void main() {
       final normalRoute = GlassPageRoute<void>(
         builder: (_) => const SizedBox.shrink(),
       );
+      addTearDown(normalRoute.dispose);
       final dialogRoute = GlassPageRoute<void>(
         fullscreenDialog: true,
         builder: (_) => const SizedBox.shrink(),
       );
+      addTearDown(dialogRoute.dispose);
       const transitionsBuilder = GlassPageTransitionsBuilder();
 
       expect(normalRoute.delegatedTransition, isNotNull);

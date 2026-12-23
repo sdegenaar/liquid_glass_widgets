@@ -551,6 +551,17 @@ void main() {
         final portalController = OverlayPortalController()..show();
         const outerMemberKey = Key('outer-member');
         const portalMemberKey = Key('portal-member');
+        final overlayEntry = OverlayEntry(
+          builder: (context) => GlassBackdropGroup(
+            child: OverlayPortal(
+              controller: portalController,
+              overlayChildBuilder: (context) => const Offstage(
+                child: _Member(key: portalMemberKey),
+              ),
+              child: const SizedBox.expand(),
+            ),
+          ),
+        );
 
         // Outer GlassBackdropGroup wraps an Overlay (nested Navigator topology).
         // Inside that Overlay sits an inner GlassBackdropGroup whose child
@@ -564,19 +575,7 @@ void main() {
               child: Stack(
                 children: [
                   Overlay(
-                    initialEntries: [
-                      OverlayEntry(
-                        builder: (context) => GlassBackdropGroup(
-                          child: OverlayPortal(
-                            controller: portalController,
-                            overlayChildBuilder: (context) => const Offstage(
-                              child: _Member(key: portalMemberKey),
-                            ),
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                      ),
-                    ],
+                    initialEntries: [overlayEntry],
                   ),
                   const Offstage(child: _Member(key: outerMemberKey)),
                 ],
@@ -605,6 +604,10 @@ void main() {
             )
             .toList();
         expect(boundaries.first.memberCount, 1);
+
+        overlayEntry.remove();
+        overlayEntry.dispose();
+        await tester.pump();
       },
     );
 

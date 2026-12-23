@@ -6,6 +6,7 @@ void main() {
   testWidgets('GlassPopover localToGlobal check after scroll',
       (WidgetTester tester) async {
     final scrollController = ScrollController();
+    addTearDown(scrollController.dispose);
 
     await tester.pumpWidget(
       MaterialApp(

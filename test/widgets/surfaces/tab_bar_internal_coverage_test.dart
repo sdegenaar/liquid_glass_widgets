@@ -293,6 +293,7 @@ void main() {
         (tester) async {
       // Tab width = 400/5 = 80 px; 20% threshold = 16 px. Drag 8 px → no switch.
       final sel = ValueNotifier<int>(2);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs, selectedIndex: sel);
 
       await tester.drag(find.byType(GlassSegmentedControl), const Offset(8, 0));
@@ -306,6 +307,7 @@ void main() {
         (tester) async {
       // 45 px rightward >> 20% of 80 px tab — must trigger a tab switch.
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs, selectedIndex: sel);
 
       await tester.drag(
@@ -318,6 +320,7 @@ void main() {
 
     testWidgets('high-velocity flick right advances tab', (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel, width: 300);
 
       await tester.fling(
@@ -330,6 +333,7 @@ void main() {
 
     testWidgets('high-velocity flick left retreats tab', (tester) async {
       final sel = ValueNotifier<int>(2);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel, width: 300);
 
       await tester.fling(
@@ -342,6 +346,7 @@ void main() {
 
     testWidgets('drag past left edge clamps at tab 0', (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel, width: 300);
 
       await tester.fling(
@@ -354,6 +359,7 @@ void main() {
 
     testWidgets('drag past right edge clamps at last tab', (tester) async {
       final sel = ValueNotifier<int>(2);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel, width: 300);
 
       await tester.fling(
@@ -366,6 +372,7 @@ void main() {
 
     testWidgets('extreme rubber-band drag left does not crash', (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel);
 
       final gesture = await tester
@@ -381,6 +388,7 @@ void main() {
     testWidgets('extreme rubber-band drag right does not crash',
         (tester) async {
       final sel = ValueNotifier<int>(2);
+      addTearDown(sel.dispose);
       await _pumpBar(tester, tabs: _tabs3, selectedIndex: sel);
 
       final gesture = await tester
@@ -397,6 +405,7 @@ void main() {
   group('GlassTabBar — scrollable-mode jelly physics', () {
     testWidgets('drag on active indicator does not throw', (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester,
           tabs: _tabs, selectedIndex: sel, isScrollable: true);
 
@@ -415,6 +424,7 @@ void main() {
     testWidgets('fast flick exercises velocity-override code path',
         (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester,
           tabs: _tabs, selectedIndex: sel, isScrollable: true);
 
@@ -429,6 +439,7 @@ void main() {
         'programmatic tab switch drives VelocitySpringBuilder animation',
         (tester) async {
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await _pumpBar(tester,
           tabs: _tabs, selectedIndex: sel, isScrollable: true);
 
@@ -446,6 +457,7 @@ void main() {
     testWidgets('drag cancel resets dragging flags without throwing',
         (tester) async {
       final sel = ValueNotifier<int>(1);
+      addTearDown(sel.dispose);
       await _pumpBar(tester,
           tabs: _tabs, selectedIndex: sel, isScrollable: true);
 
@@ -465,6 +477,7 @@ void main() {
         (tester) async {
       // Boundary fix: right wall = viewMax - targetWidth (not viewMax).
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await tester.pumpWidget(
         createTestApp(
           child: ValueListenableBuilder<int>(
@@ -543,6 +556,7 @@ void main() {
       // _scrollToEnsureVisible must detect tabRight > viewportWidth - edgePadding
       // and animate the scroll controller rightward.
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await pumpNarrowBar(tester, sel);
 
       sel.value = 7;
@@ -558,6 +572,7 @@ void main() {
       // _scrollToEnsureVisible must detect tabLeft - currentOffset < edgePadding
       // and animate the scroll controller leftward.
       final sel = ValueNotifier<int>(7);
+      addTearDown(sel.dispose);
       await pumpNarrowBar(tester, sel);
 
       // Let the bar settle scrolled to the right (tab 7 in view).
@@ -576,6 +591,7 @@ void main() {
       // The _onTabTap path also calls _scrollToEnsureVisible — cover it via
       // a tap on a partially-visible edge tab.
       final sel = ValueNotifier<int>(0);
+      addTearDown(sel.dispose);
       await pumpNarrowBar(tester, sel);
 
       // Programmatically switch to a middle tab then back to 0 via tap.
@@ -604,6 +620,7 @@ void main() {
       // The gesture arena may resolve this as a tap (switching tabs) or a
       // no-op cancel — both are valid; the key invariant is no exception thrown.
       final sel = ValueNotifier<int>(1);
+      addTearDown(sel.dispose);
       await _pumpBar(tester,
           tabs: _tabs, selectedIndex: sel, isScrollable: true);
 
@@ -624,6 +641,7 @@ void main() {
       // and nextIndex clamps to 1 as well, so diff == 0.
       // The guard `diff != 0 ? ... : 0.0` must return 0.0 without NaN.
       final sel = ValueNotifier<int>(1);
+      addTearDown(sel.dispose);
       await tester.pumpWidget(
         createTestApp(
           child: ValueListenableBuilder<int>(

@@ -79,6 +79,7 @@ void main() {
   testWidgets('a tracked layer that really moved still asks for a repaint',
       (tester) async {
     final position = ValueNotifier(const Offset(10, 10));
+    addTearDown(position.dispose);
     await tester.pumpWidget(ValueListenableBuilder<Offset>(
       valueListenable: position,
       child: const _Unreconcilable(child: SizedBox(width: 50, height: 50)),
