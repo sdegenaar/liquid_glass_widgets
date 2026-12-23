@@ -754,9 +754,6 @@ class _GlassFullScreenCoverHostState extends State<_GlassFullScreenCoverHost> {
           dismissThreshold: widget.dismissThreshold,
           settings: widget.settings,
           quality: widget.quality,
-          onDismiss: () {
-            if (mounted) widget.onDismiss?.call();
-          },
           child: contentWidget,
         );
       },

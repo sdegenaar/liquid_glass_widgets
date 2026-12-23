@@ -350,5 +350,65 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'updates CurvedAnimation curve when animationCurve changes in didUpdateWidget',
+      (tester) async {
+        final controller = MagnifierController();
+        final info = ValueNotifier<MagnifierInfo>(
+          infoAt(gesture: const Offset(201, 400)),
+        );
+        addTearDown(info.dispose);
+
+        await tester.pumpWidget(
+          wrapApp(
+            Stack(
+              children: [
+                GlassTextMagnifier(
+                  controller: controller,
+                  magnifierInfo: info,
+                  animationCurve: Curves.linear,
+                ),
+              ],
+            ),
+          ),
+        );
+        controller.animationController!
+          ..stop()
+          ..value = 0.5;
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<RawMagnifier>(find.byType(RawMagnifier))
+              .decoration
+              .opacity,
+          closeTo(0.5, 1e-6),
+        );
+
+        await tester.pumpWidget(
+          wrapApp(
+            Stack(
+              children: [
+                GlassTextMagnifier(
+                  controller: controller,
+                  magnifierInfo: info,
+                  animationCurve: const Threshold(0.25),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pump();
+
+        expect(
+          tester
+              .widget<RawMagnifier>(find.byType(RawMagnifier))
+              .decoration
+              .opacity,
+          closeTo(1.0, 1e-6),
+        );
+      },
+    );
   });
 }
