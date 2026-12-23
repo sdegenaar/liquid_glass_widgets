@@ -226,6 +226,9 @@ class _GlassTextMagnifierState extends State<GlassTextMagnifier>
   @override
   void didUpdateWidget(covariant GlassTextMagnifier oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.animationCurve != widget.animationCurve) {
+      _ioCurved.curve = widget.animationCurve;
+    }
     if (oldWidget.controller != widget.controller) {
       if (identical(oldWidget.controller.animationController, _ioController)) {
         oldWidget.controller.animationController = null;
