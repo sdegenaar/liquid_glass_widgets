@@ -603,13 +603,10 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         -sin(value.lightAngle),
       );
     }
-    // alwaysNeedsCompositing == (_geometryImage != null). The geometry image is
-    // set synchronously inside paint() so we cannot call
-    // markNeedsCompositingBitsUpdate() from there. However, when settings
-    // change such that the paint path changes (e.g. thickness/blur both drop to
-    // zero → _clearGeometryImage is called → predicate flips false), we need
-    // to dirty the compositing bit. Capture the pre-update state and request
-    // a re-evaluation after the value changes.
+    // alwaysNeedsCompositing depends on _settings (effectiveThickness,
+    // effectiveBlur, and — while _renderShader is still compiling — the
+    // loading-fallback frost threshold). Capture the pre-update state and
+    // request a compositing-bits re-evaluation whenever it flips.
     final wasCompositing = alwaysNeedsCompositing;
     _settings = value;
     if (wasCompositing != alwaysNeedsCompositing) {
@@ -719,7 +716,17 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   }
 
   @override
-  bool get alwaysNeedsCompositing => _geometryImage != null;
+  bool get alwaysNeedsCompositing {
+    final s = _settings;
+    if (s == null) return false;
+    if (_renderShader != null) {
+      return s.effectiveThickness > 0 || s.effectiveBlur > 0;
+    }
+    // During lazy shader init, paintLoadingFallback pushes a
+    // BackdropFilterLayer + ClipPathLayer whenever blur or frostProxy > 0.05.
+    final frostProxy = s.effectiveFrost * s.frostOpacity.clamp(0.0, 1.0);
+    return max(s.effectiveBlur, frostProxy) > 0.05;
+  }
 
   /// Pre-rendered geometry texture in the render object's LOCAL coordinate space.
   /// Because the geometry is recorded without `matteTransform`, its screen-space
@@ -1041,6 +1048,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     _settleGeometryScheduled = false;
     _settleFollowedScheduled = false;
     _followingTransforms.clear();
+    _shapesWithGeometry.clear();
     super.detach();
   }
 
@@ -1311,6 +1319,13 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   @protected
   void releaseLoadingFallbackLayers() {}
 
+  /// Called by [paint] when the glass surface has nothing to render (empty
+  /// bounds, zero thickness and zero blur, or empty loading fallback), so
+  /// subclasses can release backdrop layers, hoisted passes, baked shadows,
+  /// and cached paths immediately.
+  @protected
+  void onGlassInactive() {}
+
   @override
   @nonVirtual
   void paint(PaintingContext context, Offset offset) {
@@ -1357,6 +1372,8 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
         backdropPassClipRectLocal = null;
         _paintBounds = fallbackBounds;
         paintLoadingFallback(context, offset, fallbackShapes, fallbackBounds);
+      } else {
+        onGlassInactive();
       }
       super.paint(context, offset);
       return;
@@ -1368,6 +1385,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
     if (boundingBox == null || boundingBox.isEmpty || !boundingBox.isFinite) {
       _clearGeometryImage();
+      onGlassInactive();
 
       super.paint(context, offset);
       return;
@@ -1379,6 +1397,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     // nothing to render — skip the expensive geometry build and shader pass.
     if (settings.effectiveThickness <= 0 && settings.effectiveBlur <= 0) {
       _clearGeometryImage();
+      onGlassInactive();
       backdropPassClipRectLocal = null;
       paintShapeContents(
         context,
@@ -1822,6 +1841,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
     _matteBuiltBounds = Rect.zero;
     _geometryImageUnsettled = false;
     _followingTransforms.clear();
+    _geometryImageTransforms.clear();
   }
 
   /// Subclasses implement the actual glass rendering
@@ -1975,8 +1995,11 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
       final recorder = ui.PictureRecorder();
       ui.Canvas(recorder);
       final picture = recorder.endRecording();
-      existing = picture.toImageSync(1, 1);
-      picture.dispose();
+      try {
+        existing = picture.toImageSync(1, 1);
+      } finally {
+        picture.dispose();
+      }
       _opacityDummyImage = existing;
       _opacityDummyRefCount = 1;
       _holdsOpacityDummyRef = true;
@@ -2181,10 +2204,6 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   }) {
     final matteDevicePixelRatio =
         _matteDevicePixelRatio(bounds.size, capped: capped);
-    _geometryImageTransforms
-      ..clear()
-      ..addAll([for (final (_, _, transform) in geometries) transform]);
-
     // Record canvas commands synchronously — pure CPU work.
     final separateMattes = rasterizeGeometryMattesSeparately;
     final rasterizeShapes = !capped && separateMattes;
@@ -2207,6 +2226,9 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
 
       _clearGeometryImage();
       _geometryImage = image;
+      _geometryImageTransforms
+        ..clear()
+        ..addAll([for (final (_, _, transform) in geometries) transform]);
       _geometryLocalBounds = localBounds;
       _matteBuiltBounds = localBounds;
       _geometryImageUnsettled = matteDevicePixelRatio < devicePixelRatio ||
@@ -2257,6 +2279,7 @@ abstract class LiquidGlassRenderObject extends RenderProxyBox {
   void dispose() {
     _detachOpacityListeners();
     _clearGeometryImage();
+    _shapesWithGeometry.clear();
     _releaseOpacityDummyImage();
     // Break reference chains to prevent stale GPU resource retention during
     // isolate shutdown. The render shader holds a DlRuntimeEffectColorSource

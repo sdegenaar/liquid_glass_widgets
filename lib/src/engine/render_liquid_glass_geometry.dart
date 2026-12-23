@@ -558,35 +558,23 @@ class UnrenderedGeometryCache extends GeometryCache {
   /// The matte image representing the geometry.
   final Picture matte;
 
-  @override
-  Future<RenderedGeometryCache> renderAsync() async {
-    final width = matteBounds.width.ceil();
-    final height = matteBounds.height.ceil();
-    // Guard: zero/negative dimensions can corrupt Mali GPU driver state during
-    // rapid layout changes (jelly animations, modal expansion). Return a
-    // minimal 1×1 cache rather than handing the GPU an invalid texture request.
-    if (width < 1 || height < 1) {
-      dispose();
-      final recorder = PictureRecorder();
-      Canvas(recorder);
-      final fallback = recorder.endRecording();
-      final image = fallback.toImageSync(1, 1);
+  static final Expando<Object> _disposedPictures =
+      Expando<Object>('UnrenderedGeometryCache.disposed');
+  static const Object _disposedSentinel = Object();
+
+  RenderedGeometryCache _emptyFallbackCache() {
+    final recorder = PictureRecorder();
+    Canvas(recorder);
+    final fallback = recorder.endRecording();
+    final Image image;
+    try {
+      image = fallback.toImageSync(1, 1);
+    } finally {
       fallback.dispose();
-      return RenderedGeometryCache(
-        matte: image,
-        matteBounds: const Rect.fromLTWH(0, 0, 1, 1),
-        bounds: bounds,
-        shapes: shapes,
-        path: path,
-      );
     }
-    final image = await matte.toImage(width, height);
-    // Like [render], this cache is consumed: release the recorded Picture
-    // now rather than leaving it to the finalizer.
-    dispose();
     return RenderedGeometryCache(
       matte: image,
-      matteBounds: matteBounds,
+      matteBounds: const Rect.fromLTWH(0, 0, 1, 1),
       bounds: bounds,
       shapes: shapes,
       path: path,
@@ -594,29 +582,55 @@ class UnrenderedGeometryCache extends GeometryCache {
   }
 
   @override
-  RenderedGeometryCache render() {
+  Future<RenderedGeometryCache> renderAsync() async {
+    // Guard: non-finite or zero/negative dimensions can corrupt Mali GPU
+    // driver state during rapid layout changes (jelly animations, modal
+    // expansion). Return a minimal 1×1 cache rather than throwing on `.ceil()`
+    // or handing the GPU an invalid texture request.
+    if (!matteBounds.isFinite) {
+      dispose();
+      return _emptyFallbackCache();
+    }
     final width = matteBounds.width.ceil();
     final height = matteBounds.height.ceil();
-    // Guard: zero/negative dimensions during jelly squash or rapid layout
-    // transitions can produce invalid GPU texture requests on Mali GPUs.
     if (width < 1 || height < 1) {
       dispose();
-      final recorder = PictureRecorder();
-      Canvas(recorder);
-      final fallback = recorder.endRecording();
-      final image = fallback.toImageSync(1, 1);
-      fallback.dispose();
+      return _emptyFallbackCache();
+    }
+    try {
+      final image = await matte.toImage(width, height);
       return RenderedGeometryCache(
         matte: image,
-        matteBounds: const Rect.fromLTWH(0, 0, 1, 1),
+        matteBounds: matteBounds,
         bounds: bounds,
         shapes: shapes,
         path: path,
       );
+    } finally {
+      // Like [render], this cache is consumed even if [toImage] throws:
+      // release the recorded Picture deterministically rather than leaving it
+      // to the finalizer.
+      dispose();
+    }
+  }
+
+  @override
+  RenderedGeometryCache render() {
+    // Guard: non-finite or zero/negative dimensions during jelly squash or
+    // rapid layout transitions can throw on `.ceil()` or produce invalid GPU
+    // texture requests on Mali GPUs.
+    if (!matteBounds.isFinite) {
+      dispose();
+      return _emptyFallbackCache();
+    }
+    final width = matteBounds.width.ceil();
+    final height = matteBounds.height.ceil();
+    if (width < 1 || height < 1) {
+      dispose();
+      return _emptyFallbackCache();
     }
     try {
       final image = matte.toImageSync(width, height);
-      dispose();
       return RenderedGeometryCache(
         matte: image,
         matteBounds: matteBounds,
@@ -628,25 +642,17 @@ class UnrenderedGeometryCache extends GeometryCache {
       // Mali GPU driver failure during toImageSync — return a safe 1×1 fallback
       // rather than crashing the entire app. The next paint frame will rebuild
       // the geometry with valid dimensions.
+      return _emptyFallbackCache();
+    } finally {
       dispose();
-      final recorder = PictureRecorder();
-      Canvas(recorder);
-      final fallback = recorder.endRecording();
-      final image = fallback.toImageSync(1, 1);
-      fallback.dispose();
-      return RenderedGeometryCache(
-        matte: image,
-        matteBounds: const Rect.fromLTWH(0, 0, 1, 1),
-        bounds: bounds,
-        shapes: shapes,
-        path: path,
-      );
     }
   }
 
-  /// Disposes of the resources used by the geometry.
+  /// Disposes of the resources used by the geometry (idempotent).
   @override
   void dispose() {
+    if (_disposedPictures[matte] != null) return;
+    _disposedPictures[matte] = _disposedSentinel;
     matte.dispose();
   }
 }

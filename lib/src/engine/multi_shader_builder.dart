@@ -279,6 +279,7 @@ abstract final class _ShaderCache {
 mixin _ShaderLoaderStateMixin<T extends StatefulWidget> on State<T> {
   final Map<String, ui.FragmentProgram> _programs = {};
   final Map<String, ui.FragmentShader> _shaders = {};
+  final List<ui.FragmentShader> _pendingDisposal = [];
 
   List<String> get _assetKeys;
 
@@ -297,6 +298,10 @@ mixin _ShaderLoaderStateMixin<T extends StatefulWidget> on State<T> {
     }
     _shaders.clear();
     _programs.clear();
+    for (final shader in _pendingDisposal) {
+      shader.dispose();
+    }
+    _pendingDisposal.clear();
     super.dispose();
   }
 
@@ -311,20 +316,26 @@ mixin _ShaderLoaderStateMixin<T extends StatefulWidget> on State<T> {
   void _loadShaders(List<String> assetKeys) {
     // The shaders this state created for the previous keys. Disposed after the
     // frame rather than now: consumers still hold them until they rebuild with
-    // the new ones, and this frame may yet paint with them.
+    // the new ones, and this frame may yet paint with them. Also tracked in
+    // [_pendingDisposal] so an immediate dispose() without a post-frame flush
+    // still frees them deterministically.
     final replaced = _shaders.values.toList();
     if (replaced.isNotEmpty) {
+      _pendingDisposal.addAll(replaced);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         for (final shader in replaced) {
-          shader.dispose();
+          if (_pendingDisposal.remove(shader)) {
+            shader.dispose();
+          }
         }
       });
     }
     _programs.clear();
     _shaders.clear();
 
-    final uncachedKeys = <String>[];
+    final uncachedKeys = <String>{};
     for (final assetKey in assetKeys) {
+      if (_shaders.containsKey(assetKey)) continue;
       final cached = _ShaderCache.programs[assetKey];
       if (cached != null) {
         _programs[assetKey] = cached;

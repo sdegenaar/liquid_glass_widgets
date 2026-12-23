@@ -511,7 +511,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     required super.devicePixelRatio,
     super.displayRefreshRate,
     required super.settings,
-    required this.shadows,
+    required List<BoxShadow> shadows,
     required super.link,
     super.backdropKey,
     super.captureImage,
@@ -519,7 +519,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     EdgeInsets clipExpansion = EdgeInsets.zero,
     bool selfScaled = false,
     bool pushBackActive = false,
-  })  : _clipExpansion = clipExpansion,
+  })  : _shadows = shadows,
+        _clipExpansion = clipExpansion,
         _selfScaled = selfScaled,
         _pushBackActive = pushBackActive;
 
@@ -851,10 +852,34 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _clearHoisted();
     _group?.leave(this);
     _group = null;
+    _sharesBackdrop = false;
+    _disposeBakedShadow();
+    _clearCachedPaths();
     _uniformsTransform = null;
     _uniformsPassRect = null;
     _paintedInOpacityPass = false;
     super.detach();
+  }
+
+  void _disposeBakedShadow() {
+    _bakedShadow?.dispose();
+    _bakedShadow = null;
+    _bakedShadowGeometry = null;
+    _bakedShadowList = null;
+    _bakedShadowUnitSingle = null;
+    _bakedShadowBounds = Rect.zero;
+    _lastShadowGeometry = null;
+    _lastShadowBounds = null;
+    _lastShadowWasAnalytical = false;
+  }
+
+  void _clearCachedPaths() {
+    _cachedShapePath = null;
+    _cachedShapePathGeometries.clear();
+    _cachedShapePathTransforms.clear();
+    _cachedShadowOutsideClip = null;
+    _cachedShadowOutsideShapePath = null;
+    _cachedShadowOutsideArea = null;
   }
 
   // ── Baked shadow ────────────────────────────────────────────────────────
@@ -1034,7 +1059,16 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     markNeedsPaint();
   }
 
-  List<BoxShadow> shadows;
+  List<BoxShadow> _shadows;
+  List<BoxShadow> get shadows => _shadows;
+  set shadows(List<BoxShadow> value) {
+    if (listEquals(_shadows, value)) return;
+    _shadows = value;
+    if (_shadows.isEmpty) {
+      _disposeBakedShadow();
+    }
+    markNeedsPaint();
+  }
 
   @override
   Size get desiredMatteSize => switch (owner?.rootNode) {
@@ -1150,6 +1184,21 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   }
 
   @override
+  void onGlassInactive() {
+    _clearHoisted();
+    _group?.leave(this);
+    _group = null;
+    _sharesBackdrop = false;
+    _releaseBackdropLayers();
+    releaseLoadingFallbackLayers();
+    _disposeBakedShadow();
+    _clearCachedPaths();
+    _paintedInOpacityPass = false;
+    _uniformsTransform = null;
+    _uniformsPassRect = null;
+  }
+
+  @override
   void paintLoadingFallback(
     PaintingContext context,
     Offset offset,
@@ -1160,6 +1209,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     if (!attached) return;
     _clearHoisted();
     _releaseBackdropLayers();
+    _disposeBakedShadow();
+    _clearCachedPaths();
     _paintedInOpacityPass = false;
 
     final unionPath = Path();
@@ -1328,11 +1379,10 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
     _sharesBackdrop = false;
     _releaseBackdropLayers();
     releaseLoadingFallbackLayers();
+    _disposeBakedShadow();
+    _clearCachedPaths();
     _uniformsTransform = null;
     _uniformsPassRect = null;
-    _cachedShadowOutsideClip = null;
-    _cachedShadowOutsideShapePath = null;
-    _cachedShadowOutsideArea = null;
   }
 
   /// Moves the last paint's screen-space uniforms to where an ancestor moved
@@ -1518,11 +1568,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       final analyticalRRect = _resolveAnalyticalShadowRRect(shapes);
       if (analyticalRRect != null) {
         if (_bakedShadow != null) {
-          _bakedShadow!.dispose();
-          _bakedShadow = null;
-          _bakedShadowGeometry = null;
-          _lastShadowGeometry = null;
-          _lastShadowBounds = null;
+          _disposeBakedShadow();
         }
         _paintAnalyticalShadows(
           context.canvas,
@@ -1541,7 +1587,11 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
         _lastShadowWasAnalytical = false;
       }
     } else {
-      _lastShadowWasAnalytical = false;
+      if (_bakedShadow != null || _lastShadowGeometry != null) {
+        _disposeBakedShadow();
+      } else {
+        _lastShadowWasAnalytical = false;
+      }
     }
 
     // ── Translucent OpacityLayer direct-canvas path (#607) ───────────────────
@@ -1819,7 +1869,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
             context.pushLayer(frostLayer, (context, offset) {}, offset);
           }
         },
-        oldLayer: _frostClipLayerHandle.layer ?? _ClipPathLayer(),
+        oldLayer: _frostClipLayerHandle.layer ??
+            (needsCompositing ? _ClipPathLayer() : null),
       );
       _lastFrostUsedRows = needsFrostRows;
     } else {
@@ -1924,7 +1975,8 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
           offset,
         );
       },
-      oldLayer: _clipRectLayerHandle.layer ?? _ClipRectLayer(),
+      oldLayer: _clipRectLayerHandle.layer ??
+          (needsCompositing ? _ClipRectLayer() : null),
     );
   }
 
@@ -2232,7 +2284,7 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       final clip = _shadowClip(bounds, shadow);
       area = area == null ? clip : area.expandToInclude(clip);
     }
-    if (area == null) return;
+    if (area == null || !area.isFinite) return;
     final dpr = devicePixelRatio;
     final width = (area.width * dpr).ceil();
     final height = (area.height * dpr).ceil();
@@ -2252,8 +2304,11 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
       overrideShadows: activeShadows,
     );
     final picture = recorder.endRecording();
-    _bakedShadow = picture.toImageSync(width, height);
-    picture.dispose();
+    try {
+      _bakedShadow = picture.toImageSync(width, height);
+    } finally {
+      picture.dispose();
+    }
     _bakedShadowRect = rect;
   }
 
@@ -2351,23 +2406,14 @@ class RenderLiquidGlassLayer extends LiquidGlassRenderObject
   @override
   void dispose() {
     _clearHoisted();
-    _bakedShadow?.dispose();
-    _bakedShadow = null;
-    _bakedShadowGeometry = null;
-    _lastShadowGeometry = null;
-    _lastShadowBounds = null;
+    _disposeBakedShadow();
     _releaseBackdropLayers();
     releaseLoadingFallbackLayers();
     _wasCulledOffscreen = false;
     _paintedInOpacityPass = false;
     _uniformsTransform = null;
     _uniformsPassRect = null;
-    _cachedShapePath = null;
-    _cachedShapePathGeometries.clear();
-    _cachedShapePathTransforms.clear();
-    _cachedShadowOutsideClip = null;
-    _cachedShadowOutsideShapePath = null;
-    _cachedShadowOutsideArea = null;
+    _clearCachedPaths();
     backdropPassClipRectLocal = null;
     super.dispose();
   }
@@ -2415,21 +2461,41 @@ class _HoistMemberLayer extends OffsetLayer with _Recomposite {
     markNeedsAddToScene();
   }
 
+  ui.ClipRectEngineLayer? _clipEngineLayer;
+
   @override
   void addToScene(ui.SceneBuilder builder) {
     final clip = _localClipRect;
     if (clip == null) {
+      _clipEngineLayer?.dispose();
+      _clipEngineLayer = null;
       super.addToScene(builder);
       return;
     }
     engineLayer = builder.pushOffset(
       offset.dx,
       offset.dy,
+      oldLayer: engineLayer as ui.OffsetEngineLayer?,
     );
-    builder.pushClipRect(clip, clipBehavior: Clip.hardEdge);
+    final oldClip = _clipEngineLayer;
+    _clipEngineLayer = builder.pushClipRect(
+      clip,
+      clipBehavior: Clip.hardEdge,
+      oldLayer: oldClip,
+    );
+    if (!identical(oldClip, _clipEngineLayer)) {
+      oldClip?.dispose();
+    }
     addChildrenToScene(builder);
     builder.pop();
     builder.pop();
+  }
+
+  @override
+  void dispose() {
+    _clipEngineLayer?.dispose();
+    _clipEngineLayer = null;
+    super.dispose();
   }
 }
 
