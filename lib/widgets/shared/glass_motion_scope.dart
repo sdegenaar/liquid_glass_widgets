@@ -61,6 +61,7 @@ class _GlassMotionScopeState extends State<GlassMotionScope> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.lightAngle != widget.lightAngle) {
       _subscription?.cancel();
+      _subscription = null;
       _currentAngle = null;
       _subscribe(widget.lightAngle);
     }
@@ -76,6 +77,7 @@ class _GlassMotionScopeState extends State<GlassMotionScope> {
   @override
   void dispose() {
     _subscription?.cancel();
+    _subscription = null;
     super.dispose();
   }
 

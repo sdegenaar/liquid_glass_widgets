@@ -343,7 +343,7 @@ class RenderLiquidGlass extends RenderProxyBox
     _shape = value;
     _cachedShapePath = null;
     markNeedsPaint();
-    _updateBlendGroupLink();
+    if (attached) _updateBlendGroupLink();
   }
 
   bool _glassContainsChild = true;
@@ -351,7 +351,7 @@ class RenderLiquidGlass extends RenderProxyBox
   set glassContainsChild(bool value) {
     if (_glassContainsChild == value) return;
     _glassContainsChild = value;
-    _updateBlendGroupLink();
+    if (attached) _updateBlendGroupLink();
   }
 
   bool _glassVisible;
@@ -359,7 +359,10 @@ class RenderLiquidGlass extends RenderProxyBox
   set glassVisible(bool value) {
     if (_glassVisible == value) return;
     _glassVisible = value;
-    if (!value) transformLayerHandle.layer = null;
+    if (!value) {
+      transformLayerHandle.layer = null;
+      layer = null;
+    }
     if (attached) _updateBlendGroupLink();
     markNeedsPaint();
   }
@@ -369,6 +372,7 @@ class RenderLiquidGlass extends RenderProxyBox
   set isCutout(bool value) {
     if (_isCutout == value) return;
     _isCutout = value;
+    if (value) transformLayerHandle.layer = null;
     if (attached) _updateBlendGroupLink();
     markNeedsPaint();
   }
@@ -378,7 +382,7 @@ class RenderLiquidGlass extends RenderProxyBox
     if (_blendGroupLink == value) return;
     _unregisterFromParentLayer();
     _blendGroupLink = value;
-    _registerWithLink();
+    if (attached) _registerWithLink();
   }
 
   final transformLayerHandle = LayerHandle<TransformLayer>();
@@ -411,6 +415,15 @@ class RenderLiquidGlass extends RenderProxyBox
     layer?.ancestor = null;
     transformLayerHandle.layer = null;
     super.detach();
+  }
+
+  @override
+  void dispose() {
+    _unregisterFromParentLayer();
+    _cachedBlendGroup = null;
+    layer?.ancestor = null;
+    transformLayerHandle.layer = null;
+    super.dispose();
   }
 
   void _registerWithLink() {
@@ -487,7 +500,11 @@ class RenderLiquidGlass extends RenderProxyBox
         needsCompositing,
         offset,
         transform,
-        super.paint,
+        (context, offset) {
+          if (child case final content?) {
+            context.paintChild(content, offset);
+          }
+        },
         oldLayer: transformLayerHandle.layer,
       );
     }

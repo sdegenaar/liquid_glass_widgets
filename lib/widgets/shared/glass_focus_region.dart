@@ -238,51 +238,22 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   bool _hadRecentPointerEvent = false;
   bool _suppressRing = false;
 
-  late final ValueNotifier<bool> _isFocusedNotifier;
-  late final ValueNotifier<bool> _isHoveredNotifier;
+  late ValueNotifier<bool> _isFocusedNotifier;
+  late ValueNotifier<bool> _isHoveredNotifier;
 
   // null in observe mode; owned or adopted in interactive mode.
   FocusNode? _internalFocusNode;
+  bool _ownsFocusNode = false;
+
+  // Non-null only while actively listening to an observed node.
+  FocusNode? _observedNode;
+  bool _listeningHighlightMode = false;
 
   bool _ownsFocusNotifier = false;
   bool _ownsHoverNotifier = false;
 
-  @override
-  void initState() {
-    super.initState();
-
-    if (widget._isObserveMode) {
-      // Observe mode: listen to the external FocusNode; no FocusableActionDetector.
-      // We also listen to FocusManager.highlightMode so the ring only shows for
-      // keyboard-driven focus — not mouse clicks. This mirrors iOS 26 behaviour
-      // where text field rings are only visible to keyboard/external-keyboard users.
-      _isFocusedNotifier = ValueNotifier(false); // starts hidden
-      _ownsFocusNotifier = true;
-      _isHoveredNotifier = ValueNotifier(false);
-      _ownsHoverNotifier = true;
-      widget.observedFocusNode!.addListener(_onObservedFocusChange);
-      FocusManager.instance.addHighlightModeListener(_onHighlightModeChange);
-      return;
-    }
-
-    // Interactive mode.
-    _internalFocusNode =
-        widget.focusNode ?? FocusNode(canRequestFocus: widget.canRequestFocus);
-    if (widget.focusNode != null) {
-      widget.focusNode!.canRequestFocus = widget.canRequestFocus;
-    }
-    if (widget.isFocusedNotifier != null) {
-      _isFocusedNotifier = widget.isFocusedNotifier!;
-    } else {
-      _isFocusedNotifier = ValueNotifier(false);
-      _ownsFocusNotifier = true;
-    }
-    if (widget.isHoveredNotifier != null) {
-      _isHoveredNotifier = widget.isHoveredNotifier!;
-    } else {
-      _isHoveredNotifier = ValueNotifier(false);
-      _ownsHoverNotifier = true;
-    }
+  void _ensureInteractiveActions() {
+    if (_actions.isNotEmpty) return;
     _actions = <Type, Action<Intent>>{
       ActivateIntent: CallbackAction<Intent>(
         onInvoke: (Intent intent) {
@@ -297,6 +268,136 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
         },
       ),
     };
+  }
+
+  void _syncNotifiers({required bool initial, required bool observeMode}) {
+    final extFocus = observeMode ? null : widget.isFocusedNotifier;
+    if (initial) {
+      if (extFocus != null) {
+        _isFocusedNotifier = extFocus;
+        _ownsFocusNotifier = false;
+      } else {
+        _isFocusedNotifier = ValueNotifier(false);
+        _ownsFocusNotifier = true;
+      }
+    } else if (extFocus != null) {
+      if (!identical(_isFocusedNotifier, extFocus)) {
+        if (_ownsFocusNotifier) _isFocusedNotifier.dispose();
+        _isFocusedNotifier = extFocus;
+        _ownsFocusNotifier = false;
+      }
+    } else if (!_ownsFocusNotifier) {
+      _isFocusedNotifier = ValueNotifier(false);
+      _ownsFocusNotifier = true;
+    }
+
+    final extHover = observeMode ? null : widget.isHoveredNotifier;
+    if (initial) {
+      if (extHover != null) {
+        _isHoveredNotifier = extHover;
+        _ownsHoverNotifier = false;
+      } else {
+        _isHoveredNotifier = ValueNotifier(false);
+        _ownsHoverNotifier = true;
+      }
+    } else if (extHover != null) {
+      if (!identical(_isHoveredNotifier, extHover)) {
+        if (_ownsHoverNotifier) _isHoveredNotifier.dispose();
+        _isHoveredNotifier = extHover;
+        _ownsHoverNotifier = false;
+      }
+    } else if (!_ownsHoverNotifier) {
+      _isHoveredNotifier = ValueNotifier(false);
+      _ownsHoverNotifier = true;
+    }
+  }
+
+  void _teardownObserveMode({bool resetOwnedFocus = false}) {
+    final wasObserving = _observedNode != null || _listeningHighlightMode;
+    if (_observedNode != null) {
+      _observedNode!.removeListener(_onObservedFocusChange);
+      _observedNode = null;
+    }
+    if (_listeningHighlightMode) {
+      FocusManager.instance.removeHighlightModeListener(_onHighlightModeChange);
+      _listeningHighlightMode = false;
+    }
+    _hadRecentPointerEvent = false;
+    _suppressRing = false;
+    if (resetOwnedFocus && wasObserving && _ownsFocusNotifier) {
+      _isFocusedNotifier.value = false;
+    }
+  }
+
+  void _teardownInteractiveFocusNode() {
+    if (_ownsFocusNode) {
+      _internalFocusNode?.dispose();
+    }
+    _internalFocusNode = null;
+    _ownsFocusNode = false;
+  }
+
+  void _configureObserveMode({required bool initial}) {
+    _teardownInteractiveFocusNode();
+    _syncNotifiers(initial: initial, observeMode: true);
+    if (!identical(_observedNode, widget.observedFocusNode)) {
+      _observedNode?.removeListener(_onObservedFocusChange);
+      _observedNode = widget.observedFocusNode;
+      _observedNode!.addListener(_onObservedFocusChange);
+      _hadRecentPointerEvent = false;
+      _suppressRing = false;
+      if (!initial) {
+        _onObservedFocusChange();
+      }
+    }
+    if (!_listeningHighlightMode) {
+      FocusManager.instance.addHighlightModeListener(_onHighlightModeChange);
+      _listeningHighlightMode = true;
+    }
+  }
+
+  void _configureInteractiveMode({
+    required bool initial,
+    bool canRequestFocusChanged = false,
+  }) {
+    _teardownObserveMode(resetOwnedFocus: !initial);
+    _syncNotifiers(initial: initial, observeMode: false);
+    _ensureInteractiveActions();
+
+    final extNode = widget.focusNode;
+    if (extNode != null) {
+      final adoptedNew = !identical(_internalFocusNode, extNode);
+      if (adoptedNew) {
+        _teardownInteractiveFocusNode();
+        _internalFocusNode = extNode;
+        _ownsFocusNode = false;
+      }
+      if (adoptedNew || canRequestFocusChanged) {
+        _internalFocusNode!.canRequestFocus = widget.canRequestFocus;
+      }
+    } else if (!_ownsFocusNode || _internalFocusNode == null) {
+      _internalFocusNode = FocusNode(canRequestFocus: widget.canRequestFocus);
+      _ownsFocusNode = true;
+    } else if (canRequestFocusChanged) {
+      _internalFocusNode!.canRequestFocus = widget.canRequestFocus;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (widget._isObserveMode) {
+      // Observe mode: listen to the external FocusNode; no FocusableActionDetector.
+      // We also listen to FocusManager.highlightMode so the ring only shows for
+      // keyboard-driven focus — not mouse clicks. This mirrors iOS 26 behaviour
+      // where text field rings are only visible to keyboard/external-keyboard users.
+      _configureObserveMode(initial: true);
+      return;
+    }
+
+    // Interactive mode.
+    _configureInteractiveMode(initial: true);
   }
 
   /// Up increases and Down decreases; Left and Right follow the reading
@@ -375,29 +476,21 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
     super.didUpdateWidget(oldWidget);
 
     if (widget._isObserveMode) {
-      // Rewire the listener if the caller swapped the focus node.
-      if (oldWidget.observedFocusNode != widget.observedFocusNode) {
-        oldWidget.observedFocusNode!.removeListener(_onObservedFocusChange);
-        widget.observedFocusNode!.addListener(_onObservedFocusChange);
-        _isFocusedNotifier.value = widget.observedFocusNode!.hasFocus;
-      }
+      _configureObserveMode(initial: false);
       return;
     }
 
-    // Interactive mode.
-    if (oldWidget.canRequestFocus != widget.canRequestFocus) {
-      _internalFocusNode!.canRequestFocus = widget.canRequestFocus;
-    }
+    _configureInteractiveMode(
+      initial: false,
+      canRequestFocusChanged:
+          oldWidget.canRequestFocus != widget.canRequestFocus,
+    );
   }
 
   @override
   void dispose() {
-    if (widget._isObserveMode) {
-      widget.observedFocusNode!.removeListener(_onObservedFocusChange);
-      FocusManager.instance.removeHighlightModeListener(_onHighlightModeChange);
-    } else {
-      if (widget.focusNode == null) _internalFocusNode?.dispose();
-    }
+    _teardownObserveMode();
+    _teardownInteractiveFocusNode();
     if (_ownsFocusNotifier) _isFocusedNotifier.dispose();
     if (_ownsHoverNotifier) _isHoveredNotifier.dispose();
     super.dispose();

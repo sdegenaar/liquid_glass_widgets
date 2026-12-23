@@ -118,7 +118,15 @@ class GeometryTransformTrackingLayer extends OffsetLayer {
   GeometryTransformTrackingLayer();
 
   RenderObject? renderObject;
-  RenderObject? ancestor;
+  RenderObject? _ancestor;
+  RenderObject? get ancestor => _ancestor;
+  set ancestor(RenderObject? value) {
+    if (identical(_ancestor, value)) return;
+    _ancestor = value;
+    _lastAncestor = null;
+    _lastTransform = null;
+  }
+
   VoidCallback? onTransformChanged;
 
   /// Brings the render object's last paint up to date with its current
@@ -215,5 +223,17 @@ class GeometryTransformTrackingLayer extends OffsetLayer {
     } else {
       binding.addPostFrameCallback((_) => onTransformChanged?.call());
     }
+  }
+
+  @override
+  void dispose() {
+    renderObject = null;
+    _ancestor = null;
+    _lastAncestor = null;
+    _lastTransform = null;
+    _currentTransform = null;
+    onTransformChanged = null;
+    updateAtComposite = null;
+    super.dispose();
   }
 }

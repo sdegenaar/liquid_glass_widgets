@@ -1054,6 +1054,7 @@ class _GlassPageSlideState extends State<_GlassPageSlide> {
       Animation<double>.fromValueListenable(_squareShadow);
 
   void _setRounded(_GlassPageTransitionClipState clip, bool rounded) {
+    if (!mounted) return;
     if (rounded) {
       _roundedClips.add(clip);
     } else {
@@ -1097,6 +1098,7 @@ class _GlassPageSlideState extends State<_GlassPageSlide> {
 
   @override
   void dispose() {
+    _roundedClips.clear();
     _primary.dispose();
     _secondary.dispose();
     _squareShadow.dispose();
