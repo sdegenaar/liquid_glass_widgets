@@ -434,79 +434,83 @@ void main() {
         final logs = <String>[];
         final prevDebugPrint = debugPrint;
         debugPrint = (message, {wrapWidth}) => logs.add(message ?? '');
-        addTearDown(() => debugPrint = prevDebugPrint);
-
-        await tester.pumpWidget(
-          CupertinoApp(
-            home: GlassAdaptiveScope(
-              key: scopeKey,
-              allowStepUp: true,
-              debugLogDiagnostics: true,
-              onQualityChanged: (from, to) => qualityChanges.add((from, to)),
-              child: Column(
-                children: [
-                  Builder(
-                    builder: (context) {
-                      glassConsumerBuilds++;
-                      GlassAdaptiveScopeData.of(context);
-                      return const SizedBox(height: 10);
-                    },
-                  ),
-                  Builder(
-                    builder: (context) {
-                      frostConsumerBuilds++;
-                      GlassFrostBudget.frostEnabledOf(context);
-                      return const SizedBox(height: 10);
-                    },
-                  ),
-                  const Expanded(
-                    child: GlassScrollEdgeEffect(
-                      style: GlassScrollEdgeStyle.blur,
-                      fadeColor: Color(0xFF112233),
-                      child: SizedBox.expand(),
+        try {
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: GlassAdaptiveScope(
+                key: scopeKey,
+                allowStepUp: true,
+                debugLogDiagnostics: true,
+                onQualityChanged: (from, to) => qualityChanges.add((from, to)),
+                child: Column(
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        glassConsumerBuilds++;
+                        GlassAdaptiveScopeData.of(context);
+                        return const SizedBox(height: 10);
+                      },
                     ),
-                  ),
-                ],
+                    Builder(
+                      builder: (context) {
+                        frostConsumerBuilds++;
+                        GlassFrostBudget.frostEnabledOf(context);
+                        return const SizedBox(height: 10);
+                      },
+                    ),
+                    const Expanded(
+                      child: GlassScrollEdgeEffect(
+                        style: GlassScrollEdgeStyle.blur,
+                        fadeColor: Color(0xFF112233),
+                        child: SizedBox.expand(),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        );
-        await tester.pump();
+          );
+          await tester.pump();
 
-        // ignore: avoid_dynamic_calls
-        final adapter =
-            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
+          // ignore: avoid_dynamic_calls
+          final adapter = (scopeKey.currentState! as dynamic).adapter
+              as GlassQualityAdapter;
 
-        // Warm-up completes cleanly at premium (phase: warmup -> runtime).
-        adapter.simulateFrameTimings(_frames(3, 5000));
-        await tester.pumpAndSettle();
-        expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+          // Warm-up completes cleanly at premium (phase: warmup -> runtime).
+          adapter.simulateFrameTimings(_frames(3, 5000));
+          await tester.pumpAndSettle();
+          expect(find.byType(ProgressiveBlur), findsNWidgets(2));
 
-        // Reset build counters once settled in Phase 3 runtime.
-        final glassBuildsBefore = glassConsumerBuilds;
-        final frostBuildsBefore = frostConsumerBuilds;
+          // Reset build counters once settled in Phase 3 runtime.
+          final glassBuildsBefore = glassConsumerBuilds;
+          final frostBuildsBefore = frostConsumerBuilds;
 
-        // Sustained over-budget frames shed scroll-edge blur ONLY.
-        overBudget(adapter);
-        await tester.pumpAndSettle();
+          // Sustained over-budget frames shed scroll-edge blur ONLY.
+          overBudget(adapter);
+          await tester.pumpAndSettle();
 
-        expect(adapter.currentQuality, GlassQuality.premium);
-        expect(qualityChanges, isEmpty);
-        expect(find.byType(ProgressiveBlur), findsNothing);
-        expect(glassConsumerBuilds, glassBuildsBefore);
-        expect(frostConsumerBuilds, frostBuildsBefore);
-        expect(logs.any((l) => l.contains('scroll-edge blur off')), isTrue);
+          expect(adapter.currentQuality, GlassQuality.premium);
+          expect(qualityChanges, isEmpty);
+          expect(find.byType(ProgressiveBlur), findsNothing);
+          expect(glassConsumerBuilds, glassBuildsBefore);
+          expect(frostConsumerBuilds, frostBuildsBefore);
+          expect(logs.any((l) => l.contains('scroll-edge blur off')), isTrue);
 
-        // Sustained under-budget frames restore scroll-edge blur with zero
-        // rebuilds of sibling glass consumers.
-        underBudget(adapter);
-        await tester.pumpAndSettle();
+          // Sustained under-budget frames restore scroll-edge blur with zero
+          // rebuilds of sibling glass consumers.
+          underBudget(adapter);
+          await tester.pumpAndSettle();
 
-        expect(find.byType(ProgressiveBlur), findsNWidgets(2));
-        expect(qualityChanges, isEmpty);
-        expect(glassConsumerBuilds, glassBuildsBefore);
-        expect(frostConsumerBuilds, frostBuildsBefore);
-        expect(logs.any((l) => l.contains('scroll-edge blur on')), isTrue);
+          expect(find.byType(ProgressiveBlur), findsNWidgets(2));
+          expect(qualityChanges, isEmpty);
+          expect(glassConsumerBuilds, glassBuildsBefore);
+          expect(frostConsumerBuilds, frostBuildsBefore);
+          expect(logs.any((l) => l.contains('scroll-edge blur on')), isTrue);
+        } finally {
+          // Restored inside the test body because Flutter 3.41's binding
+          // verifies debugPrint invariants before addTearDown runs.
+          debugPrint = prevDebugPrint;
+        }
       },
     );
 
