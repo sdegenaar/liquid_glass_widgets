@@ -5,6 +5,10 @@ import 'package:liquid_glass_widgets/widgets/shared/glass_focus_region.dart';
 void main() {
   testWidgets('Focus region test', (tester) async {
     final handle = tester.ensureSemantics();
+    final isFocused = ValueNotifier(false);
+    final isHovered = ValueNotifier(false);
+    addTearDown(isFocused.dispose);
+    addTearDown(isHovered.dispose);
     try {
       await tester.pumpWidget(
         MaterialApp(
@@ -13,8 +17,8 @@ void main() {
               enabled: true,
               isButton: true,
               semanticLabel: 'Semantics A',
-              isFocusedNotifier: ValueNotifier(false),
-              isHoveredNotifier: ValueNotifier(false),
+              isFocusedNotifier: isFocused,
+              isHoveredNotifier: isHovered,
               child: const SizedBox(width: 50, height: 50),
             ),
           ),

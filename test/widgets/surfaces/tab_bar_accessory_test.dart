@@ -184,6 +184,7 @@ void main() {
     testWidgets('provides correct placement and sizes scaffolding',
         (tester) async {
       final scrollController = ScrollController();
+      addTearDown(scrollController.dispose);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(

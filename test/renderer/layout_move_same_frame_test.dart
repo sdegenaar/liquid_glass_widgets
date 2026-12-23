@@ -35,6 +35,7 @@ void main() {
               warmUpMode: GlassWarmUpMode.always,
             ));
         final position = ValueNotifier<Offset>(const Offset(20, 21));
+        addTearDown(position.dispose);
         final boundary = GlobalKey();
         // Built once: moving it relayouts the Positioned, it doesn't rebuild
         // or repaint the glass, so the layers it painted are reused.

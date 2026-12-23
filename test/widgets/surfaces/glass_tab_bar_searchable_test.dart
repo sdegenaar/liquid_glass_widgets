@@ -1544,6 +1544,7 @@ void main() {
         'propagates backgroundQuality to DismissPill when search is active with keyboard',
         (tester) async {
       final searchCtrl = SearchableBottomBarController();
+      addTearDown(searchCtrl.dispose);
 
       await tester.pumpWidget(
         MaterialApp(

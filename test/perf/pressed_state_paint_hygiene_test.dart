@@ -456,6 +456,8 @@ class _AuditPaintingContext extends PaintingContext {
     _canvas.restore();
     return null;
   }
+
+  void finish() => stopRecordingIfNeeded();
 }
 
 _PaintAuditReport _auditPaint(RenderObject root) {
@@ -468,8 +470,13 @@ _PaintAuditReport _auditPaint(RenderObject root) {
       ? const Rect.fromLTWH(0, 0, 1000, 1000)
       : root.paintBounds;
   final context = _AuditPaintingContext(container, bounds, auditCanvas, report);
-  root.paint(context, Offset.zero);
-  recorder.endRecording().dispose();
+  try {
+    root.paint(context, Offset.zero);
+    context.finish();
+  } finally {
+    container.dispose();
+    recorder.endRecording().dispose();
+  }
   return report;
 }
 

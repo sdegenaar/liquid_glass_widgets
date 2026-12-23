@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
 const _screen = Size(390, 844);
@@ -1475,6 +1476,9 @@ void main() {
 
     for (final (mode, detents) in _invalidFittedConfigurations) {
       testWidgets('an embedded sheet rejects $detents in $mode',
+          // Flutter's Element.mount aborts on an AssertionError thrown during
+          // initState without unmounting the partially mounted element subtree.
+          experimentalLeakTesting: LeakTesting.settings.withIgnoredAll(),
           (tester) async {
         _phone(tester);
         await tester.pumpWidget(MaterialApp(

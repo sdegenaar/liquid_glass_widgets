@@ -106,6 +106,7 @@ void main() {
       skip: skip, (tester) async {
     await initialize(tester);
     final outer = ValueNotifier(const LiquidGlassSettings(blur: 8));
+    addTearDown(outer.dispose);
     await tester.pumpWidget(host(ValueListenableBuilder<LiquidGlassSettings>(
       valueListenable: outer,
       builder: (context, settings, child) => GlassContainer(

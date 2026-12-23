@@ -299,6 +299,7 @@ void main() {
       testWidgets('Space key triggers onTap when focused', (tester) async {
         bool tapped = false;
         final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
           createTestApp(
@@ -325,6 +326,7 @@ void main() {
       testWidgets('Enter key triggers onTap when focused', (tester) async {
         bool tapped = false;
         final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
 
         await tester.pumpWidget(
           createTestApp(

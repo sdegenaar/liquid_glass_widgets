@@ -75,6 +75,8 @@ void main() {
         (tester) async {
       final ctrl1 = GlassEditController(initialMode: GlassEditMode.inactive);
       final ctrl2 = GlassEditController(initialMode: GlassEditMode.active);
+      addTearDown(ctrl1.dispose);
+      addTearDown(ctrl2.dispose);
 
       await tester.pumpWidget(
         createTestApp(
@@ -489,6 +491,7 @@ void main() {
     testWidgets('inherits edit mode from ambient GlassEditScope',
         (tester) async {
       final controller = GlassEditController();
+      addTearDown(controller.dispose);
 
       await tester.pumpWidget(
         createTestApp(

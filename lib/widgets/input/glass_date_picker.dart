@@ -493,21 +493,26 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
       return GestureDetector(
         onTap: () => _openCompactModal(context, initialTabIsTime: isTime),
         child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          constraints: const BoxConstraints(minHeight: 36),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             color: pillBg,
           ),
-          alignment: Alignment.center,
-          child: Text(
-            text,
-            textDirection: isTime ? TextDirection.ltr : null,
-            style: TextStyle(
-              fontSize: 17,
-              fontWeight: FontWeight.w400,
-              letterSpacing: -0.4,
-              color: pillTextColor,
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textDirection: isTime ? TextDirection.ltr : null,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w400,
+                letterSpacing: -0.4,
+                color: pillTextColor,
+              ),
             ),
           ),
         ),
@@ -517,12 +522,13 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
     final showDatePill = widget.mode != GlassDatePickerMode.time;
     final showTimePill = widget.mode != GlassDatePickerMode.date;
 
-    return Row(
+    return Wrap(
       key: _compactRowKey,
-      mainAxisSize: MainAxisSize.min,
+      spacing: 4,
+      runSpacing: 4,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         if (showDatePill) pill(_formatDate(_selectedDateTime), isTime: false),
-        if (showDatePill && showTimePill) const SizedBox(width: 4),
         if (showTimePill)
           pill(_formatTime(context, _selectedDateTime), isTime: true),
       ],
