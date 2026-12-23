@@ -195,6 +195,22 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Format check
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Dartdoc validation
+        shell: bash
+        run: |
+          if ! DOC_OUT=$(dart doc --dry-run 2>&1); then
+            echo "$DOC_OUT"
+            exit 1
+          fi
+          echo "$DOC_OUT"
+          if ! echo "$DOC_OUT" | grep -q "Found 0 warnings and 0 errors."; then
+            echo "❌ dart doc reported warnings or errors."
+            exit 1
+          fi
+
       - name: Publish dry-run
         run: dart pub publish --dry-run
 
