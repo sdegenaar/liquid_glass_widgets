@@ -2,6 +2,7 @@
 
 ## Performance & Bug Fixes
 
+- **Engine, renderer, effects, and scope memory & lifecycle reliability fixes:** Eliminates native clip-layer, fragment shader, baked shadow, and captured texture leaks across hoisted glass layers, `LightweightLiquidGlass`, `GlassEffect`, `ProgressiveBlur`, and `GlassContentAwareScope` during quality downgrades, app pause/resume transitions, offscreen culling, and mid-capture unmounts. Also fixes `GlassFocusRegion`, `GlassEditScope`, `GlassMotionScope`, `GlassAdaptiveScope`, and `GlassMaterialize` (`Duration.zero`) lifecycle and listener cleanup when controllers, focus nodes, streams, or configurations change dynamically.
 - **Shed `GlassScrollEdgeStyle.blur` before lowering glass quality in `GlassAdaptiveScope` (#702):** When a visible `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (or `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) is active and raster performance drops, `GlassAdaptiveScope` now switches the edge effect to `.soft` first — keeping `GlassQuality.premium` or `GlassQuality.standard` glass intact when the blur is the bottleneck, preventing `minimal ↔ standard` oscillation on recovery, and allowing blur degradation even when `minQuality: GlassQuality.standard` is set. Screens without `.blur` skip the step with zero overhead, and toggling edge blur rebuilds only the edge overlays.
 
 # 1.32.1

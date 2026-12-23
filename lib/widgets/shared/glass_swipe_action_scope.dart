@@ -110,6 +110,12 @@ class GlassSwipeActionScopeState extends State<GlassSwipeActionScope> {
   }
 
   @override
+  void dispose() {
+    _openRow = null;
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     Widget result = widget.child;
 

@@ -472,8 +472,13 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
 
   void _detachContent(GlobalKey boundaryKey) {
     final removed = _contentKeys.remove(boundaryKey);
-    if (removed && _contentKeys.isNotEmpty) {
+    if (!removed) return;
+    if (_contentKeys.isNotEmpty) {
       requestSample();
+    } else if (_scrollTimer != null) {
+      _scrollTimer!.cancel();
+      _scrollTimer = null;
+      _scrollDirty = false;
     }
   }
 
@@ -504,14 +509,14 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
   }
 
   void _startScrollSampling() {
-    if (_scrollTimer != null) return;
+    if (_scrollTimer != null || _appPaused) return;
     requestSample();
     _scrollTimer = Timer.periodic(
       widget.sampleInterval,
       (_) {
         // Skip redundant GPU→CPU readbacks when the user holds a drag still
         // without changing scroll offset since the previous sample.
-        if (_scrollDirty) unawaited(_sample());
+        if (_scrollDirty && !_appPaused) unawaited(_sample());
       },
     );
   }
@@ -631,14 +636,21 @@ class GlassContentAwareScopeState extends State<GlassContentAwareScope>
         image = await boundary.toImage(pixelRatio: pixelRatio);
         captureOrigin = Offset.zero;
       }
-      final width = image.width;
-      final height = image.height;
-      _lastSampleImageSize = Size(width.toDouble(), height.toDouble());
-      final byteData =
-          await image.toByteData(format: ui.ImageByteFormat.rawRgba);
-      image.dispose();
-      if (!mounted || byteData == null) return;
-      final rgba = byteData.buffer.asUint8List();
+      late final int width;
+      late final int height;
+      Uint8List? rgba;
+      try {
+        if (!mounted) return;
+        width = image.width;
+        height = image.height;
+        _lastSampleImageSize = Size(width.toDouble(), height.toDouble());
+        final byteData =
+            await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        rgba = byteData?.buffer.asUint8List();
+      } finally {
+        image.dispose();
+      }
+      if (!mounted || rgba == null) return;
       final background = widget.backgroundColor ??
           (MediaQuery.maybePlatformBrightnessOf(context) == Brightness.dark
               // Whitelisted: Raw black/white used for contrast detection math, not theming.
@@ -991,6 +1003,7 @@ class _GlassContentAwareBrightnessState
   }
 
   void _onOverrideChanged() {
+    if (!mounted || !_initialized) return;
     _setBrightness(widget.brightnessOverride!.value);
   }
 
@@ -998,6 +1011,7 @@ class _GlassContentAwareBrightnessState
     if (brightness == _brightness) return;
     _brightness = brightness;
     widget.onBrightnessChanged?.call(brightness);
+    if (!mounted) return;
     final duration = widget.flipDuration ??
         _scope?.widget.flipDuration ??
         _kDefaultFlipDuration;
