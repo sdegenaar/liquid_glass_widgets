@@ -2,6 +2,7 @@
 
 ## Performance & Bug Fixes
 
+- **Sheet, navigation surface, and tab bar resource & lifecycle leak fixes:** Cached and disposed `GlassSheet.show`'s slide transition curve and hardened `GlassModalSheet` morph/fitted-detent teardown; evicted popped routes and unmounted navigators from `GlassNavigationHistoryObserver`, stopped active transition animations and restored pinned bars cleanly when toggling `GlassNavigationShell.enabled` or removing routes mid-transition, and released `GlassScrollEdgeEffect`'s captured background image as soon as both edges are disabled; fixed `GlassTabBar.searchable` controller/focus swaps, auto-focus timer cancellation, and external controller remounting, preserved shared `GlassTabBarMinimizeController` attachment across overlapping bar transitions, and cancelled vertical tab bar hold timers on release.
 - **Shed `GlassScrollEdgeStyle.blur` before lowering glass quality in `GlassAdaptiveScope` (#702):** When a visible `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (or `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) is active and raster performance drops, `GlassAdaptiveScope` now switches the edge effect to `.soft` first — keeping `GlassQuality.premium` or `GlassQuality.standard` glass intact when the blur is the bottleneck, preventing `minimal ↔ standard` oscillation on recovery, and allowing blur degradation even when `minQuality: GlassQuality.standard` is set. Screens without `.blur` skip the step with zero overhead, and toggling edge blur rebuilds only the edge overlays.
 
 # 1.32.1
