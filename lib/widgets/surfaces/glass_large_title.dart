@@ -434,9 +434,12 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
     }
   }
 
+  bool _reduceMotion = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     final bar = GlassVerticalBar.maybeOf(context);
     if (bar == _bar) return;
     // Moving in or out of the strip changes what the collapse measures, and
@@ -473,13 +476,12 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
         _handoverFade.stop();
         _handoverFade.value = next ? 0.0 : 1.0;
       } else {
-        final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
         _handoverFade.animateTo(
           next ? 0.0 : 1.0,
-          duration: reduceMotion
+          duration: _reduceMotion
               ? GlassDefaults.animationDurationFast
               : largeTitleHandoverFadeDuration,
-          curve: reduceMotion ? Curves.easeOut : Curves.easeInOut,
+          curve: _reduceMotion ? Curves.easeOut : Curves.easeInOut,
         );
       }
     }
