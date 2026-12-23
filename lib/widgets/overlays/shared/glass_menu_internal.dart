@@ -64,6 +64,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   Offset _swipeStartPosition = Offset.zero;
   bool _swipeArmed = false;
   bool _openedOnPointerDown = false;
+  Timer? _closeDelayTimer;
   final GlobalKey _menuContentKey = GlobalKey();
   final GlassMenuGlideRegistry _glideRegistry = GlassMenuGlideRegistry();
 
@@ -308,8 +309,14 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   List<ModalRoute<dynamic>> _routes = const <ModalRoute<dynamic>>[];
 
+  void _cancelCloseDelayTimer() {
+    _closeDelayTimer?.cancel();
+    _closeDelayTimer = null;
+  }
+
   @override
   void dispose() {
+    _cancelCloseDelayTimer();
     _clearItemHeightCache();
     _removeRouteListeners();
     _routes = const [];
@@ -415,6 +422,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       return;
     }
     final wasClosing = _morphController.isClosing;
+    _cancelCloseDelayTimer();
     if (_overlayController.isShowing) {
       _overlayController.hide();
     }
@@ -840,6 +848,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _openMenu() {
+    _cancelCloseDelayTimer();
     _clearItemHeightCache();
     _updateRouteListener();
     // Capture geometry and screen position for morphing
@@ -1711,6 +1720,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   void _closeMenu() {
+    _cancelCloseDelayTimer();
     if (!_overlayController.isShowing || _morphController.isClosing) return;
     final bool hasPrevPlatter = _morphController.isShowing &&
         _lastPlatterRect != null &&
@@ -1997,7 +2007,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     if (delay == null || delay == Duration.zero) {
       _closeMenu();
     } else {
-      Future.delayed(delay, () {
+      _cancelCloseDelayTimer();
+      _closeDelayTimer = Timer(delay, () {
+        _closeDelayTimer = null;
         if (mounted) _closeMenu();
       });
     }

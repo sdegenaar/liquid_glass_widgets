@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/renderer/glass_backdrop_group.dart';
@@ -345,8 +347,14 @@ class GlassFullScreenCover extends StatefulWidget {
 
 class _GlassFullScreenCoverState extends State<GlassFullScreenCover>
     with SingleTickerProviderStateMixin {
+  static const Duration _kSpringBackDuration = Duration(milliseconds: 300);
+
   late final AnimationController _dragController;
   double _dragOffset = 0.0;
+  double _dragAnimBegin = 0.0;
+  double _dragAnimEnd = 0.0;
+  Curve _dragAnimCurve = Curves.easeOutCubic;
+  bool _isDismissAnimating = false;
   bool _thresholdCrossed = false;
 
   @override
@@ -354,18 +362,51 @@ class _GlassFullScreenCoverState extends State<GlassFullScreenCover>
     super.initState();
     _dragController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 300),
-    );
+      duration: _kSpringBackDuration,
+    )
+      ..addListener(_handleDragAnimationTick)
+      ..addStatusListener(_handleDragAnimationStatus);
   }
 
   @override
   void dispose() {
-    _dragController.dispose();
+    _dragController
+      ..removeListener(_handleDragAnimationTick)
+      ..removeStatusListener(_handleDragAnimationStatus)
+      ..dispose();
     super.dispose();
+  }
+
+  void _handleDragAnimationTick() {
+    if (!mounted) return;
+    final t = _dragAnimCurve.transform(_dragController.value);
+    setState(() {
+      _dragOffset = lerpDouble(_dragAnimBegin, _dragAnimEnd, t)!;
+    });
+  }
+
+  void _handleDragAnimationStatus(AnimationStatus status) {
+    if (status != AnimationStatus.completed || !mounted) return;
+    if (_isDismissAnimating) {
+      _isDismissAnimating = false;
+      widget.onDismiss?.call();
+      if (mounted) {
+        Navigator.of(context).maybePop();
+      }
+    } else {
+      setState(() {
+        _dragOffset = 0.0;
+      });
+    }
   }
 
   void _handleVerticalDragUpdate(DragUpdateDetails details) {
     if (!widget.enableSwipeToDismiss) return;
+
+    if (_dragController.isAnimating) {
+      _dragController.stop();
+      _isDismissAnimating = false;
+    }
 
     final dy = details.delta.dy;
     double newOffset = _dragOffset + dy;
@@ -410,26 +451,13 @@ class _GlassFullScreenCoverState extends State<GlassFullScreenCover>
     final startY = _dragOffset;
     if (startY == 0.0) return;
 
-    final animation = Tween<double>(begin: startY, end: 0.0).animate(
-      CurvedAnimation(
-        parent: _dragController,
-        curve: Curves.easeOutCubic,
-      ),
-    );
-
-    void listener() {
-      setState(() {
-        _dragOffset = animation.value;
-      });
-    }
-
-    animation.addListener(listener);
-    _dragController.forward(from: 0.0).then((_) {
-      animation.removeListener(listener);
-      setState(() {
-        _dragOffset = 0.0;
-      });
-    });
+    _isDismissAnimating = false;
+    _dragAnimBegin = startY;
+    _dragAnimEnd = 0.0;
+    _dragAnimCurve = Curves.easeOutCubic;
+    _dragController
+      ..duration = _kSpringBackDuration
+      ..forward(from: 0.0);
   }
 
   void _dismissWithAnimation(double velocity) {
@@ -440,29 +468,13 @@ class _GlassFullScreenCoverState extends State<GlassFullScreenCover>
         ? (remainingDistance / velocity * 1000).clamp(120.0, 320.0).toInt()
         : 250;
 
-    final animation =
-        Tween<double>(begin: _dragOffset, end: screenHeight).animate(
-      CurvedAnimation(
-        parent: _dragController,
-        curve: Curves.easeInCubic,
-      ),
-    );
-
-    void listener() {
-      setState(() {
-        _dragOffset = animation.value;
-      });
-    }
-
-    animation.addListener(listener);
-    _dragController.duration = Duration(milliseconds: durationMs);
-    _dragController.forward(from: 0.0).then((_) {
-      animation.removeListener(listener);
-      widget.onDismiss?.call();
-      if (mounted) {
-        Navigator.of(context).maybePop();
-      }
-    });
+    _isDismissAnimating = true;
+    _dragAnimBegin = _dragOffset;
+    _dragAnimEnd = screenHeight;
+    _dragAnimCurve = Curves.easeInCubic;
+    _dragController
+      ..duration = Duration(milliseconds: durationMs)
+      ..forward(from: 0.0);
   }
 
   @override
@@ -583,6 +595,8 @@ class _GlassFullScreenCoverRoute<T> extends PageRoute<T> {
     return capturedThemes.wrap(builder(context));
   }
 
+  CurvedAnimation? _slideCurve;
+
   @override
   Widget buildTransitions(
     BuildContext context,
@@ -590,19 +604,29 @@ class _GlassFullScreenCoverRoute<T> extends PageRoute<T> {
     Animation<double> secondaryAnimation,
     Widget child,
   ) {
-    final curvedAnimation = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
+    if (_slideCurve == null || _slideCurve!.parent != animation) {
+      _slideCurve?.dispose();
+      _slideCurve = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+    }
 
     return SlideTransition(
       position: Tween<Offset>(
         begin: const Offset(0.0, 1.0),
         end: Offset.zero,
-      ).animate(curvedAnimation),
+      ).animate(_slideCurve!),
       child: child,
     );
+  }
+
+  @override
+  void dispose() {
+    _slideCurve?.dispose();
+    _slideCurve = null;
+    super.dispose();
   }
 }
 
@@ -674,6 +698,7 @@ class _GlassFullScreenCoverHost extends StatefulWidget {
 
 class _GlassFullScreenCoverHostState extends State<_GlassFullScreenCoverHost> {
   Route<dynamic>? _activeRoute;
+  NavigatorState? _navigator;
 
   @override
   void initState() {
@@ -693,8 +718,24 @@ class _GlassFullScreenCoverHostState extends State<_GlassFullScreenCoverHost> {
     }
   }
 
+  @override
+  void dispose() {
+    final route = _activeRoute;
+    final navigator = _navigator;
+    _activeRoute = null;
+    _navigator = null;
+    if (route != null && route.isActive && navigator != null) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (navigator.mounted && route.isActive) {
+          navigator.removeRoute(route);
+        }
+      });
+    }
+    super.dispose();
+  }
+
   void _present() {
-    if (!mounted || _activeRoute != null) return;
+    if (!mounted || !widget.isPresented || _activeRoute != null) return;
 
     final navigator = Navigator.of(context, rootNavigator: true);
     final capturedThemes = CapturedModalThemes.capture(
@@ -713,27 +754,33 @@ class _GlassFullScreenCoverHostState extends State<_GlassFullScreenCoverHost> {
           dismissThreshold: widget.dismissThreshold,
           settings: widget.settings,
           quality: widget.quality,
-          onDismiss: () {
-            widget.onDismiss?.call();
-          },
           child: contentWidget,
         );
       },
     );
 
     _activeRoute = route;
+    _navigator = navigator;
     navigator.push(route).then((_) {
       if (_activeRoute == route) {
         _activeRoute = null;
-        widget.onDismiss?.call();
+        _navigator = null;
+        if (mounted) widget.onDismiss?.call();
       }
     });
   }
 
   void _dismiss() {
-    if (_activeRoute != null && _activeRoute!.isActive) {
-      Navigator.of(context, rootNavigator: true).removeRoute(_activeRoute!);
-      _activeRoute = null;
+    final route = _activeRoute;
+    final navigator = _navigator;
+    _activeRoute = null;
+    _navigator = null;
+    if (route != null && route.isActive) {
+      if (navigator != null && navigator.mounted) {
+        navigator.removeRoute(route);
+      } else if (mounted) {
+        Navigator.of(context, rootNavigator: true).removeRoute(route);
+      }
     }
   }
 

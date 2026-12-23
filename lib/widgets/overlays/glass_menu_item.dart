@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'package:flutter/cupertino.dart';
 import '../../theme/glass_theme.dart';
 import '../../types/glass_style.dart';
@@ -283,12 +284,23 @@ class _GlassMenuItemState extends State<GlassMenuItem>
     with GlassInteractionStateMixin {
   // Interaction state (isPressed, isFocused, isHovered, allInteraction)
   // is provided by GlassInteractionStateMixin.
+  Timer? _keyboardPressTimer;
+
+  @override
+  void dispose() {
+    _keyboardPressTimer?.cancel();
+    _keyboardPressTimer = null;
+    super.dispose();
+  }
 
   void _handleKeyboardActivate() {
     if (!mounted || !widget.enabled) return;
     isPressed.value = true;
     widget.onTap();
-    Future.delayed(const Duration(milliseconds: 100), () {
+    if (!mounted) return;
+    _keyboardPressTimer?.cancel();
+    _keyboardPressTimer = Timer(const Duration(milliseconds: 100), () {
+      _keyboardPressTimer = null;
       if (mounted) isPressed.value = false;
     });
   }
