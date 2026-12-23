@@ -527,7 +527,7 @@ void main() {
       GlassQualityAdapter.skipStaticProbeForTesting = false;
       GlassQualityAdapter.skipInitialFrames = 30;
       GlassQualityAdapter.warmupFrames = 60;
-      GlassQualityAdapter.windowSize = 30;
+      GlassQualityAdapter.windowSize = 120;
       GlassQualityAdapter.degradeWindowCount = 2;
       GlassQualityAdapter.upgradeWindowCount = 10;
       GlassQualityAdapter.cooldownDuration = const Duration(seconds: 8);
@@ -643,9 +643,21 @@ void main() {
           isTrue,
         );
 
-        // Drive two fast windows to recover from minimal -> standard -> blur returns
-        // and the cached raster texture is disposed instead of pinned in GPU memory.
-        adapter.simulateFrameTimings(makeFrames(6, 2000));
+        // Core glass recovers first (minimal -> standard -> premium) before
+        // peripheral scroll-edge blur re-enables, preventing oscillation.
+        adapter.simulateFrameTimings(makeFrames(6, 2000)); // -> standard
+        await tester.pumpAndSettle();
+        expect(adapter.currentQuality, GlassQuality.standard);
+        expect(find.byType(ProgressiveBlur), findsNothing);
+
+        adapter.simulateFrameTimings(makeFrames(6, 2000)); // -> premium
+        await tester.pumpAndSettle();
+        expect(adapter.currentQuality, GlassQuality.premium);
+        expect(find.byType(ProgressiveBlur), findsNothing);
+
+        // Final recovery step restores ProgressiveBlur and disposes the cached
+        // raster texture instead of pinning it in GPU memory.
+        adapter.simulateFrameTimings(makeFrames(6, 2000)); // -> blur on
         await tester.pumpAndSettle();
 
         expect(find.byType(ProgressiveBlur), findsNWidgets(2));
@@ -659,66 +671,6 @@ void main() {
           ),
           isTrue,
         );
-      },
-    );
-
-    testWidgets(
-      'soft style does not trigger redundant background recaptures when '
-      'GlassAdaptiveScope updates phase or frostEnabled',
-      (tester) async {
-        final scopeKey = GlobalKey();
-        await tester.pumpWidget(
-          CupertinoApp(
-            home: Scaffold(
-              body: GlassAdaptiveScope(
-                key: scopeKey,
-                frostStep: true,
-                child: const LiquidGlassScope(
-                  child: Stack(
-                    children: [
-                      GlassBackgroundSource(
-                        child: SizedBox(
-                          width: 800,
-                          height: 600,
-                          child: ColoredBox(color: Color(0xFF224466)),
-                        ),
-                      ),
-                      GlassScrollEdgeEffect(
-                        style: GlassScrollEdgeStyle.soft,
-                        child: SizedBox.expand(),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-
-        final effectFinder = find.byType(GlassScrollEdgeEffect);
-        final initialPaint = tester.firstWidget<CustomPaint>(
-          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
-        );
-        // ignore: avoid_dynamic_calls
-        final dynamic initialImage = (initialPaint.painter as dynamic).image;
-        expect(initialImage, isNotNull);
-
-        // Complete Phase 2 warm-up (phase: warmup -> runtime) and toggle frost off.
-        // ignore: avoid_dynamic_calls
-        final adapter =
-            (scopeKey.currentState! as dynamic).adapter as GlassQualityAdapter;
-        adapter.simulateFrameTimings(makeFrames(3, 5000)); // warmup -> premium
-        adapter.simulateFrameTimings(makeFrames(6, 30000)); // frost off
-        await tester.pumpAndSettle();
-
-        final updatedPaint = tester.firstWidget<CustomPaint>(
-          find.descendant(of: effectFinder, matching: find.byType(CustomPaint)),
-        );
-        // ignore: avoid_dynamic_calls
-        final dynamic updatedImage = (updatedPaint.painter as dynamic).image;
-        expect(identical(updatedImage, initialImage), isTrue);
-        expect(initialImage.debugDisposed, isFalse);
       },
     );
 

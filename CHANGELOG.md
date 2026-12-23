@@ -1,3 +1,9 @@
+# Unreleased
+
+## Performance & Bug Fixes
+
+- **Shed `GlassScrollEdgeStyle.blur` before lowering glass quality in `GlassAdaptiveScope` (#702):** When a visible `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (or `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) is active and raster performance drops, `GlassAdaptiveScope` now switches the edge effect to `.soft` first — keeping `GlassQuality.premium` or `GlassQuality.standard` glass intact when the blur is the bottleneck, preventing `minimal ↔ standard` oscillation on recovery, and allowing blur degradation even when `minQuality: GlassQuality.standard` is set. Screens without `.blur` skip the step with zero overhead, and toggling edge blur rebuilds only the edge overlays.
+
 # 1.32.1
 
 Calibrates iOS 27 regular and clear rim refraction and iOS 26 clarity, dome refraction, and tone against live UIKit, removes a redundant Dark Mode backdrop pass, fixes `GlassAdaptiveScope` recovery after display refresh-rate changes, and fixes `GlassTextMagnifier` builds on Flutter forks that extend `TargetPlatform`.
