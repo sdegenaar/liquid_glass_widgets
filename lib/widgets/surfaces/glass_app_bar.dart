@@ -827,6 +827,7 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
 
   late bool _visible;
   late final AnimationController _anim;
+  bool _reduceMotion = false;
 
   @override
   void initState() {
@@ -840,6 +841,12 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
       value: _visible ? 1.0 : 0.0,
     );
     widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
   }
 
   @override
@@ -881,8 +888,7 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
     // with GlassLargeTitle holds on the exact threshold-crossing frame.
     setState(() {});
     final target = next ? 1.0 : 0.0;
-    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
-    if (reduceMotion) {
+    if (_reduceMotion) {
       _anim.value = start.clamp(0.0, 1.0);
       _anim.animateTo(
         target,

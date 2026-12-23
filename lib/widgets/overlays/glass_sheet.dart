@@ -337,20 +337,19 @@ class GlassSheet extends StatefulWidget {
             ? GlassDefaults.barrierColor
             : const Color(0x24000000));
 
-    return showGeneralDialog<T>(
-      context: context,
+    late final _GlassSheetRoute<T> route;
+    route = _GlassSheetRoute<T>(
       barrierDismissible: isDismissible,
       barrierLabel: 'Dismiss',
       barrierColor: effectiveBarrierColor,
-      useRootNavigator: useRootNavigator,
       transitionDuration: const Duration(milliseconds: 350),
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return SlideTransition(
           position: Tween<Offset>(
             begin: const Offset(0, 1),
             end: Offset.zero,
-          ).animate(CurvedAnimation(
-            parent: animation,
+          ).animate(route.slideCurve(
+            animation,
             curve: Curves.easeOutCubic,
             reverseCurve: Curves.easeInCubic,
           )),
@@ -399,10 +398,52 @@ class GlassSheet extends StatefulWidget {
         return capturedThemes.wrap(dialog);
       },
     );
+
+    return Navigator.of(context, rootNavigator: useRootNavigator)
+        .push<T>(route);
   }
 
   @override
   State<GlassSheet> createState() => _GlassSheetState();
+}
+
+/// Dialog route for [GlassSheet.show] that caches and disposes its slide
+/// [CurvedAnimation] with the route instead of allocating a new curve on every
+/// transition build.
+class _GlassSheetRoute<T> extends RawDialogRoute<T> {
+  _GlassSheetRoute({
+    required super.pageBuilder,
+    super.barrierDismissible,
+    super.barrierColor,
+    super.barrierLabel,
+    super.transitionDuration,
+    super.transitionBuilder,
+  });
+
+  CurvedAnimation? _slideCurve;
+
+  CurvedAnimation slideCurve(
+    Animation<double> parent, {
+    required Curve curve,
+    Curve? reverseCurve,
+  }) {
+    if (_slideCurve == null || _slideCurve!.parent != parent) {
+      _slideCurve?.dispose();
+      _slideCurve = CurvedAnimation(
+        parent: parent,
+        curve: curve,
+        reverseCurve: reverseCurve,
+      );
+    }
+    return _slideCurve!;
+  }
+
+  @override
+  void dispose() {
+    _slideCurve?.dispose();
+    _slideCurve = null;
+    super.dispose();
+  }
 }
 
 /// Wraps a sheet child with vertical drag-to-dismiss behaviour.
@@ -425,13 +466,15 @@ class _DismissibleSheetWrapper extends StatefulWidget {
 class _DismissibleSheetWrapperState extends State<_DismissibleSheetWrapper> {
   double _dragOffset = 0;
   bool _isDragging = false;
+  bool _isDismissing = false;
 
   void _onDragStart(DragStartDetails details) {
+    if (_isDismissing) return;
     _isDragging = true;
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    if (!_isDragging) return;
+    if (!_isDragging || _isDismissing) return;
     setState(() {
       // Only allow downward dragging (positive offset).
       _dragOffset =
@@ -440,14 +483,24 @@ class _DismissibleSheetWrapperState extends State<_DismissibleSheetWrapper> {
   }
 
   void _onDragEnd(DragEndDetails details) {
+    if (!_isDragging || _isDismissing) return;
     _isDragging = false;
     final velocity = details.primaryVelocity ?? 0;
     // Dismiss if dragged past 25% of the sheet height or flung downward.
     final renderBox = context.findRenderObject() as RenderBox?;
     final threshold = (renderBox?.size.height ?? 300) * 0.25;
     if (_dragOffset > threshold || velocity > 500) {
+      _isDismissing = true;
       Navigator.of(context).pop();
     } else {
+      setState(() => _dragOffset = 0);
+    }
+  }
+
+  void _onDragCancel() {
+    if (!_isDragging) return;
+    _isDragging = false;
+    if (_dragOffset != 0) {
       setState(() => _dragOffset = 0);
     }
   }
@@ -460,6 +513,7 @@ class _DismissibleSheetWrapperState extends State<_DismissibleSheetWrapper> {
         onVerticalDragStart: _onDragStart,
         onVerticalDragUpdate: _onDragUpdate,
         onVerticalDragEnd: _onDragEnd,
+        onVerticalDragCancel: _onDragCancel,
         child: AnimatedContainer(
           duration:
               _isDragging ? Duration.zero : const Duration(milliseconds: 250),

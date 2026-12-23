@@ -217,10 +217,15 @@ class GlassToast extends StatefulWidget {
       from: context,
       to: overlayState.context,
     );
-    late OverlayEntry overlayEntry;
+    late final OverlayEntry overlayEntry;
+    var disposed = false;
 
-    void removeEntry() {
-      overlayEntry.remove();
+    void disposeEntry() {
+      if (disposed) return;
+      disposed = true;
+      overlayEntry
+        ..remove()
+        ..dispose();
     }
 
     overlayEntry = OverlayEntry(
@@ -235,14 +240,14 @@ class GlassToast extends StatefulWidget {
           dismissible: dismissible,
           settings: settings,
           quality: quality,
-          onDismissed: removeEntry,
+          onDismissed: disposeEntry,
         ),
       ),
     );
 
     overlayState.insert(overlayEntry);
 
-    return removeEntry;
+    return disposeEntry;
   }
 
   @override
@@ -454,6 +459,7 @@ class _GlassToastOverlayState extends State<_GlassToastOverlay>
   late CurvedAnimation _fadeCurve;
   late Animation<double> _fadeAnimation;
   Timer? _dismissTimer;
+  bool _isDismissing = false;
 
   static const Animation<Offset> _noSlide =
       AlwaysStoppedAnimation<Offset>(Offset.zero);
@@ -512,17 +518,33 @@ class _GlassToastOverlayState extends State<_GlassToastOverlay>
   }
 
   Future<void> _dismiss() async {
+    if (_isDismissing || !mounted) return;
+    _isDismissing = true;
     _dismissTimer?.cancel();
+    _dismissTimer = null;
     await _controller.reverse();
+    if (!mounted) return;
+    widget.onDismissed();
+  }
+
+  void _dismissImmediate() {
+    if (_isDismissing) return;
+    _isDismissing = true;
+    _dismissTimer?.cancel();
+    _dismissTimer = null;
     widget.onDismissed();
   }
 
   @override
   void dispose() {
     _dismissTimer?.cancel();
+    _dismissTimer = null;
     _slideCurve.dispose();
     _fadeCurve.dispose();
     _controller.dispose();
+    // Ensure the owning OverlayEntry is removed and disposed if the host
+    // Overlay tears down while the toast is still visible.
+    widget.onDismissed();
     super.dispose();
   }
 
@@ -550,7 +572,7 @@ class _GlassToastOverlayState extends State<_GlassToastOverlay>
       toast = Dismissible(
         key: const Key('glass_toast_dismissible'),
         direction: _getDismissDirection(),
-        onDismissed: (_) => _dismiss(),
+        onDismissed: (_) => _dismissImmediate(),
         // The swipe has no meaning to a screen reader; the same dismissal is
         // offered to it as a semantic action. Pointer users get the timer.
         child: Semantics(container: true, onDismiss: _dismiss, child: toast),

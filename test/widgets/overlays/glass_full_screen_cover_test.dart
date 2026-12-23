@@ -426,14 +426,14 @@ void main() {
     testWidgets(
         'declarative glassFullScreenCover with onDismiss in dark mode dismisses via swipe',
         (tester) async {
-      bool dismissed = false;
+      int dismissCount = 0;
       await tester.pumpWidget(
         CupertinoApp(
           theme: const CupertinoThemeData(brightness: Brightness.dark),
           home: CupertinoPageScaffold(
             child: const Text('Main Screen').glassFullScreenCover(
               isPresented: true,
-              onDismiss: () => dismissed = true,
+              onDismiss: () => dismissCount++,
               content: (context) => const Text('Swipable Content'),
             ),
           ),
@@ -448,7 +448,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Swipable Content'), findsNothing);
-      expect(dismissed, isTrue);
+      expect(dismissCount, 1);
     });
 
     testWidgets(

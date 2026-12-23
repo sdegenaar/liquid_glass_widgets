@@ -207,9 +207,25 @@ class GlassNavigationHistoryObserver extends NavigatorObserver {
   void removeHistoryListener(VoidCallback listener) =>
       _listeners.remove(listener);
 
+  void _pruneInactive() {
+    _stacks.removeWhere((nav, stack) {
+      if (!nav.mounted) return true;
+      stack.removeWhere((route) => !route.isActive);
+      return stack.isEmpty;
+    });
+    _routeTitles.removeWhere(
+      (route, _) => !route.isActive || !(route.navigator?.mounted ?? false),
+    );
+  }
+
   /// Records or clears a plain-text title associated with [route] (for example
   /// from `GlassNavigationTitleScope` / `.navigationTitle(...)`).
   void setRouteTitle(Route<dynamic> route, String? title) {
+    _pruneInactive();
+    if (!route.isActive || !(route.navigator?.mounted ?? false)) {
+      if (_routeTitles.remove(route) != null) _notify();
+      return;
+    }
     final trimmed = title?.trim();
     if (trimmed == null || trimmed.isEmpty) {
       if (_routeTitles.remove(route) != null) _notify();
@@ -221,11 +237,15 @@ class GlassNavigationHistoryObserver extends NavigatorObserver {
   }
 
   /// Returns the recorded title for [route], if any.
-  String? titleFor(Route<dynamic> route) => _routeTitles[route];
+  String? titleFor(Route<dynamic> route) {
+    _pruneInactive();
+    return _routeTitles[route];
+  }
 
   /// Returns the active ancestor routes beneath [route] in its [Navigator],
   /// ordered nearest ancestor first.
   List<ModalRoute<dynamic>> ancestorsOf(ModalRoute<dynamic> route) {
+    _pruneInactive();
     final nav = route.navigator;
     if (nav == null) return const <ModalRoute<dynamic>>[];
     final stack = _stacks[nav];
@@ -240,6 +260,7 @@ class GlassNavigationHistoryObserver extends NavigatorObserver {
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    _pruneInactive();
     final nav = route.navigator ?? navigator;
     if (nav == null || !_tracks(route)) return;
     final modal = route as ModalRoute<dynamic>;
@@ -282,6 +303,7 @@ class GlassNavigationHistoryObserver extends NavigatorObserver {
         }
       }
     }
+    _pruneInactive();
     if (removedRoute || removedTitle) _notify();
   }
 
@@ -292,6 +314,7 @@ class GlassNavigationHistoryObserver extends NavigatorObserver {
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
+    _pruneInactive();
     final removedTitle =
         oldRoute != null && _routeTitles.remove(oldRoute) != null;
     final nav = newRoute?.navigator ?? oldRoute?.navigator ?? navigator;
@@ -624,7 +647,15 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
       ..addListener(_tick.notify)
       // The frame the run ends is the frame the chrome settles.
       ..addStatusListener((status) {
-        if (status == AnimationStatus.completed) _scheduleNotify();
+        if (status == AnimationStatus.completed) {
+          final routeStatus = _clockRoute?.animation?.status;
+          if (routeStatus != AnimationStatus.forward &&
+              routeStatus != AnimationStatus.reverse) {
+            _clockRoute = null;
+            _clockStatus = null;
+          }
+          _scheduleNotify();
+        }
       });
     VerticalBarRegions.instance.addListener(_onVerticalBarRegions);
     VerticalBarRegions.instance.edge.addListener(_onVerticalBarRegions);
@@ -634,13 +665,31 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   @override
   void didUpdateWidget(covariant GlassNavigationShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    var shouldNotify = false;
+    if (oldWidget.enabled != widget.enabled) {
+      if (!widget.enabled) {
+        _commitExit.stop();
+        _commitExit.reset();
+        _commitExitSnapshot = null;
+        _clock.stop();
+        _clockRoute = null;
+        _clockStatus = null;
+        _clockPending = false;
+        _clearGestureHold();
+        _dropSheetHold();
+      }
+      shouldNotify = true;
+    }
     if (oldWidget.historyObserver != widget.historyObserver) {
       oldWidget.historyObserver?.removeHistoryListener(_scheduleNotify);
       widget.historyObserver?.addHistoryListener(_scheduleNotify);
-      _scheduleNotify();
+      shouldNotify = true;
     } else if (oldWidget.enableBackButtonHistoryMenu !=
             widget.enableBackButtonHistoryMenu ||
         oldWidget.backHistoryTitleBuilder != widget.backHistoryTitleBuilder) {
+      shouldNotify = true;
+    }
+    if (shouldNotify) {
       _scheduleNotify();
     }
   }
@@ -673,6 +722,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     final supported = debugPinningSupported ?? true;
     if (supported != _pinningSupported) {
       _pinningSupported = supported;
+      _scheduleNotify();
     }
   }
 
@@ -735,7 +785,12 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     _unlisten(route.secondaryAnimation);
     final listener = _clockListeners.remove(route);
     if (listener != null) route.animation?.removeStatusListener(listener);
-    if (identical(_clockRoute, route)) _clockRoute = null;
+    if (identical(_clockRoute, route)) {
+      _clock.stop();
+      _clockRoute = null;
+      _clockStatus = null;
+      _clockPending = false;
+    }
     _scheduleNotify();
   }
 
@@ -870,6 +925,12 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   void _onRouteStatus(ModalRoute<dynamic> route, AnimationStatus status) {
     if (status != AnimationStatus.forward &&
         status != AnimationStatus.reverse) {
+      if (identical(_clockRoute, route) &&
+          !_clock.isAnimating &&
+          !_clockPending) {
+        _clockRoute = null;
+        _clockStatus = null;
+      }
       return;
     }
     if (route.navigator?.userGestureInProgress ?? false) return;
@@ -952,6 +1013,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   /// would mutate the tree mid-frame. This mirrors the deferral used by the
   /// modal sheet morph's anchor.
   void _scheduleNotify() {
+    if (!mounted) return;
     _cachedOrderedEntries = null;
     final phase = WidgetsBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks ||
@@ -1553,7 +1615,10 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     if (_verticalBarBottom.remove(owner) != null) _scheduleNotify();
   }
 
-  void _onVerticalBarRegions() => setState(() {});
+  void _onVerticalBarRegions() {
+    if (!mounted) return;
+    setState(() {});
+  }
 
   /// The strip this shell's bars lay out in, or null where they are
   /// horizontal.
@@ -1635,6 +1700,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     final verticalBar = _verticalBar = _resolveVerticalBar(context);
     return _GlassNavigationShellScope(
       state: this,
+      isActive: isActive,
       child: Stack(
         children: [
           GlassVerticalBar(
@@ -1703,14 +1769,16 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
 class _GlassNavigationShellScope extends InheritedWidget {
   const _GlassNavigationShellScope({
     required this.state,
+    required this.isActive,
     required super.child,
   });
 
   final GlassNavigationShellState state;
+  final bool isActive;
 
   @override
   bool updateShouldNotify(_GlassNavigationShellScope oldWidget) =>
-      state != oldWidget.state;
+      state != oldWidget.state || isActive != oldWidget.isActive;
 }
 
 /// A capsule kept hoisted through the sheet presented out of it.

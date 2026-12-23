@@ -1012,6 +1012,36 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
   }
 
   @override
+  void didUpdateWidget(covariant GlassSheetMorphPresenter oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.routeAnimation != widget.routeAnimation) {
+      oldWidget.routeAnimation.removeStatusListener(_onRouteStatus);
+      widget.routeAnimation.addStatusListener(_onRouteStatus);
+    }
+    if (oldWidget.anchor != widget.anchor) {
+      if (oldWidget.anchor != null) {
+        morphAnchorRestore(oldWidget.anchor!);
+      }
+      if (widget.anchor != null && _opened && !_handedBackToTrigger) {
+        morphAnchorEmpty(widget.anchor!);
+      }
+    }
+    if (oldWidget.controller != widget.controller) {
+      _bindSheetProgress();
+    }
+    if (oldWidget.speed != widget.speed) {
+      _morph.setSpeed(widget.speed);
+    }
+    if (oldWidget.followsFingerSideways &&
+        !widget.followsFingerSideways &&
+        (_horizontalTicker.isActive || _horizontalOffset != 0.0)) {
+      _horizontalAnchor = null;
+      _horizontalRaw = 0.0;
+      _retargetHorizontal(0.0, _returnSpring);
+    }
+  }
+
+  @override
   void dispose() {
     widget.routeAnimation.removeStatusListener(_onRouteStatus);
     _morph.removeListener(_onMorphTick);
@@ -1100,7 +1130,7 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
   }
 
   void _onRouteStatus(AnimationStatus status) {
-    if (status != AnimationStatus.reverse || _isClosing) return;
+    if (!mounted || status != AnimationStatus.reverse || _isClosing) return;
     widget.controller._freezeForMorphClose();
     _horizontalTicker.stop();
     final currentWidthProgress = _morph

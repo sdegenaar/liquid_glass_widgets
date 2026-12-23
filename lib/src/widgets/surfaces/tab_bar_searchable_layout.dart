@@ -288,10 +288,41 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
   late AnimationController _whitenBoostCtrl;
   double _whitenTarget = 0.0;
 
+  static final Expando<Object> _minimizeOwners =
+      Expando<Object>('TabBarSearchableLayout.minimizeOwner');
+
   // Appear/disappear scale for the search pill — 1 present, 0 gone.
   late AnimationController _pillScaleCtrl;
 
+  bool _localPillsInitialized = false;
+  bool _localPillsInitScheduled = false;
   GlassTabBarTrailingButton? _lastTrailingButton;
+
+  void _attachMinimizeController(
+    GlassTabBarMinimizeController? controller,
+    ScrollController? scrollController,
+  ) {
+    if (controller == null) return;
+    _minimizeOwners[controller] = this;
+    controller.attach(scrollController);
+  }
+
+  void _detachMinimizeController(GlassTabBarMinimizeController? controller) {
+    if (controller == null) return;
+    if (identical(_minimizeOwners[controller], this)) {
+      _minimizeOwners[controller] = null;
+      controller.detach();
+    }
+  }
+
+  void _onPillScaleStatus(AnimationStatus status) {
+    if (!_pillShown &&
+        !_pillScaleCtrl.isAnimating &&
+        _pillScaleCtrl.value < 0.02 &&
+        _lastTrailingButton != null) {
+      _lastTrailingButton = null;
+    }
+  }
 
   /// Whether the trailing action or search pill exists.
   bool get _pillShown {
@@ -361,12 +392,15 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       lowerBound: double.negativeInfinity,
       upperBound: double.infinity,
       value: _pillShown ? 1.0 : 0.0,
-    );
+    )..addStatusListener(_onPillScaleStatus);
     // D1: create once — the controllers never change after initState.
     _searchPillListenable =
         Listenable.merge([_searchRightCtrl, _searchWCtrl, _pillScaleCtrl]);
     widget.scrollController?.addListener(_onScrollMaybeWhiten);
-    widget.minimizeController?.attach(widget.scrollController);
+    _attachMinimizeController(
+      widget.minimizeController,
+      widget.scrollController,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _onScrollMaybeWhiten();
     });
@@ -385,6 +419,8 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
         _controller = SearchableBottomBarController();
         _ownsController = true;
       }
+      _localPillsInitialized = false;
+      _localPillsInitScheduled = false;
       _targetSearchRight = null;
       _controller.addListener(_onControllerChanged);
     }
@@ -397,26 +433,45 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     // controller swap first so a re-attach uses the CURRENT scroll controller;
     // attach() itself is idempotent on identity and re-baselines either way.
     if (widget.minimizeController != old.minimizeController) {
-      old.minimizeController?.detach();
-      widget.minimizeController?.attach(widget.scrollController);
+      _detachMinimizeController(old.minimizeController);
+      _attachMinimizeController(
+        widget.minimizeController,
+        widget.scrollController,
+      );
     } else if (widget.scrollController != old.scrollController) {
-      widget.minimizeController?.attach(widget.scrollController);
+      _attachMinimizeController(
+        widget.minimizeController,
+        widget.scrollController,
+      );
     }
     if (widget.trailingButton != null) {
       _lastTrailingButton = widget.trailingButton;
     }
-    _controller.onSearchActiveChanged(
-      wasActive: old.isSearchActive,
-      isActive: widget.isSearchActive,
-    );
-    // Spring the pill's appear/disappear scale when its presence changes.
     final oldPillShown = old.searchConfig != null
         ? old.searchConfig!.showPill
         : old.trailingButton != null;
+    final deactivated = old.isSearchActive && !widget.isSearchActive;
+    final pillHidden = oldPillShown && !_pillShown;
+    if ((deactivated || pillHidden) && _controller.searchFocused) {
+      final targetController = _controller;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !identical(_controller, targetController)) return;
+        if (!widget.isSearchActive) {
+          targetController.onSearchActiveChanged(
+            wasActive: true,
+            isActive: false,
+          );
+        } else if (!_pillShown) {
+          targetController.onFocusChanged(false);
+        }
+      });
+    }
+    // Spring the pill's appear/disappear scale when its presence changes.
     if (oldPillShown != _pillShown) {
       // Reduce Motion: the pill appears and goes without the spring.
       if (GlassAccessibilityData.of(context).reduceMotion) {
         _pillScaleCtrl.value = _pillShown ? 1.0 : 0.0;
+        if (!_pillShown) _lastTrailingButton = null;
         return;
       }
       _pillScaleCtrl.animateWith(
@@ -434,10 +489,13 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     _tabWCtrl.dispose();
     _searchRightCtrl.dispose();
     _searchWCtrl.dispose();
-    _pillScaleCtrl.dispose();
+    _pillScaleCtrl
+      ..removeStatusListener(_onPillScaleStatus)
+      ..dispose();
+    _lastTrailingButton = null;
     widget.scrollController?.removeListener(_onScrollMaybeWhiten);
     // Detach, never dispose — the minimize controller belongs to the app.
-    widget.minimizeController?.detach();
+    _detachMinimizeController(widget.minimizeController);
     _whitenBoostCtrl.dispose();
     _controller.removeListener(_onControllerChanged);
     if (_ownsController) _controller.dispose();
@@ -619,8 +677,10 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
 
                 final keyboardH = MediaQuery.viewInsetsOf(context).bottom;
                 final keyboardPresent = keyboardH > 0;
-                final isKeyboardActive =
-                    _controller.searchFocused && keyboardPresent;
+                final isKeyboardActive = searching &&
+                    _pillShown &&
+                    _controller.searchFocused &&
+                    keyboardPresent;
 
                 final extraPos = widget.extraButton?.position ??
                     GlassExtraButtonPosition.beforeSearch;
@@ -687,22 +747,27 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                         ? extraFullW + widget.spacing
                         : 0.0);
 
-                if (!_controller.pillsInitialized &&
-                    !_controller.pillsInitScheduled) {
-                  _controller.markInitScheduled(totalW: totalW);
+                if (!_localPillsInitialized && !_localPillsInitScheduled) {
+                  _localPillsInitScheduled = true;
+                  final targetController = _controller;
+                  targetController.markInitScheduled(totalW: totalW);
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (!mounted) return;
+                    if (!mounted || !identical(_controller, targetController)) {
+                      return;
+                    }
+                    _localPillsInitialized = true;
+                    _localPillsInitScheduled = false;
                     _tabWCtrl.value = targetTabW;
                     _searchRightCtrl.value = targetSearchRight;
                     _targetSearchRight = targetSearchRight;
                     _searchWCtrl.value = targetSearchW;
-                    _controller.initializePills(
+                    targetController.initializePills(
                       tabW: targetTabW,
                       searchLeft: targetSearchLeft,
                       searchW: targetSearchW,
                     );
                   });
-                } else if (_controller.pillsInitialized) {
+                } else if (_localPillsInitialized) {
                   final retarget = _controller.checkRetarget(layout);
                   final previousRight = _targetSearchRight;
                   final rightChanged = previousRight == null ||
