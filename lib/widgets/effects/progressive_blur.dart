@@ -214,6 +214,9 @@ class _ProgressiveBlurState extends State<ProgressiveBlur> {
     _hShader?.dispose(); // coverage:ignore-line
     _vShader?.dispose(); // coverage:ignore-line
     _edgeShader?.dispose(); // coverage:ignore-line
+    _hShader = null;
+    _vShader = null;
+    _edgeShader = null;
     super.dispose();
   }
 
@@ -764,8 +767,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
     _backdropKey = backdropKey;
     _skipParentClip = skipParentClip;
     _cachedFilter = null;
+    _cachedEdgeFilter = null;
     markNeedsPaint();
   }
+
+  static final ui.ImageFilter _zeroBlurFilter =
+      ui.ImageFilter.blur(sigmaX: 0, sigmaY: 0);
 
   // The mixin owns `layer` (its transform-tracking layer), so the backdrop
   // layer lives in its own handle.
@@ -1092,23 +1099,33 @@ class _RenderProgressiveBlur extends RenderProxyBox
     return true;
   }
 
-  @override
-  void dispose() {
+  void _releaseBackdropLayers() {
+    _blur.layer?.filter = _zeroBlurFilter;
+    _edgeBlur.layer?.filter = _zeroBlurFilter;
     _blur.layer = null;
     _edgeBlur.layer = null;
     _strongClip.layer = null;
     _edgeClip.layer = null;
     _cachedFilter = null;
     _cachedEdgeFilter = null;
+    _cachedSplit = false;
+    _cachedOriginPx = null;
+    _cachedWholeTexelsPx = null;
+    _cachedOffset = null;
+    _cachedSize = null;
+    _cachedClip = null;
+  }
+
+  @override
+  void dispose() {
+    _releaseBackdropLayers();
     super.dispose();
   }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     if (child == null) {
-      _blur.layer = null;
-      _cachedOriginPx = null;
-      _cachedClip = null;
+      _releaseBackdropLayers();
       super.paint(context, offset);
       return;
     }
@@ -1286,8 +1303,12 @@ class _RenderProgressiveBlur extends RenderProxyBox
       ..filter = _cachedFilter;
     final edgeFilter = _cachedEdgeFilter;
     if (edgeFilter == null) {
-      _strongClip.layer = null;
+      if (_strongClip.layer != null) {
+        blur.remove();
+        _strongClip.layer = null;
+      }
       _edgeClip.layer = null;
+      _edgeBlur.layer?.filter = _zeroBlurFilter;
       _edgeBlur.layer = null;
       blur.backdropKey = _backdropKey;
       // `super.paint` pushes the tracking layer and paints the child.
