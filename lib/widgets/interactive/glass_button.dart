@@ -1,3 +1,4 @@
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
@@ -825,6 +826,8 @@ class _GlassButtonState extends State<GlassButton>
     ]);
   }
 
+  Timer? _keyboardPulseTimer;
+
   @override
   void didUpdateWidget(GlassButton oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -833,6 +836,19 @@ class _GlassButtonState extends State<GlassButton>
         widget.quality != oldWidget.quality ||
         widget.color != oldWidget.color) {
       _didWarnSurfaceParams = false;
+    }
+    if ((oldWidget.enabled && !widget.enabled) ||
+        oldWidget.persistPressOnDrag != widget.persistPressOnDrag) {
+      _keyboardPulseTimer?.cancel();
+      _keyboardPulseTimer = null;
+      if (_saturationController.value > 0.0 ||
+          _saturationController.isAnimating) {
+        _saturationController.reverse();
+      }
+      if (!widget.enabled) {
+        _isHovered.value = false;
+        _isFocused.value = false;
+      }
     }
   }
 
@@ -845,19 +861,23 @@ class _GlassButtonState extends State<GlassButton>
   // "Reduce Motion" on their device, the animation pulse is skipped and the
   // callback fires immediately — matching iOS 26 behaviour.
   // ---------------------------------------------------------------------------
-  Future<void> _activateFromKeyboard() async {
+  void _activateFromKeyboard() {
     if (!mounted || !widget.enabled) return;
     final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     if (!reduceMotion) _saturationController.forward();
     widget.onTap();
-    if (!reduceMotion) {
-      await Future.delayed(_saturationController.duration!);
+    if (!mounted || reduceMotion) return;
+    _keyboardPulseTimer?.cancel();
+    _keyboardPulseTimer = Timer(_saturationController.duration!, () {
+      _keyboardPulseTimer = null;
       if (mounted) _saturationController.reverse();
-    }
+    });
   }
 
   @override
   void dispose() {
+    _keyboardPulseTimer?.cancel();
+    _keyboardPulseTimer = null;
     _saturationAnimation.dispose();
     _saturationController.dispose();
     _isHovered.dispose();
@@ -877,20 +897,22 @@ class _GlassButtonState extends State<GlassButton>
   // `AnimationController.reverse() called after dispose()` (assert `_ticker != null`).
   // ---------------------------------------------------------------------------
 
+  void _releaseSaturation() {
+    if (!mounted) return;
+    if (_saturationController.value > 0.0 ||
+        _saturationController.isAnimating) {
+      _saturationController.reverse();
+    }
+  }
+
   void _handleTapDown(TapDownDetails details) {
     if (!mounted || !widget.enabled) return;
     _saturationController.forward();
   }
 
-  void _handleTapUp(TapUpDetails details) {
-    if (!mounted || !widget.enabled) return;
-    _saturationController.reverse();
-  }
+  void _handleTapUp(TapUpDetails details) => _releaseSaturation();
 
-  void _handleTapCancel() {
-    if (!mounted || !widget.enabled) return;
-    _saturationController.reverse();
-  }
+  void _handleTapCancel() => _releaseSaturation();
 
   // ---------------------------------------------------------------------------
   // Pointer-based pressed state (persistPressOnDrag: true)
@@ -904,15 +926,9 @@ class _GlassButtonState extends State<GlassButton>
     _saturationController.forward();
   }
 
-  void _handlePointerUp(PointerUpEvent event) {
-    if (!mounted || !widget.enabled) return;
-    _saturationController.reverse();
-  }
+  void _handlePointerUp(PointerUpEvent event) => _releaseSaturation();
 
-  void _handlePointerCancel(PointerCancelEvent event) {
-    if (!mounted || !widget.enabled) return;
-    _saturationController.reverse();
-  }
+  void _handlePointerCancel(PointerCancelEvent event) => _releaseSaturation();
 
   /// Texture headroom for the press inflation: half the growth of the longest
   /// side, plus room for the overshoot and the drag stretch. A fixed factor on

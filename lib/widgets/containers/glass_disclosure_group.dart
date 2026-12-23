@@ -236,6 +236,7 @@ class GlassDisclosureGroup extends StatefulWidget {
 class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  CurvedAnimation? _curvedAnimation;
   late Animation<double> _heightFactor;
   late Animation<double> _chevronTurns;
 
@@ -261,6 +262,8 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
   }
 
   void _initAnimation() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
     if (widget.spring != null) {
       _heightFactor = _controller;
       _chevronTurns = Tween<double>(begin: 0.0, end: 0.25).animate(_controller);
@@ -270,6 +273,7 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
         curve: widget.animationCurve,
         reverseCurve: widget.animationCurve.flipped,
       );
+      _curvedAnimation = curvedAnimation;
       _heightFactor = curvedAnimation;
       _chevronTurns =
           Tween<double>(begin: 0.0, end: 0.25).animate(curvedAnimation);
@@ -279,6 +283,9 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
   @override
   void didUpdateWidget(covariant GlassDisclosureGroup oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.animationDuration != oldWidget.animationDuration) {
+      _controller.duration = widget.animationDuration;
+    }
     if (widget.spring != oldWidget.spring ||
         widget.animationCurve != oldWidget.animationCurve) {
       _initAnimation();
@@ -292,6 +299,8 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
 
   @override
   void dispose() {
+    _curvedAnimation?.dispose();
+    _curvedAnimation = null;
     _controller.dispose();
     _isFocused.dispose();
     super.dispose();
@@ -332,7 +341,9 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
           SpringSimulation(widget.spring!, _controller.value, target, 0.0),
         )
             .whenCompleteOrCancel(() {
-          if (mounted && !_controller.isAnimating) {
+          if (mounted &&
+              !_controller.isAnimating &&
+              (_isExpanded ? 1.0 : 0.0) == target) {
             _controller.value = target;
           }
         });

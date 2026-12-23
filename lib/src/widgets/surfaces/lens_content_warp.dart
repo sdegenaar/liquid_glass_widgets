@@ -58,6 +58,7 @@ class LensContentWarp extends StatefulWidget {
 
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
+  static int _loadEpoch = 0;
 
   /// Whether the shader program is loaded.
   static bool get isReady => _program != null;
@@ -75,11 +76,14 @@ class LensContentWarp extends StatefulWidget {
   }
 
   static Future<void> _load() async {
+    final epoch = _loadEpoch;
     try {
-      _program = await ui.FragmentProgram.fromAsset(_assetPath);
+      final program = await ui.FragmentProgram.fromAsset(_assetPath);
+      if (epoch == _loadEpoch) _program = program;
     } catch (_) {
       try {
-        _program = await ui.FragmentProgram.fromAsset(_testAssetPath);
+        final program = await ui.FragmentProgram.fromAsset(_testAssetPath);
+        if (epoch == _loadEpoch) _program = program;
       } catch (e) {
         debugPrint('[LensContentWarp] Pre-warm failed: $e');
       }
@@ -97,6 +101,7 @@ class LensContentWarp extends StatefulWidget {
 
   @visibleForTesting
   static void resetForTesting() {
+    _loadEpoch++;
     _program = null;
     _loading = null;
     debugMenuOpenWarpSupported = null;
@@ -139,6 +144,7 @@ class _LensContentWarpState extends State<LensContentWarp> {
   @override
   void dispose() {
     _shader?.dispose();
+    _shader = null;
     super.dispose();
   }
 

@@ -420,11 +420,13 @@ class _GlassListTileState extends State<GlassListTile>
   // Lazily created only when edit-mode delete confirmation or row removal
   // actually runs so resting list tiles allocate 0 AnimationControllers/Tickers.
   AnimationController? _confirmController;
-  Animation<double>? _confirmAnimation;
+  CurvedAnimation? _confirmAnimation;
   AnimationController? _removeController;
   Animation<double>? _removeAnimation;
 
   bool _isDeleteConfirming = false;
+  bool _isResettingConfirm = false;
+  bool _ambientIsEditing = false;
 
   /// Pointer that went down on the grabber, so the row-wide hold listener
   /// doesn't start a second drag for the same touch.
@@ -437,7 +439,9 @@ class _GlassListTileState extends State<GlassListTile>
         vsync: this,
         duration: const Duration(milliseconds: 240),
       )..addStatusListener((status) {
-          if (status == AnimationStatus.dismissed && mounted) {
+          if (status == AnimationStatus.dismissed &&
+              mounted &&
+              !_isResettingConfirm) {
             setState(() {});
           }
         });
@@ -459,50 +463,69 @@ class _GlassListTileState extends State<GlassListTile>
         duration: const Duration(milliseconds: 280),
       );
       _removeController = controller;
-      _removeAnimation = CurvedAnimation(
-        parent: controller,
-        curve: Curves.easeInOutCubic,
-      );
+      _removeAnimation =
+          controller.drive(CurveTween(curve: Curves.easeInOutCubic));
     }
     return controller;
+  }
+
+  void _resetConfirmIfNotEditing(bool effectiveIsEditing) {
+    final confirm = _confirmController;
+    if (!effectiveIsEditing &&
+        (_isDeleteConfirming ||
+            (confirm != null &&
+                (confirm.value != 0.0 || confirm.isAnimating)))) {
+      _isDeleteConfirming = false;
+      _isResettingConfirm = true;
+      confirm?.value = 0.0;
+      _isResettingConfirm = false;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ambientIsEditing = GlassEditScope.isEditing(context);
+    _resetConfirmIfNotEditing(widget.isEditing ?? _ambientIsEditing);
   }
 
   @override
   void didUpdateWidget(covariant GlassListTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final effectiveIsEditing =
-        widget.isEditing ?? GlassEditScope.isEditing(context);
-    if (!effectiveIsEditing && _isDeleteConfirming) {
-      _isDeleteConfirming = false;
-      _confirmController?.value = 0.0;
-    }
+    _resetConfirmIfNotEditing(widget.isEditing ?? _ambientIsEditing);
   }
 
   @override
   void dispose() {
+    _confirmAnimation?.dispose();
+    _confirmAnimation = null;
     _confirmController?.dispose();
+    _confirmController = null;
+    _removeAnimation = null;
     _removeController?.dispose();
+    _removeController = null;
     super.dispose();
   }
 
   void _handleDeletePressed() {
+    final existing = _removeController;
+    if (existing != null && (existing.isAnimating || existing.isCompleted)) {
+      return;
+    }
     HapticFeedback.mediumImpact();
-    _ensureRemoveController().forward().then((_) {
-      if (mounted) {
-        widget.onDelete?.call();
-      }
+    final controller = _ensureRemoveController();
+    setState(() {
+      controller.forward().then((_) {
+        if (mounted) {
+          widget.onDelete?.call();
+        }
+      });
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final effectiveIsEditing =
-        widget.isEditing ?? GlassEditScope.isEditing(context);
-
-    if (!effectiveIsEditing && _isDeleteConfirming) {
-      _isDeleteConfirming = false;
-      _confirmController?.value = 0.0;
-    }
+    final effectiveIsEditing = widget.isEditing ?? _ambientIsEditing;
 
     Widget content = _buildContent(context, effectiveIsEditing);
 

@@ -185,6 +185,16 @@ class GlassColorWell extends StatefulWidget {
 class _GlassColorWellState extends State<GlassColorWell> {
   bool _isPressed = false;
 
+  @override
+  void didUpdateWidget(covariant GlassColorWell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_isPressed &&
+        (!widget.enabled ||
+            (widget.popoverBuilder == null && widget.onPressed == null))) {
+      _isPressed = false;
+    }
+  }
+
   String _formatColorValue(Color c) {
     final r = (c.r * 255.0).round().clamp(0, 255);
     final g = (c.g * 255.0).round().clamp(0, 255);

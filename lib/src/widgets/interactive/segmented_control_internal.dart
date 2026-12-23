@@ -144,42 +144,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   /// Current main-axis alignment of the indicator in the range [-1, 1].
   late double _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
 
-  late List<ValueNotifier<bool>> _focusNotifiers;
-  late List<ValueNotifier<bool>> _hoverNotifiers;
-
   // ── Lifecycle ─────────────────────────────────────────────────────────────
-
-  @override
-  void initState() {
-    super.initState();
-    _initNotifiers();
-  }
-
-  void _initNotifiers() {
-    _focusNotifiers = List.generate(
-      widget.segments.length,
-      (_) => ValueNotifier<bool>(false),
-    );
-    _hoverNotifiers = List.generate(
-      widget.segments.length,
-      (_) => ValueNotifier<bool>(false),
-    );
-  }
-
-  void _disposeNotifiers() {
-    for (final notifier in _focusNotifiers) {
-      notifier.dispose();
-    }
-    for (final notifier in _hoverNotifiers) {
-      notifier.dispose();
-    }
-  }
-
-  @override
-  void dispose() {
-    _disposeNotifiers();
-    super.dispose();
-  }
 
   @override
   void didUpdateWidget(covariant SegmentedControlContent oldWidget) {
@@ -194,10 +159,6 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       _isDown = false;
       _isDragging = false;
       _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
-    }
-    if (oldWidget.segments.length != widget.segments.length) {
-      _disposeNotifiers();
-      _initNotifiers();
     }
   }
 
@@ -874,8 +835,6 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                       widget.segments[i].label,
                   onKeyboardActivate: () => _onSegmentTap(i),
                   semanticOnTap: () => _onSegmentTap(i),
-                  isFocusedNotifier: _focusNotifiers[i],
-                  isHoveredNotifier: _hoverNotifiers[i],
                   shape: const LiquidRoundedRectangle(borderRadius: 8.0),
                   child: Center(
                     child: IgnorePointer(
@@ -936,8 +895,6 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                     widget.segments[i].label,
                 onKeyboardActivate: () => _onSegmentTap(i),
                 semanticOnTap: () => _onSegmentTap(i),
-                isFocusedNotifier: _focusNotifiers[i],
-                isHoveredNotifier: _hoverNotifiers[i],
                 shape: const LiquidRoundedRectangle(borderRadius: 8.0),
                 child: const SizedBox.expand(),
               ),
