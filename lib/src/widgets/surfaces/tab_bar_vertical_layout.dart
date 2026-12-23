@@ -206,10 +206,16 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   /// Where the finger came down, which a drag is measured from.
   Offset? _downPosition;
 
+  void _cancelLabelTimer() {
+    _labelTimer?.cancel();
+    _labelTimer = null;
+  }
+
   void _onPointerMove(PointerMoveEvent event) {
     final down = _downPosition;
     if (_labelled || down == null) return;
     if ((event.position - down).distance > TabBarVerticalLayout._dragSlop) {
+      _cancelLabelTimer();
       setState(() => _labelled = true);
     }
   }
@@ -219,8 +225,9 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
     super.onBarPointerDown(position);
     final slot = super.tabIndexFromGlobal(position);
     _downPosition = position;
-    _labelTimer?.cancel();
+    _cancelLabelTimer();
     _labelTimer = Timer(TabBarVerticalLayout._labelDelay, () {
+      _labelTimer = null;
       if (mounted && (tabIsDown || tabIsDragging)) {
         setState(() => _labelled = true);
       }
@@ -234,14 +241,30 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   }
 
   @override
+  void onBarPointerUp(Offset position) {
+    _cancelLabelTimer();
+    _downPosition = null;
+    super.onBarPointerUp(position);
+  }
+
+  @override
+  void onBarPointerCancel(Offset position) {
+    _cancelLabelTimer();
+    _downPosition = null;
+    super.onBarPointerCancel(position);
+  }
+
+  @override
   void onBarDragStart(DragStartDetails d) {
     super.onBarDragStart(d);
+    _cancelLabelTimer();
     setState(() => _labelled = true);
   }
 
   @override
   void dispose() {
-    _labelTimer?.cancel();
+    _cancelLabelTimer();
+    _downPosition = null;
     super.dispose();
   }
 

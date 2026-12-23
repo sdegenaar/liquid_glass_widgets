@@ -8,6 +8,8 @@
 // None of these widgets are part of the public API.
 // ignore_for_file: deprecated_member_use
 
+import 'dart:async' show Timer;
+
 import 'package:flutter/cupertino.dart';
 
 import '../../../constants/glass_defaults.dart';
@@ -990,15 +992,32 @@ class SearchPillState extends State<SearchPill> {
   // Preserve the same text-input client when the pill crosses the width
   // threshold and moves the field from the hidden compact tree to the glass.
   final _textFieldKey = GlobalKey();
-  late final TextEditingController _controller;
-  late final FocusNode _focusNode;
+  late TextEditingController _controller;
+  late FocusNode _focusNode;
   bool _ownsController = false;
   bool _ownsFocusNode = false;
+  Timer? _autoFocusTimer;
 
   // Tracks whether the × clear button should be visible.
   bool _hasText = false;
   // Tracks focus so the outer bar can show/hide the dismiss pill.
   bool _hasFocus = false;
+
+  void _cancelAutoFocusTimer() {
+    _autoFocusTimer?.cancel();
+    _autoFocusTimer = null;
+  }
+
+  void _scheduleAutoFocus() {
+    _cancelAutoFocusTimer();
+    // Request focus after one render frame so the pill has committed its first
+    // expanded layout before the IME is attached. 60 ms sits comfortably above
+    // a single 120 Hz vsync (~8 ms) and below the ~100 ms perception threshold.
+    _autoFocusTimer = Timer(const Duration(milliseconds: 60), () {
+      _autoFocusTimer = null;
+      if (mounted && widget.isActive) _focusNode.requestFocus();
+    });
+  }
 
   @override
   void initState() {
@@ -1017,17 +1036,12 @@ class SearchPillState extends State<SearchPill> {
     }
 
     _hasText = _controller.text.isNotEmpty;
+    _hasFocus = _focusNode.hasFocus;
     _controller.addListener(_onTextChanged);
     _focusNode.addListener(_onFocusChanged);
 
     if (widget.isActive && widget.config.autoFocusOnExpand) {
-      // Already active on first build — request focus after one frame so the
-      // AnimatedContainer has committed its initial expanded layout.
-      // 60 ms is enough for a single vsync cycle at 60-120 Hz while still
-      // feeling instant to the user (well under the ~100 ms perception threshold).
-      Future.delayed(const Duration(milliseconds: 60), () {
-        if (mounted && widget.isActive) _focusNode.requestFocus();
-      });
+      _scheduleAutoFocus();
     }
   }
 
@@ -1039,27 +1053,60 @@ class SearchPillState extends State<SearchPill> {
   @override
   void didUpdateWidget(covariant SearchPill oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.config.controller != oldWidget.config.controller) {
+      _controller.removeListener(_onTextChanged);
+      if (_ownsController) _controller.dispose();
+      if (widget.config.controller != null) {
+        _controller = widget.config.controller!;
+        _ownsController = false;
+      } else {
+        _controller = TextEditingController();
+        _ownsController = true;
+      }
+      _hasText = _controller.text.isNotEmpty;
+      _controller.addListener(_onTextChanged);
+    }
+    if (widget.config.focusNode != oldWidget.config.focusNode) {
+      _focusNode.removeListener(_onFocusChanged);
+      if (_ownsFocusNode) _focusNode.dispose();
+      if (widget.config.focusNode != null) {
+        _focusNode = widget.config.focusNode!;
+        _ownsFocusNode = false;
+      } else {
+        _focusNode = FocusNode();
+        _ownsFocusNode = true;
+      }
+      final nextHasFocus = _focusNode.hasFocus;
+      _focusNode.addListener(_onFocusChanged);
+      if (nextHasFocus != _hasFocus) {
+        _hasFocus = nextHasFocus;
+        final cb = widget.onFocusChanged;
+        if (cb != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _hasFocus == nextHasFocus) {
+              cb(nextHasFocus);
+            }
+          });
+        }
+      }
+    }
     if (!oldWidget.isActive &&
         widget.isActive &&
         widget.config.autoFocusOnExpand) {
-      // Became active and auto-focus is enabled — request focus after one
-      // render frame so the pill has committed its first expanded layout
-      // before the IME is attached.
-      //
-      // 60 ms sits comfortably above a single 120 Hz vsync (~8 ms) and is
-      // well below the ~100 ms human-perception threshold for "immediate".
-      Future.delayed(const Duration(milliseconds: 60), () {
-        if (mounted && widget.isActive) _focusNode.requestFocus();
-      });
+      _scheduleAutoFocus();
     } else if (oldWidget.isActive && !widget.isActive) {
-      // Dismissed — unfocus and clear.
+      // Dismissed — cancel pending auto-focus, unfocus and clear.
+      _cancelAutoFocusTimer();
       _focusNode.unfocus();
       _controller.clear();
+    } else if (!widget.config.autoFocusOnExpand) {
+      _cancelAutoFocusTimer();
     }
   }
 
   @override
   void dispose() {
+    _cancelAutoFocusTimer();
     _controller.removeListener(_onTextChanged);
     _focusNode.removeListener(_onFocusChanged);
     if (_ownsFocusNode) _focusNode.dispose();

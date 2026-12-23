@@ -9,7 +9,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   late final Listenable _sheetAnimation;
   final GlobalKey _focusBridgeKey = GlobalKey();
   final GlobalKey _contentZoneKey = GlobalKey();
-  final _progressNotifier = _ProgressNotifier();
+  late final _ProgressNotifier _progressNotifier;
 
   // ── State ─────────────────────────────────────────────────────────────────
   late final ValueNotifier<GlassSheetState> _currentStateNotifier;
@@ -51,7 +51,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   // ── Unified Gesture & Scroll ──────────────────────────────────────────────
   final GestureArena _gestureArena = GestureArena();
-  final ScrollController _scrollController = ScrollController();
+  late final ScrollController _scrollController;
 
   /// Latest vertical metrics seen from the content subtree, including content
   /// scrolling on a [ScrollController] of its own.
@@ -98,6 +98,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // A sheet that fails this check is never disposed. Check before the
     // observer is registered, so that the sheet leaves nothing behind.
     assert(_debugCheckFittedDetent());
+    _progressNotifier = _ProgressNotifier();
+    _scrollController = ScrollController();
     WidgetsBinding.instance.addObserver(this);
 
     // Mirror the coercion show() applies: if the caller passed an initialState
@@ -215,6 +217,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   @override
   void dispose() {
+    _fitted.cancelSettle();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller?._detach(this);
     _animationController.removeListener(_onPositionTick);
@@ -1553,6 +1556,7 @@ class _FittedSheet {
 
   /// Whether the next frame will retarget the fitted detent.
   bool _settleScheduled = false;
+  int? _settleCallbackId;
 
   /// Whether a finger or a morph holds the sheet's frame.
   bool get heldByTouchOrMorph =>
@@ -1566,9 +1570,20 @@ class _FittedSheet {
     // Starting the new spring in the animation phase gives its ticker a
     // start time in this frame. Even if the child changes again next frame,
     // the spring advances before its next retarget.
-    SchedulerBinding.instance.scheduleFrameCallback((_) {
+    _settleCallbackId = SchedulerBinding.instance.scheduleFrameCallback((_) {
+      _settleCallbackId = null;
       _settleScheduled = false;
       settle();
     });
+  }
+
+  /// Cancels any pending frame callback scheduled by [scheduleSettle].
+  void cancelSettle() {
+    final id = _settleCallbackId;
+    if (id != null) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+      _settleCallbackId = null;
+    }
+    _settleScheduled = false;
   }
 }

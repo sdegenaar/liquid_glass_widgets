@@ -332,8 +332,11 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
       return;
     }
 
+    if (!widget.fadeTop && !widget.fadeBottom) {
+      _invalidateBackgroundImage();
+      return;
+    }
     if (!isCurrent) return;
-    if (!widget.fadeTop && !widget.fadeBottom) return;
 
     if (_backgroundImage == null || routeResumed) {
       _scheduleCapture();
@@ -359,7 +362,7 @@ class _GlassScrollEdgeEffectState extends State<GlassScrollEdgeEffect> {
       tickerEnabled: _tickerEnabled,
     );
 
-    if (fadeColorChanged || isBlur) {
+    if (fadeColorChanged || isBlur || !isActive) {
       _invalidateBackgroundImage();
     }
 
