@@ -316,6 +316,8 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
   late FocusNode _focusNode;
   bool _ownsController = false;
   bool _ownsFocusNode = false;
+  final List<TextEditingController> _pendingDisposeControllers = [];
+  final List<FocusNode> _pendingDisposeFocusNodes = [];
   bool _hasText = false;
   bool _lastHasFocus = false;
 
@@ -349,11 +351,69 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
   }
 
   @override
+  void didUpdateWidget(covariant GlassSearchBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _controller.removeListener(_onTextChanged);
+      if (_ownsController) {
+        final retired = _controller;
+        // Defer disposal until after child GlassTextField / CupertinoTextField
+        // detach during this frame; dispose() drains if unmounted immediately.
+        _pendingDisposeControllers.add(retired);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pendingDisposeControllers.remove(retired)) {
+            retired.dispose();
+          }
+        });
+      }
+      if (widget.controller != null) {
+        _controller = widget.controller!;
+        _ownsController = false;
+      } else {
+        _controller = TextEditingController();
+        _ownsController = true;
+      }
+      _hasText = _controller.text.isNotEmpty;
+      _controller.addListener(_onTextChanged);
+    }
+
+    if (!identical(oldWidget.focusNode, widget.focusNode)) {
+      _focusNode.removeListener(_onFocusChanged);
+      if (_ownsFocusNode) {
+        final retired = _focusNode;
+        _pendingDisposeFocusNodes.add(retired);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pendingDisposeFocusNodes.remove(retired)) {
+            retired.dispose();
+          }
+        });
+      }
+      if (widget.focusNode != null) {
+        _focusNode = widget.focusNode!;
+        _ownsFocusNode = false;
+      } else {
+        _focusNode = FocusNode();
+        _ownsFocusNode = true;
+      }
+      _lastHasFocus = _focusNode.hasFocus;
+      _focusNode.addListener(_onFocusChanged);
+    }
+  }
+
+  @override
   void dispose() {
     _controller.removeListener(_onTextChanged);
     _focusNode.removeListener(_onFocusChanged);
     if (_ownsFocusNode) _focusNode.dispose();
     if (_ownsController) _controller.dispose();
+    for (final node in _pendingDisposeFocusNodes) {
+      node.dispose();
+    }
+    _pendingDisposeFocusNodes.clear();
+    for (final controller in _pendingDisposeControllers) {
+      controller.dispose();
+    }
+    _pendingDisposeControllers.clear();
     super.dispose();
   }
 

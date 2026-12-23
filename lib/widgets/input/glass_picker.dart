@@ -289,9 +289,17 @@ class _GlassPickerSheetState<T> extends State<_GlassPickerSheet<T>> {
   /// The wheel starts on the first item, so Done without scrolling picks it.
   int _selectedIndex = 0;
 
+  void _popIfActive([T? result]) {
+    if (!mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && route.isCurrent && route.isActive) {
+      Navigator.of(context).pop<T>(result);
+    }
+  }
+
   void _done() {
     final items = widget.items;
-    Navigator.of(context).pop<T>(
+    _popIfActive(
       items.isEmpty ? null : items[_selectedIndex.clamp(0, items.length - 1)],
     );
   }
@@ -346,8 +354,8 @@ class _GlassPickerSheetState<T> extends State<_GlassPickerSheet<T>> {
             children: [
               CupertinoButton(
                 padding: EdgeInsets.zero,
+                onPressed: _popIfActive,
                 child: const Text('Cancel'),
-                onPressed: () => Navigator.of(context).pop(),
               ),
               if (title != null)
                 // Flexible so a long or scaled-up title wraps between the

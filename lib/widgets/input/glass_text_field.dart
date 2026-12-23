@@ -530,6 +530,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
   late FocusNode _focusNode;
   // Tracks whether _focusNode was created by us (true) or provided externally.
   bool _ownsNode = false;
+  final List<FocusNode> _pendingDisposeFocusNodes = [];
   bool _isPressed = false;
   int _currentLineCount = 0;
   TextEditingController? _effectiveController;
@@ -600,9 +601,19 @@ class _GlassTextFieldState extends State<GlassTextField> {
     // If the external focusNode reference changed, rewire ownership.
     // GlassFocusRegion.observe handles its own listener — we only manage
     // node creation/disposal here.
-    if (oldWidget.focusNode != widget.focusNode) {
-      // Dispose the old node only if we owned it.
-      if (_ownsNode) _focusNode.dispose();
+    if (!identical(oldWidget.focusNode, widget.focusNode)) {
+      // Defer disposal until after child GlassFocusRegion.observe and
+      // CupertinoTextField / EditableText detach during this frame;
+      // dispose() drains immediately if unmounted before post-frame.
+      if (_ownsNode) {
+        final retired = _focusNode;
+        _pendingDisposeFocusNodes.add(retired);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pendingDisposeFocusNodes.remove(retired)) {
+            retired.dispose();
+          }
+        });
+      }
 
       if (widget.focusNode != null) {
         // Caller is providing an external node — adopt it.
@@ -615,19 +626,23 @@ class _GlassTextFieldState extends State<GlassTextField> {
       }
     }
     // If the external controller reference changed, rewire the listener.
-    if (oldWidget.controller != widget.controller) {
+    if (!identical(oldWidget.controller, widget.controller)) {
       _effectiveController?.removeListener(_onControllerChange);
       _initController();
     }
     // If disabled, cancel any in-flight press so the spring always returns.
     if (!widget.enabled && _isPressed) {
-      setState(() => _isPressed = false);
+      _isPressed = false;
     }
   }
 
   @override
   void dispose() {
     if (_ownsNode) _focusNode.dispose();
+    for (final node in _pendingDisposeFocusNodes) {
+      node.dispose();
+    }
+    _pendingDisposeFocusNodes.clear();
     _effectiveController?.removeListener(_onControllerChange);
     super.dispose();
   }

@@ -204,7 +204,16 @@ Future<T?> showGlassActionSheet<T>({
       barrierDismissible: barrierDismissible,
       barrierColor: glassAlertBarrierColor(isDark: isDark),
       builder: (modalContext) {
-        void dismiss() => Navigator.of(modalContext).pop();
+        final route = ModalRoute.of(modalContext);
+        void dismiss() {
+          if (modalContext.mounted &&
+              route != null &&
+              route.isCurrent &&
+              route.isActive) {
+            Navigator.of(modalContext).pop();
+          }
+        }
+
         return withAmbientThemes(
           GlassAlertPlatter(
             title: title,
@@ -447,7 +456,15 @@ class _GlassActionSheetContent extends StatelessWidget {
               action: GlassActionSheetAction(
                 label: cancelLabel,
                 style: GlassActionSheetStyle.cancel,
-                onPressed: () => Navigator.of(context).pop(),
+                onPressed: () {
+                  final route = ModalRoute.of(context);
+                  if (context.mounted &&
+                      route != null &&
+                      route.isCurrent &&
+                      route.isActive) {
+                    Navigator.of(context).pop();
+                  }
+                },
               ),
               glowColors: null,
             ),
@@ -487,8 +504,13 @@ class _ActionSheetButtonState extends State<_ActionSheetButton>
         : FontWeight.w400;
 
     void handleTap() {
+      final route = ModalRoute.of(context);
       action.onPressed();
-      if (action.style != GlassActionSheetStyle.cancel) {
+      if (action.style != GlassActionSheetStyle.cancel &&
+          mounted &&
+          route != null &&
+          route.isCurrent &&
+          route.isActive) {
         Navigator.of(context).pop();
       }
     }

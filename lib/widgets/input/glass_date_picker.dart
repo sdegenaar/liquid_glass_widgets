@@ -342,6 +342,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   }
 
   void _syncMonthPageController() {
+    if (!mounted) return;
     final target = _monthToPage(_displayedMonth);
     if (_monthPageController.hasClients) {
       _monthPageController.jumpToPage(target);
@@ -352,7 +353,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   }
 
   void _onDateSelected(DateTime date) {
-    if (_isDateDisabled(date)) return;
+    if (!mounted || _isDateDisabled(date)) return;
 
     final updated = DateTime(
       date.year,
@@ -370,6 +371,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   }
 
   void _onTimeChanged(int hour, int minute) {
+    if (!mounted) return;
     final updated = DateTime(
       _selectedDateTime.year,
       _selectedDateTime.month,
@@ -406,6 +408,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   }
 
   void _changeMonth(int delta, {PageController? controller}) {
+    if (!mounted) return;
     final nextMonth = DateTime(
       _displayedMonth.year,
       _displayedMonth.month + delta,
@@ -555,9 +558,8 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
             .clamp(60.0, screenSize.height - popoverHeight - 24.0);
 
     setState(() => _activeCompactIsTime = isTimePopover);
-    PageController popoverPageController = PageController(
-      initialPage: _monthToPage(_displayedMonth),
-    );
+    final initialSelected = _selectedDateTime;
+    final initialDisplayed = _displayedMonth;
     final capturedThemes = CapturedModalThemes.forNavigator(
       context,
       useRootNavigator: true,
@@ -592,185 +594,133 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
           final borderColor =
               isDark ? const Color(0x2EFFFFFF) : const Color(0x18000000);
 
-          return _OnDispose(
-            onDispose: () => popoverPageController.dispose(),
-            child: Stack(
-              children: [
-                Positioned(
-                  left: left,
-                  top: top,
-                  width: popoverWidth,
-                  height: popoverHeight,
-                  child: Container(
-                    decoration: ShapeDecoration(
-                      shape: RoundedSuperellipseBorder(
-                        borderRadius: BorderRadius.circular(34),
-                        side: BorderSide(color: borderColor, width: 0.67),
-                      ),
-                      shadows: [
-                        BoxShadow(
-                          color: CupertinoColors.black
-                              .withValues(alpha: isDark ? 0.45 : 0.14),
-                          blurRadius: 36,
-                          offset: const Offset(0, 12),
-                        ),
-                        BoxShadow(
-                          color: CupertinoColors.black
-                              .withValues(alpha: isDark ? 0.25 : 0.05),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
-                        ),
-                      ],
-                    ),
-                    child: ClipRSuperellipse(
+          return Stack(
+            children: [
+              Positioned(
+                left: left,
+                top: top,
+                width: popoverWidth,
+                height: popoverHeight,
+                child: Container(
+                  decoration: ShapeDecoration(
+                    shape: RoundedSuperellipseBorder(
                       borderRadius: BorderRadius.circular(34),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                        child: ColoredBox(
-                          color: platterColor,
-                          child: isTimePopover
-                              ? Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 7,
-                                    vertical: 16,
-                                  ),
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      CupertinoDatePicker(
-                                        mode: CupertinoDatePickerMode.time,
-                                        initialDateTime: _selectedDateTime,
-                                        minimumDate: widget.minimumDate,
-                                        maximumDate: widget.maximumDate,
-                                        minuteInterval: widget.minuteInterval,
-                                        use24hFormat: widget.use24hFormat,
-                                        onDateTimeChanged: (val) {
-                                          final updated = DateTime(
-                                            _selectedDateTime.year,
-                                            _selectedDateTime.month,
-                                            _selectedDateTime.day,
-                                            val.hour,
-                                            val.minute,
-                                          );
-                                          setState(() =>
-                                              _selectedDateTime = updated);
-                                          widget.onDateTimeChanged
-                                              ?.call(updated);
-                                        },
-                                      ),
-                                      IgnorePointer(
-                                        child: SizedBox(
-                                          height: 36,
-                                          width: double.infinity,
-                                          child: CustomPaint(
-                                            painter: _WheelCapsuleCapPainter(
-                                              cardColor: platterCapColor,
-                                            ),
+                      side: BorderSide(color: borderColor, width: 0.67),
+                    ),
+                    shadows: [
+                      BoxShadow(
+                        color: CupertinoColors.black
+                            .withValues(alpha: isDark ? 0.45 : 0.14),
+                        blurRadius: 36,
+                        offset: const Offset(0, 12),
+                      ),
+                      BoxShadow(
+                        color: CupertinoColors.black
+                            .withValues(alpha: isDark ? 0.25 : 0.05),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: ClipRSuperellipse(
+                    borderRadius: BorderRadius.circular(34),
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                      child: ColoredBox(
+                        color: platterColor,
+                        child: isTimePopover
+                            ? Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 16,
+                                ),
+                                child: Stack(
+                                  alignment: Alignment.center,
+                                  children: [
+                                    CupertinoDatePicker(
+                                      mode: CupertinoDatePickerMode.time,
+                                      initialDateTime: initialSelected,
+                                      minimumDate: widget.minimumDate,
+                                      maximumDate: widget.maximumDate,
+                                      minuteInterval: widget.minuteInterval,
+                                      use24hFormat: widget.use24hFormat,
+                                      onDateTimeChanged: (val) {
+                                        if (!mounted) return;
+                                        final updated = DateTime(
+                                          _selectedDateTime.year,
+                                          _selectedDateTime.month,
+                                          _selectedDateTime.day,
+                                          val.hour,
+                                          val.minute,
+                                        );
+                                        setState(
+                                            () => _selectedDateTime = updated);
+                                        widget.onDateTimeChanged?.call(updated);
+                                      },
+                                    ),
+                                    IgnorePointer(
+                                      child: SizedBox(
+                                        height: 36,
+                                        width: double.infinity,
+                                        child: CustomPaint(
+                                          painter: _WheelCapsuleCapPainter(
+                                            cardColor: platterCapColor,
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                )
-                              : StatefulBuilder(
-                                  builder: (popoverCtx, setPopoverState) {
-                                    return Padding(
-                                      padding: const EdgeInsets.fromLTRB(
-                                          8, 13, 8, 14),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          _CalendarHeader(
-                                            label:
-                                                '${_effectiveMonthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
-                                            tint: _effectiveTint(popoverCtx),
-                                            arrowColor: CupertinoColors.label
-                                                .resolveFrom(popoverCtx),
-                                            pickerOpen: _showMonthYear,
-                                            previousMonthLabel:
-                                                widget.previousMonthLabel,
-                                            nextMonthLabel:
-                                                widget.nextMonthLabel,
-                                            onToggle: () {
-                                              setState(() {
-                                                _showMonthYear =
-                                                    !_showMonthYear;
-                                                if (!_showMonthYear) {
-                                                  popoverPageController
-                                                      .dispose();
-                                                  popoverPageController =
-                                                      PageController(
-                                                    initialPage: _monthToPage(
-                                                        _displayedMonth),
-                                                  );
-                                                  _syncMonthPageController();
-                                                }
-                                              });
-                                              setPopoverState(() {});
-                                            },
-                                            onPrevious: () {
-                                              _changeMonth(
-                                                -1,
-                                                controller:
-                                                    popoverPageController,
-                                              );
-                                              setPopoverState(() {});
-                                            },
-                                            onNext: () {
-                                              _changeMonth(
-                                                1,
-                                                controller:
-                                                    popoverPageController,
-                                              );
-                                              setPopoverState(() {});
-                                            },
-                                          ),
-                                          if (_showMonthYear)
-                                            Expanded(
-                                              child: _MonthYearWheel(
-                                                displayedMonth: _displayedMonth,
-                                                monthNames:
-                                                    _effectiveMonthNames,
-                                                compact: true,
-                                                onChanged: (m) {
-                                                  setState(() =>
-                                                      _displayedMonth = m);
-                                                  setPopoverState(() {});
-                                                },
-                                              ),
-                                            )
-                                          else ...[
-                                            const SizedBox(height: 8),
-                                            _buildWeekdayRow(
-                                              popoverCtx,
-                                              cellSize: 42.67,
-                                            ),
-                                            const SizedBox(height: 2),
-                                            _buildPagedCalendarGrid(
-                                              popoverCtx,
-                                              controller: popoverPageController,
-                                              compact: true,
-                                              onDayTapped: (d) {
-                                                _onDateSelected(d);
-                                                setPopoverState(() {});
-                                              },
-                                              onMonthSwiped: () {
-                                                setPopoverState(() {});
-                                              },
-                                            ),
-                                          ],
-                                        ],
-                                      ),
-                                    );
-                                  },
+                                    ),
+                                  ],
                                 ),
-                        ),
+                              )
+                            : _CompactCalendarPopover(
+                                initialDisplayedMonth: initialDisplayed,
+                                initialShowMonthYear: _showMonthYear,
+                                monthNames: _effectiveMonthNames,
+                                monthToPage: _monthToPage,
+                                previousMonthLabel: widget.previousMonthLabel,
+                                nextMonthLabel: widget.nextMonthLabel,
+                                tintBuilder: _effectiveTint,
+                                weekdayRowBuilder: (ctx) => _buildWeekdayRow(
+                                  ctx,
+                                  cellSize: 42.67,
+                                ),
+                                calendarGridBuilder: (
+                                  ctx,
+                                  controller,
+                                  displayedMonth,
+                                  onDisplayedMonthChanged,
+                                  onDaySelected,
+                                ) =>
+                                    _buildPagedCalendarGrid(
+                                  ctx,
+                                  controller: controller,
+                                  compact: true,
+                                  displayedMonth: displayedMonth,
+                                  onDisplayedMonthChanged:
+                                      onDisplayedMonthChanged,
+                                  onDayTapped: onDaySelected,
+                                ),
+                                onShowMonthYearChanged: (show) {
+                                  if (!mounted) return;
+                                  setState(() {
+                                    _showMonthYear = show;
+                                    if (!show) {
+                                      _syncMonthPageController();
+                                    }
+                                  });
+                                },
+                                onDisplayedMonthChanged: (m) {
+                                  if (!mounted) return;
+                                  setState(() => _displayedMonth = m);
+                                },
+                                onDayTapped: _onDateSelected,
+                              ),
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           );
         },
       ),
@@ -942,6 +892,8 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
     BuildContext context, {
     required PageController controller,
     bool compact = false,
+    DateTime? displayedMonth,
+    ValueChanged<DateTime>? onDisplayedMonthChanged,
     ValueChanged<DateTime>? onDayTapped,
     VoidCallback? onMonthSwiped,
   }) {
@@ -953,11 +905,15 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
         physics: const PageScrollPhysics(parent: BouncingScrollPhysics()),
         onPageChanged: (page) {
           final newMonth = _pageToMonth(page);
-          if (newMonth.year != _displayedMonth.year ||
-              newMonth.month != _displayedMonth.month) {
-            setState(() {
-              _displayedMonth = newMonth;
-            });
+          final current = displayedMonth ?? _displayedMonth;
+          if (newMonth.year != current.year ||
+              newMonth.month != current.month) {
+            if (mounted) {
+              setState(() {
+                _displayedMonth = newMonth;
+              });
+            }
+            onDisplayedMonthChanged?.call(newMonth);
             onMonthSwiped?.call();
           }
         },
@@ -1561,6 +1517,7 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
   }
 
   void _changeMonth(int delta, {PageController? controller}) {
+    if (!mounted) return;
     final nextMonth = DateTime(
       _displayedMonth.year,
       _displayedMonth.month + delta,
@@ -2265,23 +2222,154 @@ class _WheelCapsuleCapPainter extends CustomPainter {
   bool shouldRepaint(_WheelCapsuleCapPainter old) => old.cardColor != cardColor;
 }
 
-class _OnDispose extends StatefulWidget {
-  const _OnDispose({required this.onDispose, required this.child});
+/// Owns the compact calendar popover's [PageController] and UI state so the
+/// controller is allocated only when the calendar route actually mounts,
+/// safely synced without disposing while attached, and deterministically
+/// disposed on route teardown even if the parent [GlassDatePicker] unmounted.
+class _CompactCalendarPopover extends StatefulWidget {
+  const _CompactCalendarPopover({
+    required this.initialDisplayedMonth,
+    required this.initialShowMonthYear,
+    required this.monthNames,
+    required this.monthToPage,
+    required this.previousMonthLabel,
+    required this.nextMonthLabel,
+    required this.tintBuilder,
+    required this.weekdayRowBuilder,
+    required this.calendarGridBuilder,
+    required this.onShowMonthYearChanged,
+    required this.onDisplayedMonthChanged,
+    required this.onDayTapped,
+  });
 
-  final VoidCallback onDispose;
-  final Widget child;
+  final DateTime initialDisplayedMonth;
+  final bool initialShowMonthYear;
+  final List<String> monthNames;
+  final int Function(DateTime) monthToPage;
+  final String? previousMonthLabel;
+  final String? nextMonthLabel;
+  final Color Function(BuildContext) tintBuilder;
+  final WidgetBuilder weekdayRowBuilder;
+  final Widget Function(
+    BuildContext context,
+    PageController controller,
+    DateTime displayedMonth,
+    ValueChanged<DateTime> onDisplayedMonthChanged,
+    ValueChanged<DateTime> onDaySelected,
+  ) calendarGridBuilder;
+  final ValueChanged<bool> onShowMonthYearChanged;
+  final ValueChanged<DateTime> onDisplayedMonthChanged;
+  final ValueChanged<DateTime> onDayTapped;
 
   @override
-  State<_OnDispose> createState() => _OnDisposeState();
+  State<_CompactCalendarPopover> createState() =>
+      _CompactCalendarPopoverState();
 }
 
-class _OnDisposeState extends State<_OnDispose> {
+class _CompactCalendarPopoverState extends State<_CompactCalendarPopover> {
+  late DateTime _displayedMonth;
+  late bool _showMonthYear;
+  late PageController _pageController;
+
   @override
-  void dispose() {
-    widget.onDispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    _displayedMonth = widget.initialDisplayedMonth;
+    _showMonthYear = widget.initialShowMonthYear;
+    _pageController = PageController(
+      initialPage: widget.monthToPage(_displayedMonth),
+    );
   }
 
   @override
-  Widget build(BuildContext context) => widget.child;
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _syncPageController() {
+    final target = widget.monthToPage(_displayedMonth);
+    if (_pageController.hasClients) {
+      _pageController.jumpToPage(target);
+    } else {
+      _pageController.dispose();
+      _pageController = PageController(initialPage: target);
+    }
+  }
+
+  void _stepMonth(int delta) {
+    final nextMonth = DateTime(
+      _displayedMonth.year,
+      _displayedMonth.month + delta,
+      1,
+    );
+    setState(() => _displayedMonth = nextMonth);
+    widget.onDisplayedMonthChanged(nextMonth);
+    if (_pageController.hasClients) {
+      _pageController.animateToPage(
+        widget.monthToPage(nextMonth),
+        duration: const Duration(milliseconds: 320),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 13, 8, 14),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _CalendarHeader(
+            label:
+                '${widget.monthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
+            tint: widget.tintBuilder(context),
+            arrowColor: CupertinoColors.label.resolveFrom(context),
+            pickerOpen: _showMonthYear,
+            previousMonthLabel: widget.previousMonthLabel,
+            nextMonthLabel: widget.nextMonthLabel,
+            onToggle: () {
+              setState(() {
+                _showMonthYear = !_showMonthYear;
+                if (!_showMonthYear) {
+                  _syncPageController();
+                }
+              });
+              widget.onShowMonthYearChanged(_showMonthYear);
+            },
+            onPrevious: () => _stepMonth(-1),
+            onNext: () => _stepMonth(1),
+          ),
+          if (_showMonthYear)
+            Expanded(
+              child: _MonthYearWheel(
+                displayedMonth: _displayedMonth,
+                monthNames: widget.monthNames,
+                compact: true,
+                onChanged: (m) {
+                  setState(() => _displayedMonth = m);
+                  widget.onDisplayedMonthChanged(m);
+                },
+              ),
+            )
+          else ...[
+            const SizedBox(height: 8),
+            widget.weekdayRowBuilder(context),
+            const SizedBox(height: 2),
+            widget.calendarGridBuilder(
+              context,
+              _pageController,
+              _displayedMonth,
+              (m) => setState(() => _displayedMonth = m),
+              (d) {
+                widget.onDayTapped(d);
+                setState(() {});
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
