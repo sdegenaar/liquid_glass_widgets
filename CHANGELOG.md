@@ -2,6 +2,7 @@
 
 ## Performance & Bug Fixes
 
+- **Interactive controls, inputs, and containers memory & lifecycle reliability fixes:** Eliminates per-frame animation leaks in `GlassSwipeActions`, orphaned repeat timers in `GlassStepper`, undisposed animations in `GlassDisclosureGroup` and `GlassListTile`, and premature disposal crashes when resizing `GlassSegmentedControl` or `GlassPalettePicker` or swapping `GlassTextField`, `GlassSearchBar`, and `GlassSegmentedControl` controllers and focus nodes. Also fixes unmounted popover callbacks in `GlassDatePicker.compact`, double-pop guards in `showGlassActionSheet` and `GlassPicker.showSheet`, mid-drag disable and cancel recovery in `GlassSlider`, `GlassButton`, `GlassSwipeActions`, and `GlassReorderableList`, and teardown safety in `GlassMorphTrigger`.
 - **Shed `GlassScrollEdgeStyle.blur` before lowering glass quality in `GlassAdaptiveScope` (#702):** When a visible `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (or `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) is active and raster performance drops, `GlassAdaptiveScope` now switches the edge effect to `.soft` first — keeping `GlassQuality.premium` or `GlassQuality.standard` glass intact when the blur is the bottleneck, preventing `minimal ↔ standard` oscillation on recovery, and allowing blur degradation even when `minQuality: GlassQuality.standard` is set. Screens without `.blur` skip the step with zero overhead, and toggling edge blur rebuilds only the edge overlays.
 
 # 1.32.1

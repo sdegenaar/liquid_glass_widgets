@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../../theme/glass_theme.dart';
@@ -354,6 +355,7 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
     implements GlassSwipeActionsControllerInterface {
   late final SingleSpringController _springController;
   late final AnimationController _dismissController;
+  late final Animation<double> _dismissSizeFactor;
 
   double _offset = 0.0;
   double _targetOffset = 0.0;
@@ -361,6 +363,8 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
   int _dragStartSide = 0;
   bool _isDragging = false;
   bool _isSnappingToZero = false;
+  bool _inUpdateWidget = false;
+  bool _stateNotifyPending = false;
   bool _hasFiredHaptic = false;
   bool _isDismissing = false;
   GlassSwipeState _swipeState = GlassSwipeState.idle;
@@ -418,6 +422,11 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
       vsync: this,
       duration: const Duration(milliseconds: 320),
     );
+    // Hoisted once via CurveTween (zero disposal needed, zero per-frame
+    // CurvedAnimation / status-listener allocations in build()).
+    _dismissSizeFactor = Tween<double>(begin: 1.0, end: 0.0)
+        .chain(CurveTween(curve: Curves.easeInOutCubic))
+        .animate(_dismissController);
 
     GestureBinding.instance.pointerRouter
         .addGlobalRoute(_handleGlobalPointerEvent);
@@ -436,42 +445,54 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _scope = GlassSwipeActionScope.of(context);
+    final nextScope = GlassSwipeActionScope.of(context);
+    if (!identical(_scope, nextScope)) {
+      _scope?.unregisterRow(this);
+      _scope = nextScope;
+      if (isOpen && !_isDismissing) {
+        _scope?.registerOpenRow(this);
+      }
+    }
   }
 
   @override
   void didUpdateWidget(GlassSwipeActions oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final controllerChanged = oldWidget.controller != widget.controller;
-    if (controllerChanged) {
-      oldWidget.controller?._detach(this);
-      widget.controller?._attach(this);
-    }
-    if (_isDismissing &&
-        (_dismissController.isCompleted || controllerChanged)) {
-      _isDismissing = false;
-      _dismissController.value = 0.0;
-      _isSnappingToZero = true;
-      _springController.setValue(0.0);
-      _isSnappingToZero = false;
-      _offset = 0.0;
-      _targetOffset = 0.0;
-      _closingFromSign = 0.0;
-      _hasFiredHaptic = false;
-      _setSwipeState(GlassSwipeState.idle);
-    }
-    if (!widget.enabled && (isOpen || _isDragging)) {
-      _isDragging = false;
-      close();
-    } else if (isOpen && !_isDismissing) {
-      final isRtl = Directionality.of(context) == TextDirection.rtl;
-      final activeOffset = _targetOffset != 0.0 ? _targetOffset : _offset;
-      final directional = isRtl ? -activeOffset : activeOffset;
-      if ((directional > 0 && widget.leadingActions.isEmpty) ||
-          (directional < 0 && widget.trailingActions.isEmpty)) {
+    _inUpdateWidget = true;
+    try {
+      final controllerChanged = oldWidget.controller != widget.controller;
+      if (controllerChanged) {
+        oldWidget.controller?._detach(this);
+        widget.controller?._attach(this);
+      }
+      if (_isDismissing &&
+          (_dismissController.isCompleted || controllerChanged)) {
+        _isDismissing = false;
+        _dismissController.value = 0.0;
+        _isSnappingToZero = true;
+        _springController.setValue(0.0);
+        _isSnappingToZero = false;
+        _offset = 0.0;
+        _targetOffset = 0.0;
+        _closingFromSign = 0.0;
+        _hasFiredHaptic = false;
+        _setSwipeState(GlassSwipeState.idle);
+      }
+      if (!widget.enabled && (isOpen || _isDragging)) {
         _isDragging = false;
         close();
+      } else if (isOpen && !_isDismissing) {
+        final isRtl = Directionality.of(context) == TextDirection.rtl;
+        final activeOffset = _targetOffset != 0.0 ? _targetOffset : _offset;
+        final directional = isRtl ? -activeOffset : activeOffset;
+        if ((directional > 0 && widget.leadingActions.isEmpty) ||
+            (directional < 0 && widget.trailingActions.isEmpty)) {
+          _isDragging = false;
+          close();
+        }
       }
+    } finally {
+      _inUpdateWidget = false;
     }
   }
 
@@ -529,8 +550,21 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
   void _setSwipeState(GlassSwipeState newState) {
     if (_swipeState != newState) {
       _swipeState = newState;
-      widget.onSwipeStateChanged?.call(newState);
-      widget.controller?._notify();
+      final phase = SchedulerBinding.instance.schedulerPhase;
+      if (_inUpdateWidget || phase == SchedulerPhase.persistentCallbacks) {
+        if (!_stateNotifyPending) {
+          _stateNotifyPending = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            _stateNotifyPending = false;
+            if (!mounted) return;
+            widget.onSwipeStateChanged?.call(_swipeState);
+            widget.controller?._notify();
+          });
+        }
+      } else {
+        widget.onSwipeStateChanged?.call(newState);
+        widget.controller?._notify();
+      }
     }
   }
 
@@ -718,7 +752,10 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
       _isSnappingToZero = true;
       _springController.setValue(target);
       _isSnappingToZero = false;
-      if (mounted) {
+      if (_inUpdateWidget) {
+        _offset = target;
+        _updateSettledState();
+      } else if (mounted) {
         setState(() {
           _offset = target;
           _updateSettledState();
@@ -827,7 +864,7 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
   }
 
   void _handleDragEnd(DragEndDetails details, double rowWidth) {
-    if (!mounted) return;
+    if (!mounted || !_isDragging) return;
     _isDragging = false;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final velocity = details.primaryVelocity ?? 0.0;
@@ -842,12 +879,16 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
 
     if (widget.allowsFullSwipe && revealDistance >= thresholdDistance) {
       if (_isDismissing) return;
-      _isDismissing = true;
       final isLeading = directionalOffset > 0;
+      final sideActions =
+          isLeading ? widget.leadingActions : widget.trailingActions;
+      if (sideActions.isEmpty) {
+        close();
+        return;
+      }
+      _isDismissing = true;
       // In both leading and trailing, actions.first is the outermost action at the edge
-      final action = isLeading
-          ? widget.leadingActions.first
-          : widget.trailingActions.first;
+      final action = sideActions.first;
 
       action.onTap();
 
@@ -1144,12 +1185,7 @@ class GlassSwipeActionsState extends State<GlassSwipeActions>
 
         if (widget.onDismissed != null) {
           body = SizeTransition(
-            sizeFactor: Tween<double>(begin: 1.0, end: 0.0).animate(
-              CurvedAnimation(
-                parent: _dismissController,
-                curve: Curves.easeInOutCubic,
-              ),
-            ),
+            sizeFactor: _dismissSizeFactor,
             child: body,
           );
         }

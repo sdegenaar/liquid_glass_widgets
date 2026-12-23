@@ -174,12 +174,33 @@ class GlassReorderableList extends StatefulWidget {
 
 class _GlassReorderableListState extends State<GlassReorderableList> {
   int? _draggedIndex;
+  int _dragGeneration = 0;
 
-  Widget _defaultProxyDecorator(
+  @override
+  void didUpdateWidget(covariant GlassReorderableList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.itemCount != oldWidget.itemCount && _draggedIndex != null) {
+      _draggedIndex = null;
+      _dragGeneration++;
+    }
+  }
+
+  void _onProxyDisposed(int generation) {
+    if (_draggedIndex == null || _dragGeneration != generation) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _draggedIndex == null || _dragGeneration != generation) {
+        return;
+      }
+      setState(() => _draggedIndex = null);
+    });
+  }
+
+  Widget _buildDefaultProxy(
     Widget child,
     int index,
-    Animation<double> animation,
-  ) {
+    Animation<double> animation, {
+    required bool fromGrabber,
+  }) {
     if (widget.enableHaptics && animation.status == AnimationStatus.forward) {
       HapticFeedback.selectionClick();
     }
@@ -194,8 +215,6 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
         // Native iOS scales the lifted row about the finger. In edit mode the
         // finger is on the grabber (centre ≈27.8pt in from the trailing edge),
         // so the row grows mostly leftwards instead of about its centre.
-        final bool fromGrabber = GlassEditScope.maybeOf(this.context) != null;
-
         return LayoutBuilder(
           builder: (context, constraints) {
             final double w = constraints.maxWidth;
@@ -259,11 +278,21 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
 
   @override
   Widget build(BuildContext context) {
-    final effectiveProxyDecorator =
-        widget.proxyDecorator ?? _defaultProxyDecorator;
     final effectiveSurfaceStyle =
         InheritedGlassSurfaceStyle.maybeOf(context) ?? widget._surfaceStyle;
     final editController = GlassEditScope.maybeOf(context);
+    final bool hasEditScope = editController != null;
+    final Color? inheritedSolidColor = widget._isGrouped
+        ? null
+        : InheritedGlassSurfaceStyle.solidColorOf(context);
+    final ReorderItemProxyDecorator effectiveProxyDecorator =
+        widget.proxyDecorator ??
+            (child, index, animation) => _buildDefaultProxy(
+                  child,
+                  index,
+                  animation,
+                  fromGrabber: hasEditScope,
+                );
 
     Widget listView = CustomScrollView(
       shrinkWrap: widget.shrinkWrap,
@@ -276,6 +305,7 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
               effectiveProxyDecorator,
               editController,
               effectiveSurfaceStyle,
+              inheritedSolidColor,
             ),
           )
         else
@@ -283,6 +313,7 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
             effectiveProxyDecorator,
             editController,
             effectiveSurfaceStyle,
+            inheritedSolidColor,
           ),
       ],
     );
@@ -367,16 +398,19 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
     ReorderItemProxyDecorator proxyDecorator,
     GlassEditController? editController,
     GlassSurfaceStyle surfaceStyle,
+    Color? inheritedSolidColor,
   ) {
     return SliverReorderableList(
       itemCount: widget.itemCount,
       onReorderStart: (int index) {
         setState(() {
+          _dragGeneration++;
           _draggedIndex = index;
         });
       },
       onReorderEnd: (int index) {
         setState(() {
+          _dragGeneration++;
           _draggedIndex = null;
         });
       },
@@ -467,6 +501,7 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
         }
       },
       proxyDecorator: (child, index, animation) {
+        final dragGen = _dragGeneration;
         Widget wrapped = child;
         if (editController != null) {
           wrapped = GlassEditScope(
@@ -476,16 +511,41 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
         }
         wrapped = InheritedGlassSurfaceStyle(
           surfaceStyle: surfaceStyle,
-          solidColor: widget._isGrouped
-              ? null
-              : InheritedGlassSurfaceStyle.solidColorOf(context),
+          solidColor: inheritedSolidColor,
           child: wrapped,
         );
-        wrapped = _InheritedReorderProxy(child: wrapped);
+        wrapped = _ReorderProxyLifecycle(
+          onDispose: () => _onProxyDisposed(dragGen),
+          child: _InheritedReorderProxy(child: wrapped),
+        );
         return proxyDecorator(wrapped, index, animation);
       },
     );
   }
+}
+
+class _ReorderProxyLifecycle extends StatefulWidget {
+  const _ReorderProxyLifecycle({
+    required this.onDispose,
+    required this.child,
+  });
+
+  final VoidCallback onDispose;
+  final Widget child;
+
+  @override
+  State<_ReorderProxyLifecycle> createState() => _ReorderProxyLifecycleState();
+}
+
+class _ReorderProxyLifecycleState extends State<_ReorderProxyLifecycle> {
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _InheritedReorderProxy extends InheritedWidget {

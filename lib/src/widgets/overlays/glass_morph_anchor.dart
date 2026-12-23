@@ -112,8 +112,12 @@ class GlassMorphAnchor {
     _notify();
   }
 
+  bool _notifyPending = false;
+
   void _dispose() {
     _disposed = true;
+    _emptied = false;
+    _handback = null;
     _notifier.dispose();
   }
 
@@ -130,7 +134,10 @@ class GlassMorphAnchor {
     final phase = binding.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks ||
         phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_notifyPending) return;
+      _notifyPending = true;
       binding.addPostFrameCallback((_) {
+        _notifyPending = false;
         if (!_disposed) _notifier.notify();
       });
       return;
@@ -191,8 +198,37 @@ Rect? resolveMorphTriggerRect(
 
 /// Minimal [ChangeNotifier] subclass exposing [notifyListeners] as [notify], so
 /// [GlassMorphAnchor] can hold one instead of being one.
+///
+/// Guards listener operations after [dispose] because Flutter unmounts children
+/// before parents: a child [GlassMorphTrigger] can dispose its anchor before an
+/// ancestor (e.g. `GlassNavigationShellState._dropSheetHold`) removes its
+/// `presentationChanges` listener.
 class _AnchorNotifier extends ChangeNotifier {
-  void notify() => notifyListeners();
+  bool _disposed = false;
+
+  @override
+  void addListener(VoidCallback listener) {
+    if (_disposed) return;
+    super.addListener(listener);
+  }
+
+  @override
+  void removeListener(VoidCallback listener) {
+    if (_disposed) return;
+    super.removeListener(listener);
+  }
+
+  void notify() {
+    if (_disposed) return;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    super.dispose();
+  }
 }
 
 /// The closing morph's phase clock and trigger state at the instant the trigger
@@ -303,6 +339,7 @@ class _GlassMorphTriggerState extends State<GlassMorphTrigger>
   void _onAnchorChanged() {
     if (!mounted) return;
     final handback = _anchor._handback;
+    _anchor._handback = null;
     if (_anchor._emptied ||
         handback == null ||
         handback.disableAnimations ||
