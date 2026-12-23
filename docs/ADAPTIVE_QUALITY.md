@@ -111,12 +111,12 @@ If you use `GlassPerformanceMonitor` directly outside `GlassAdaptiveScope`, call
 
 ---
 
-## Scroll Edges and App Bar Degradation at `minimal`
+## Scroll Edges and App Bar Degradation
 
-When `GlassAdaptiveScope` steps down to `GlassQuality.minimal` on constrained or thermally throttled devices:
+`GlassAdaptiveScope` prioritizes preserving core glass surfaces over peripheral scroll-edge blur:
 
-- `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (and `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) automatically degrades to `GlassScrollEdgeStyle.soft`, removing `ProgressiveBlur` shader and `BackdropFilter` work during scroll without remounting the scroll body.
-- `GlassAppBar(surfaceStyle: GlassAppBarSurfaceStyle.automatic)` inside `GlassScaffold` automatically yields to the scaffold's lightweight `.soft` top fade (when top edge fading is enabled). Standalone `GlassAppBar` instances and explicit `GlassAppBarSurfaceStyle.fullBlur` bars skip their scroll-under `BackdropFilter` and paint a legible translucent tint + hairline (respecting `GlassAdaptiveScope.minimalOpacity` when set).
+- `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (and `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) automatically degrades to `GlassScrollEdgeStyle.soft` **first** under sustained raster pressure — before stepping down `frostStep` or glass quality tiers (`premium` / `standard`) — whenever at least one visible `.blur` edge is active in the scope, and always at `GlassQuality.minimal`. On recovery, core glass tiers recover first before `.blur` re-enables, preventing oscillation without remounting the scroll body.
+- `GlassAppBar(surfaceStyle: GlassAppBarSurfaceStyle.automatic)` inside `GlassScaffold` automatically yields to the scaffold's lightweight `.soft` top fade at `GlassQuality.minimal` (when top edge fading is enabled). Standalone `GlassAppBar` instances and explicit `GlassAppBarSurfaceStyle.fullBlur` bars skip their scroll-under `BackdropFilter` at `GlassQuality.minimal` and paint a legible translucent tint + hairline (respecting `GlassAdaptiveScope.minimalOpacity` when set).
 
 ---
 

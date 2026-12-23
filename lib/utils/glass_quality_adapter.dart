@@ -116,6 +116,8 @@ class GlassQualityAdapter {
         onWarmupComplete,
     this.frostStep = false,
     void Function(bool frostEnabled)? onFrostChanged,
+    bool Function()? hasActiveScrollEdgeBlur,
+    void Function(bool scrollEdgeBlurEnabled)? onScrollEdgeBlurChanged,
   })  : _targetFrameMs = targetFrameMs,
         _warmupPremiumThresholdMs = warmupPremiumThresholdMs,
         _warmupStandardThresholdMs = warmupStandardThresholdMs,
@@ -123,7 +125,10 @@ class GlassQualityAdapter {
         _onQualityChanged = onQualityChanged,
         _onWarmupComplete = onWarmupComplete,
         _onFrostChanged = onFrostChanged,
-        _currentQuality = maxQuality;
+        _hasActiveScrollEdgeBlurCallback = hasActiveScrollEdgeBlur,
+        _onScrollEdgeBlurChanged = onScrollEdgeBlurChanged,
+        _currentQuality = maxQuality,
+        _scrollEdgeBlurEnabled = maxQuality != GlassQuality.minimal;
 
   static double _sanitizeRefreshRate(double hz) =>
       hz.isFinite && hz > 0.0 ? hz : 60.0;
@@ -251,6 +256,7 @@ class GlassQualityAdapter {
   /// mechanism of their choice (e.g. `SharedPreferences`).
   static GlassQuality? _sessionSettledQuality;
   static bool? _sessionSettledFrostEnabled;
+  static bool? _sessionSettledScrollEdgeBlurEnabled;
 
   /// Clears the in-session quality cache.
   ///
@@ -260,6 +266,7 @@ class GlassQualityAdapter {
   static void clearSessionCache() {
     _sessionSettledQuality = null;
     _sessionSettledFrostEnabled = null;
+    _sessionSettledScrollEdgeBlurEnabled = null;
   }
 
   /// The currently cached quality for this session, or `null` if Phase 2 has
@@ -273,6 +280,11 @@ class GlassQualityAdapter {
   /// The currently cached frost-enabled state for this session, or `null` if
   /// not yet settled.
   static bool? get sessionSettledFrostEnabled => _sessionSettledFrostEnabled;
+
+  /// The currently cached scroll-edge blur state for this session, or `null`
+  /// if not yet settled.
+  static bool? get sessionSettledScrollEdgeBlurEnabled =>
+      _sessionSettledScrollEdgeBlurEnabled;
 
   /// Whether the adapter is using a previously settled quality (either from
   /// [initialQuality] or [_sessionSettledQuality]) and has skipped Phase 2.
@@ -457,6 +469,19 @@ class GlassQualityAdapter {
   bool _frostEnabled = true;
   final void Function(bool frostEnabled)? _onFrostChanged;
 
+  /// Whether `GlassScrollEdgeStyle.blur` overlays may render `ProgressiveBlur`.
+  ///
+  /// Shed before frost or glass quality tiers whenever at least one blur
+  /// overlay is active in the enclosing scope, and always `false` at
+  /// [GlassQuality.minimal].
+  bool get scrollEdgeBlurEnabled => _scrollEdgeBlurEnabled;
+  bool _scrollEdgeBlurEnabled;
+  final bool Function()? _hasActiveScrollEdgeBlurCallback;
+  final void Function(bool scrollEdgeBlurEnabled)? _onScrollEdgeBlurChanged;
+
+  bool get _hasActiveScrollEdgeBlur =>
+      _hasActiveScrollEdgeBlurCallback?.call() ?? false;
+
   /// The current internal phase (probe → warmup → runtime).
   AdaptivePhase get phase => _phase;
 
@@ -486,7 +511,11 @@ class GlassQualityAdapter {
         // Respect minQuality even when the static probe forces a low quality.
         // e.g. minQuality: GlassQuality.standard prevents fallback to minimal
         // on devices where isShaderFilterSupported is a false negative.
-        _applyQuality(_floorQuality(forced, minQuality));
+        final effective = _floorQuality(forced, minQuality);
+        if (effective == GlassQuality.minimal) {
+          _scrollEdgeBlurEnabled = false;
+        }
+        _applyQuality(effective);
         // No frame callback needed — static probe gives us a definitive answer.
         return;
       }
@@ -506,6 +535,14 @@ class GlassQualityAdapter {
           clamped == GlassQuality.premium &&
           _sessionSettledFrostEnabled != null) {
         _frostEnabled = _sessionSettledFrostEnabled!;
+      }
+      if (clamped == GlassQuality.minimal) {
+        _scrollEdgeBlurEnabled = false;
+      } else if (initialQuality == null &&
+          _sessionSettledScrollEdgeBlurEnabled != null) {
+        _scrollEdgeBlurEnabled = _sessionSettledScrollEdgeBlurEnabled!;
+      } else {
+        _scrollEdgeBlurEnabled = true;
       }
       _lastChangeReason = GlassQualityChangeReason.restoredFromCache;
       _lastP75Ms = null;
@@ -685,11 +722,25 @@ class GlassQualityAdapter {
     //
     // Phase 3 runtime hysteresis will still step down quickly (2 windows,
     // ~4 s) if the device cannot actually sustain premium after warmup.
+    bool dropScrollEdgeBlurInWarmup = false;
     bool dropFrostInWarmup = false;
+    bool restoreScrollEdgeBlurInWarmup = false;
     if (p75Ms < warmupPremiumThresholdMs) {
       decided = _capQuality(maxQuality, maxQuality); // stay at ceiling
+      if (allowStepUp &&
+          !_scrollEdgeBlurEnabled &&
+          (!frostStep || _frostEnabled) &&
+          decided != GlassQuality.minimal) {
+        restoreScrollEdgeBlurInWarmup = true;
+      }
     } else if (p75Ms <= warmupStandardThresholdMs) {
-      if (frostStep &&
+      if (_scrollEdgeBlurEnabled && _hasActiveScrollEdgeBlur) {
+        // Shed peripheral scroll-edge ProgressiveBlur first before giving up
+        // frost or stepping down glass quality. Phase 3 will still step down
+        // if frames remain over budget without scroll-edge blur.
+        decided = _currentQuality;
+        dropScrollEdgeBlurInWarmup = true;
+      } else if (frostStep &&
           maxQuality == GlassQuality.premium &&
           _currentQuality == GlassQuality.premium &&
           _frostEnabled) {
@@ -703,6 +754,9 @@ class GlassQualityAdapter {
       }
     } else {
       decided = _capQuality(maxQuality, GlassQuality.minimal);
+      if (_scrollEdgeBlurEnabled && _hasActiveScrollEdgeBlur) {
+        dropScrollEdgeBlurInWarmup = true;
+      }
     }
 
     // Apply the warm-up result while respecting [minQuality] and [allowStepUp].
@@ -715,11 +769,26 @@ class GlassQualityAdapter {
             minQuality,
           );
 
-    // Record diagnostic data before applying quality / frost step.
+    // Record diagnostic data before applying quality / sub-tier steps.
     _lastChangeReason = GlassQualityChangeReason.warmupComplete;
     _lastP75Ms = p75Ms;
     _lastP95Ms = null;
     _lastFramesMeasured = _warmupDurations.length;
+
+    final qualityWillChange = effective != _currentQuality;
+    if (effective == GlassQuality.minimal || dropScrollEdgeBlurInWarmup) {
+      if (qualityWillChange) {
+        _scrollEdgeBlurEnabled = false;
+      } else {
+        _setScrollEdgeBlurEnabled(false);
+      }
+    } else if (restoreScrollEdgeBlurInWarmup && effective == maxQuality) {
+      if (qualityWillChange) {
+        _scrollEdgeBlurEnabled = true;
+      } else {
+        _setScrollEdgeBlurEnabled(true);
+      }
+    }
 
     if (dropFrostInWarmup && effective == GlassQuality.premium) {
       _setFrostEnabled(false);
@@ -728,6 +797,7 @@ class GlassQualityAdapter {
     // Write to session cache so remounts within this app process skip Phase 2.
     _sessionSettledQuality = effective;
     _sessionSettledFrostEnabled = _frostEnabled;
+    _sessionSettledScrollEdgeBlurEnabled = _scrollEdgeBlurEnabled;
 
     _applyQuality(effective);
 
@@ -814,6 +884,14 @@ class GlassQualityAdapter {
   void _tryStepDown() {
     if (!_canChange()) return;
     final winSize = effectiveWindowSize;
+    if (_scrollEdgeBlurEnabled && _hasActiveScrollEdgeBlur) {
+      _lastChangeReason = GlassQualityChangeReason.thermalDegradation;
+      _lastP75Ms = null;
+      _lastP95Ms = _lastComputedP95Ms;
+      _lastFramesMeasured = winSize;
+      _setScrollEdgeBlurEnabled(false);
+      return;
+    }
     if (frostStep && _currentQuality == GlassQuality.premium && _frostEnabled) {
       _lastChangeReason = GlassQualityChangeReason.thermalDegradation;
       _lastP75Ms = null;
@@ -828,6 +906,10 @@ class GlassQualityAdapter {
     _lastP75Ms = null;
     _lastP95Ms = _lastComputedP95Ms;
     _lastFramesMeasured = winSize;
+    if (next == GlassQuality.minimal && _scrollEdgeBlurEnabled) {
+      _scrollEdgeBlurEnabled = false;
+      _sessionSettledScrollEdgeBlurEnabled = false;
+    }
     _applyQuality(next);
   }
 
@@ -845,17 +927,29 @@ class GlassQualityAdapter {
       return;
     }
     final next = _stepUp(_currentQuality);
-    if (next == _currentQuality) return; // already at maxQuality
-    _lastChangeReason = GlassQualityChangeReason.thermalRecovery;
-    _lastP75Ms = null;
-    _lastP95Ms = _lastComputedP95Ms;
-    _lastFramesMeasured = winSize;
-    // Back to premium without the frost first; it returns one step later.
-    if (frostStep && next == GlassQuality.premium) {
-      _frostEnabled = false;
-      _sessionSettledFrostEnabled = false;
+    if (next != _currentQuality) {
+      _lastChangeReason = GlassQualityChangeReason.thermalRecovery;
+      _lastP75Ms = null;
+      _lastP95Ms = _lastComputedP95Ms;
+      _lastFramesMeasured = winSize;
+      // Back to premium without the frost first; it returns one step later.
+      if (frostStep && next == GlassQuality.premium) {
+        _frostEnabled = false;
+        _sessionSettledFrostEnabled = false;
+      }
+      _applyQuality(next);
+      return;
     }
-    _applyQuality(next);
+    // Quality (and frost, if frostStep is enabled) is already at maxQuality.
+    // Re-enable scroll-edge blur as the final recovery step so core glass
+    // recovers before peripheral ProgressiveBlur returns.
+    if (!_scrollEdgeBlurEnabled && _currentQuality != GlassQuality.minimal) {
+      _lastChangeReason = GlassQualityChangeReason.thermalRecovery;
+      _lastP75Ms = null;
+      _lastP95Ms = _lastComputedP95Ms;
+      _lastFramesMeasured = winSize;
+      _setScrollEdgeBlurEnabled(true);
+    }
   }
 
   void _setFrostEnabled(bool enabled) {
@@ -864,6 +958,14 @@ class GlassQualityAdapter {
     _sessionSettledFrostEnabled = enabled;
     _lastChangeAt = DateTime.now();
     _onFrostChanged?.call(enabled);
+  }
+
+  void _setScrollEdgeBlurEnabled(bool enabled) {
+    if (_scrollEdgeBlurEnabled == enabled) return;
+    _scrollEdgeBlurEnabled = enabled;
+    _sessionSettledScrollEdgeBlurEnabled = enabled;
+    _lastChangeAt = DateTime.now();
+    _onScrollEdgeBlurChanged?.call(enabled);
   }
 
   bool _canChange() {

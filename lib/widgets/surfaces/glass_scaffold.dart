@@ -310,9 +310,10 @@ class GlassScaffold extends StatelessWidget {
   /// progressive Gaussian frost. This is a design enhancement beyond the
   /// iOS 26 system default — opt in explicitly when you want a more aggressive
   /// frosted-glass edge look. Note it adds a [BackdropFilterLayer] per edge;
-  /// when an enclosing [GlassAdaptiveScope] steps down to
-  /// [GlassQuality.minimal], [GlassScrollEdgeStyle.blur] automatically
-  /// degrades to [GlassScrollEdgeStyle.soft].
+  /// inside a [GlassAdaptiveScope], [GlassScrollEdgeStyle.blur] automatically
+  /// degrades to [GlassScrollEdgeStyle.soft] before stepping down glass
+  /// quality tiers under sustained raster pressure (and always at
+  /// [GlassQuality.minimal]).
   ///
   /// Set to [GlassScrollEdgeStyle.hard] for a crisp cutoff, matching iOS 26's
   /// `.scrollEdgeEffectStyle(.hard)`.
