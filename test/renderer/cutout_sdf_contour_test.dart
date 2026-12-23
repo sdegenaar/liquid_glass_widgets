@@ -35,6 +35,7 @@ ShapeGeometry _shapeGeo({
     isCutout: isCutout,
     blendGroupLink: GlassGroupLink(),
   );
+  addTearDown(ro.dispose);
   return ShapeGeometry(
     renderObject: ro,
     shape: shape,

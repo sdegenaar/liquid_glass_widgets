@@ -78,6 +78,7 @@ void main() {
       addTearDown(tester.view.reset);
       await initialize(tester);
       final position = ValueNotifier(const Offset(20, 21));
+      addTearDown(position.dispose);
       await tester.pumpWidget(host(moving(
         position,
         GlassContainer(
@@ -125,6 +126,7 @@ void main() {
     addTearDown(tester.view.reset);
     await initialize(tester);
     final frostOpacity = ValueNotifier<double>(1.0);
+    addTearDown(frostOpacity.dispose);
     await tester.pumpWidget(
       host(
         Align(
@@ -171,6 +173,7 @@ void main() {
         skip: skip, (tester) async {
       await initialize(tester);
       final position = ValueNotifier(const Offset(20, 21));
+      addTearDown(position.dispose);
       Widget moved = moving(
         position,
         const LiquidGlass(
@@ -208,6 +211,7 @@ void main() {
         skip: skip, (tester) async {
       await initialize(tester);
       final position = ValueNotifier(const Offset(20, 21));
+      addTearDown(position.dispose);
       Widget moved = moving(
         position,
         const LiquidGlass.grouped(
@@ -251,6 +255,7 @@ void main() {
     addTearDown(tester.view.reset);
     await initialize(tester);
     final dy = ValueNotifier<double>(0);
+    addTearDown(dy.dispose);
 
     await tester.pumpWidget(
       host(
