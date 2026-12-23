@@ -292,6 +292,7 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
   GlassMenuGlideRegistry? _registeredRegistry;
   late List<GlobalKey> _cellKeys;
   late List<FocusNode> _cellFocusNodes;
+  final List<FocusNode> _pendingDisposeFocusNodes = [];
   int? _hoveredIndex;
   int? _pressedIndex;
 
@@ -311,29 +312,35 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
   @override
   void didUpdateWidget(covariant GlassPalettePicker<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.options.length != oldWidget.options.length) {
-      _cellKeys = List<GlobalKey>.generate(
-        widget.options.length,
-        (_) => GlobalKey(),
+    final oldLen = _cellFocusNodes.length;
+    final newLen = widget.options.length;
+    if (newLen > oldLen) {
+      _cellKeys.addAll(
+        List<GlobalKey>.generate(newLen - oldLen, (_) => GlobalKey()),
       );
-      final oldLen = _cellFocusNodes.length;
-      final newLen = widget.options.length;
-      if (newLen > oldLen) {
-        _cellFocusNodes.addAll(
-          List<FocusNode>.generate(newLen - oldLen, (_) => FocusNode()),
-        );
-      } else if (newLen < oldLen) {
-        for (var i = newLen; i < oldLen; i++) {
-          _cellFocusNodes[i].dispose();
+      _cellFocusNodes.addAll(
+        List<FocusNode>.generate(newLen - oldLen, (_) => FocusNode()),
+      );
+    } else if (newLen < oldLen) {
+      _cellKeys.removeRange(newLen, oldLen);
+      // Defer disposal until after finalizeTree() detaches removed Focus
+      // widgets, while also draining in dispose() if unmounted this frame.
+      final retired = _cellFocusNodes.sublist(newLen, oldLen);
+      _cellFocusNodes.removeRange(newLen, oldLen);
+      _pendingDisposeFocusNodes.addAll(retired);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final node in retired) {
+          if (_pendingDisposeFocusNodes.remove(node)) {
+            node.dispose();
+          }
         }
-        _cellFocusNodes.removeRange(newLen, oldLen);
-      }
-      if (_hoveredIndex != null && _hoveredIndex! >= widget.options.length) {
-        _hoveredIndex = null;
-      }
-      if (_pressedIndex != null && _pressedIndex! >= widget.options.length) {
-        _pressedIndex = null;
-      }
+      });
+    }
+    if (_hoveredIndex != null && !_isInteractiveOption(_hoveredIndex!)) {
+      _hoveredIndex = null;
+    }
+    if (_pressedIndex != null && !_isInteractiveOption(_pressedIndex!)) {
+      _pressedIndex = null;
     }
   }
 
@@ -357,6 +364,10 @@ class _GlassPalettePickerState<T> extends State<GlassPalettePicker<T>>
     for (final node in _cellFocusNodes) {
       node.dispose();
     }
+    for (final node in _pendingDisposeFocusNodes) {
+      node.dispose();
+    }
+    _pendingDisposeFocusNodes.clear();
     super.dispose();
   }
 

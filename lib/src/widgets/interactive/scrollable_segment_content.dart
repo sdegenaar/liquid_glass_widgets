@@ -4,6 +4,7 @@
 // NOT part of the public API — do not export from liquid_glass_widgets.dart.
 library;
 
+import 'dart:async' show Timer;
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
@@ -231,13 +232,18 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   /// glides the choice to center with the pill riding its cell. Centering
   /// simultaneously with the pill's travel made both land in the same
   /// instant — nothing ever visibly arrived at the tapped spot.
+  Timer? _seatTimer;
+
   void _seatSelection(int index) {
+    _seatTimer?.cancel();
+    _seatTimer = null;
     if (widget.selectionAlignment != SegmentSelectionAlignment.center) {
       _scrollToEnsureVisible(index);
       return;
     }
     final gen = ++_seatGen;
-    Future.delayed(_kCenterAfterSelectDelay, () {
+    _seatTimer = Timer(_kCenterAfterSelectDelay, () {
+      _seatTimer = null;
       if (!mounted || gen != _seatGen || _morphing || _isDragging) return;
       if (widget.selectedIndex != index) return; // superseded
       _scrollToEnsureVisible(index);
@@ -262,10 +268,6 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   List<double> _tabWidths = [];
   List<double> _tabOffsets = [];
 
-  // Gesture recognizers for precision control.
-  late HorizontalDragGestureRecognizer _drag;
-  late TapGestureRecognizer _tap;
-
   @override
   void initState() {
     super.initState();
@@ -284,19 +286,6 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     if (widget.isScrollable) {
       widget.scrollController.addListener(_onScroll);
     }
-
-    // Setup Gesture Arena Team to allow indicator drag to "steal" focus from ScrollView.
-    final team = GestureArenaTeam();
-    _drag = HorizontalDragGestureRecognizer()
-      ..team = team
-      ..onDown = _handleDragDown
-      ..onUpdate = _handleDragUpdate
-      ..onEnd = _handleDragEnd
-      ..onCancel = _handleDragCancel;
-
-    team.captain = _drag;
-
-    _tap = TapGestureRecognizer()..onTapUp = _handleTapUp;
   }
 
   void _onScroll() {
@@ -321,6 +310,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       if (id == null || !seen.add(id)) return GlobalKey();
       return _cellKeysById.putIfAbsent(id, GlobalKey.new);
     });
+    _cellKeysById.removeWhere((id, _) => !seen.contains(id));
     WidgetsBinding.instance.addPostFrameCallback((_) => _measureTabs());
   }
 
@@ -374,12 +364,15 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
 
   @override
   void dispose() {
+    _seatTimer?.cancel();
+    _seatTimer = null;
     _morphAnim?.dispose();
+    _morphAnim = null;
     _morphCtrl?.dispose();
+    _morphCtrl = null;
     _indOffsetSpring.dispose();
     _indWidthSpring.dispose();
-    _drag.dispose();
-    _tap.dispose();
+    _cellKeysById.clear();
     if (widget.isScrollable) {
       widget.scrollController.removeListener(_onScroll);
     }
@@ -391,13 +384,24 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     super.didUpdateWidget(oldWidget);
 
     if (oldWidget.enabled && !widget.enabled) {
+      _seatTimer?.cancel();
+      _seatTimer = null;
+      _seatGen++;
       _isDown = false;
       _isDragging = false;
       _isDraggingIndicator = false;
+      _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+      if (widget.isScrollable &&
+          widget.selectedIndex < _tabOffsets.length &&
+          widget.selectedIndex < _tabWidths.length) {
+        _indOffsetSpring.setValue(_tabOffsets[widget.selectedIndex]);
+        _indWidthSpring.setValue(_tabWidths[widget.selectedIndex]);
+      }
     }
 
-    // Handle scrollController swap (e.g., parent provides a new controller).
-    if (widget.isScrollable &&
+    // Handle scrollController swap while remaining in scrollable mode.
+    if (oldWidget.isScrollable &&
+        widget.isScrollable &&
         oldWidget.scrollController != widget.scrollController) {
       oldWidget.scrollController.removeListener(_onScroll);
       widget.scrollController.addListener(_onScroll);
@@ -415,6 +419,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       _indWidthSpring.setValue(0);
       _initKeys();
     } else if (oldWidget.isScrollable && !widget.isScrollable) {
+      _seatTimer?.cancel();
+      _seatTimer = null;
+      _seatGen++;
+      if (_morphing) _finishMorph(jumpToEnd: true);
+      _morphSettling = false;
+      _morphAnchorLocalX = null;
       oldWidget.scrollController.removeListener(_onScroll);
       // Re-measure in non-scrollable mode (expanded layout).
       setState(() {
@@ -449,9 +459,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       // Programmatic selection change — seat the new tab (immediately, or
       // in the centering second beat).
       if (widget.isScrollable) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => _seatSelection(widget.selectedIndex),
-        );
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _seatSelection(widget.selectedIndex);
+        });
       }
     }
     if (lengthChanged) {
@@ -550,8 +561,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     _morphSelectedIndex = merged.indexWhere((t) => _identityOf(t) == selId);
     _morphAnchorLocalX = anchorLocal;
     _morphNaturalWidths = naturals;
-    _morphCtrl?.dispose();
     _morphAnim?.dispose();
+    _morphAnim = null;
+    _morphCtrl?.dispose();
+    _morphCtrl = null;
     final ctrl =
         AnimationController(vsync: this, duration: widget.regridDuration)
           ..addListener(_onMorphTick)
@@ -1047,13 +1060,29 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       gestures: {
         HorizontalDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<
             HorizontalDragGestureRecognizer>(
-          () => _drag,
-          (instance) {},
+          () {
+            // Setup Gesture Arena Team so indicator drag can steal focus from
+            // the enclosing ScrollView; RawGestureDetector owns & disposes it.
+            final team = GestureArenaTeam();
+            final drag = HorizontalDragGestureRecognizer(debugOwner: this)
+              ..team = team;
+            team.captain = drag;
+            return drag;
+          },
+          (instance) {
+            instance
+              ..onDown = _handleDragDown
+              ..onUpdate = _handleDragUpdate
+              ..onEnd = _handleDragEnd
+              ..onCancel = _handleDragCancel;
+          },
         ),
         TapGestureRecognizer:
             GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-          () => _tap,
-          (instance) {},
+          () => TapGestureRecognizer(debugOwner: this),
+          (instance) {
+            instance.onTapUp = _handleTapUp;
+          },
         ),
       },
       // D1: ListenableBuilder scoped to the indicator subtree.

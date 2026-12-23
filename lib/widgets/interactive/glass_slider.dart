@@ -380,6 +380,22 @@ class _GlassSliderState extends State<GlassSlider>
   late final Listenable _thumbListenable;
 
   @override
+  void didUpdateWidget(covariant GlassSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.onChanged != null && widget.onChanged == null) {
+      // Disabled mid-drag: RawGestureDetector removes the drag recognizer
+      // without firing onCancel, so clear lifted state & GPU shader hold now.
+      _isDragging = false;
+      _dragValue = null;
+      _scaleController.value = 0.0;
+      _thicknessController.value = 0.0;
+      _jellyController.setValue(_jellyController.value);
+      _isHovered.value = false;
+      _isFocused.value = false;
+    }
+  }
+
+  @override
   void dispose() {
     _scaleCurve.dispose();
     _thicknessCurve.dispose();
@@ -425,6 +441,7 @@ class _GlassSliderState extends State<GlassSlider>
 
     // Calculate normalized position (0-1)
     final trackWidth = constraints.maxWidth - (widget.thumbRadius * 2);
+    if (trackWidth <= 0) return;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final rawNormalizedX =
         ((localPosition.dx - widget.thumbRadius) / trackWidth).clamp(0.0, 1.0);

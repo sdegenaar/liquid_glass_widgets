@@ -629,19 +629,44 @@ class GlassSegmentedControl extends StatefulWidget {
 }
 
 class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
-  late final ScrollController _scrollController;
-  late final bool _ownsController;
+  ScrollController? _ownedScrollController;
+  final List<ScrollController> _pendingDisposeControllers = [];
+
+  ScrollController get _effectiveScrollController =>
+      widget.scrollController ??
+      (_ownedScrollController ??= ScrollController());
+
+  void _retireOwnedController() {
+    final retired = _ownedScrollController;
+    if (retired == null) return;
+    _ownedScrollController = null;
+    // Defer disposal until after child SingleChildScrollView and
+    // ScrollableSegmentContent detach during this frame's tree update.
+    _pendingDisposeControllers.add(retired);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_pendingDisposeControllers.remove(retired)) {
+        retired.dispose();
+      }
+    });
+  }
 
   @override
-  void initState() {
-    super.initState();
-    _scrollController = widget.scrollController ?? ScrollController();
-    _ownsController = widget.scrollController == null;
+  void didUpdateWidget(covariant GlassSegmentedControl oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final needsOwned = widget.isScrollable && widget.scrollController == null;
+    if (!needsOwned && _ownedScrollController != null) {
+      _retireOwnedController();
+    }
   }
 
   @override
   void dispose() {
-    if (_ownsController) _scrollController.dispose();
+    _ownedScrollController?.dispose();
+    _ownedScrollController = null;
+    for (final controller in _pendingDisposeControllers) {
+      controller.dispose();
+    }
+    _pendingDisposeControllers.clear();
     super.dispose();
   }
 
@@ -695,7 +720,7 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
           selectedIndex: widget.selectedIndex,
           onTabSelected: widget.onSegmentSelected,
           isScrollable: true,
-          scrollController: _scrollController,
+          scrollController: _effectiveScrollController,
           selectionAlignment: widget.selectionAlignment,
           regridDuration: widget.regridDuration,
           dragBehavior: widget.dragBehavior,
