@@ -89,8 +89,10 @@ enum GlassBarItemAxisBehavior {
   /// content stay behind in a horizontal capsule at the top-trailing corner of
   /// the content, beside the title.
   ///
-  /// [GlassBarItem.icon], [GlassBarItem.menu] and [GlassBarItem.sheet] go
-  /// vertical; [GlassBarItem.text] and [GlassBarItem.custom] stay horizontal.
+  /// [GlassBarItem.icon], icon-backed [GlassBarItem.menu], and
+  /// [GlassBarItem.sheet] go vertical; [GlassBarItem.text],
+  /// [GlassBarItem.custom], and custom-child [GlassBarItem.menu] (`child != null`)
+  /// stay horizontal.
   automatic,
 
   /// The item stays in the horizontal capsule even where its kind would go
@@ -255,13 +257,50 @@ sealed class GlassBarItem {
     GlassBarItemVisibilityPriority visibilityPriority,
   }) = GlassBarCustomItem;
 
-  /// An icon that opens a [GlassMenu] pull-down, mirroring
-  /// `UIBarButtonItem.menu` — the standard iOS 26 overflow button.
+  /// A trigger that opens a [GlassMenu] pull-down, mirroring
+  /// `UIBarButtonItem.menu` and SwiftUI's `Menu { ... } label: { ... }` inside
+  /// a toolbar.
   ///
-  /// The whole capsule morphs into the menu rather than just the icon's slot,
+  /// Supply **either** [icon] (for a standard square icon slot, such as an
+  /// ellipsis) **or** [child] (for a custom trigger widget — such as a `Row`
+  /// with an icon, active model/project label, and chevron). Exactly one of
+  /// [icon] or [child] must be provided.
+  ///
+  /// When [child] is used, the trigger is measured at its intrinsic width
+  /// during layout and constrained to the cluster's height (matching
+  /// [GlassBarItem.custom] — give [child] its own horizontal padding if it
+  /// needs breathing room inside a glass capsule), stays in the horizontal
+  /// title row by default under [GlassBarItemAxisBehavior.automatic], and
+  /// collapses its [menuItems] into the trailing `•••` overflow menu when
+  /// horizontal bar space is constrained.
+  ///
+  /// ```dart
+  /// GlassBarItem.menu(
+  ///   id: 'model_selector',
+  ///   child: Padding(
+  ///     padding: const EdgeInsets.symmetric(horizontal: 12),
+  ///     child: Row(
+  ///       mainAxisSize: MainAxisSize.min,
+  ///       children: [
+  ///         const Icon(CupertinoIcons.sparkles, size: 16),
+  ///         const SizedBox(width: 6),
+  ///         Text(selectedModel),
+  ///         const SizedBox(width: 4),
+  ///         const Icon(CupertinoIcons.chevron_down, size: 14),
+  ///       ],
+  ///     ),
+  ///   ),
+  ///   menuItems: [
+  ///     GlassMenuItem(title: 'Gemini 3', onTap: () => _select('Gemini 3')),
+  ///     GlassMenuItem(title: 'Gemini 3 Pro', onTap: () => _select('Gemini 3 Pro')),
+  ///   ],
+  /// )
+  /// ```
+  ///
+  /// The whole capsule morphs into the menu rather than just the item's slot,
   /// matching iOS 26's `GlassEffectContainer` behaviour and
   /// [GlassButtonGroupItem.menu]. Only the first menu item in a cluster opens
-  /// a menu; a second is treated as a plain icon.
+  /// a menu; a second is treated as a plain item.
   ///
   /// [menuItems] takes [GlassMenuItem] and [GlassMenuDivider] widgets — the
   /// same contract as [GlassMenu.items]. An open menu is dismissed if
@@ -269,8 +308,13 @@ sealed class GlassBarItem {
   ///
   /// [menuSettings] is the glass of the menu panel. When null, the menu takes
   /// the glass of the capsule it morphs out of.
+  ///
+  /// Leave [label] `null` when [child] contains descriptive text that screen
+  /// readers should announce directly; supply [label] to name an [icon]
+  /// trigger or override a complex [child]'s accessible name.
   const factory GlassBarItem.menu({
-    required Widget icon,
+    Widget? icon,
+    Widget? child,
     required List<Widget> menuItems,
     GlassMenuAlignment? menuAlignment,
     double menuWidth,
@@ -447,13 +491,19 @@ sealed class GlassBarActionItem extends GlassBarItem {
 
   /// Whether this item goes into the vertical strip where there is one.
   ///
-  /// Resolves [GlassBarItemAxisBehavior.automatic] by kind: icons, menus and
-  /// sheets go vertical; text and custom content stay in the horizontal row.
+  /// Resolves [GlassBarItemAxisBehavior.automatic] by kind: icons, icon-backed
+  /// menus, and sheets go vertical; text, custom content, and custom-child
+  /// menus stay in the horizontal row.
   bool get goesVertical => switch (axisBehavior) {
         GlassBarItemAxisBehavior.verticalPreferred => true,
         GlassBarItemAxisBehavior.horizontalOnly => false,
-        GlassBarItemAxisBehavior.automatic =>
-          this is! GlassBarCustomItem && this is! GlassBarTextItem,
+        GlassBarItemAxisBehavior.automatic => switch (this) {
+            GlassBarCustomItem() ||
+            GlassBarTextItem() ||
+            GlassBarMenuItem(child: != null) =>
+              false,
+            _ => true,
+          },
       };
 
   /// Whether this item has an active tap action of its own.
@@ -565,8 +615,11 @@ final class GlassBarCustomItem extends GlassBarActionItem {
 /// Created via [GlassBarItem.menu].
 final class GlassBarMenuItem extends GlassBarActionItem {
   /// Creates a menu item. Prefer [GlassBarItem.menu].
+  ///
+  /// Exactly one of [icon] or [child] must be provided.
   const GlassBarMenuItem({
-    required this.icon,
+    this.icon,
+    this.child,
     required this.menuItems,
     this.menuAlignment,
     this.menuWidth = 250,
@@ -580,12 +633,27 @@ final class GlassBarMenuItem extends GlassBarActionItem {
     super.axisBehavior,
     this.useRootOverlay = false,
     super.visibilityPriority,
-  }) : super(onTap: GlassBarActionItem._noOp);
+  })  : assert(
+          (icon != null) != (child != null),
+          'GlassBarItem.menu requires exactly one of `icon` or `child`.',
+        ),
+        super(onTap: GlassBarActionItem._noOp);
 
-  /// The icon widget, typically an [Icon]. Conventionally an ellipsis.
+  /// The icon widget for an icon-backed menu trigger, typically an [Icon]
+  /// (conventionally an ellipsis).
   ///
-  /// Size and colour are applied by the enclosing cluster.
-  final Widget icon;
+  /// Size and colour are applied by the enclosing cluster inside a fixed
+  /// square icon slot. Mutually exclusive with [child].
+  final Widget? icon;
+
+  /// An arbitrary trigger widget measured at its intrinsic width, such as a
+  /// `Row` combining an icon, label, and chevron.
+  ///
+  /// Constrained to the cluster's cross-axis extent (matching
+  /// [GlassBarCustomItem.child]); supply horizontal padding inside [child] if
+  /// it needs breathing room inside a glass capsule. Mutually exclusive with
+  /// [icon].
+  final Widget? child;
 
   /// The menu's contents: [GlassMenuItem] and [GlassMenuDivider] widgets.
   final List<Widget> menuItems;
@@ -611,7 +679,7 @@ final class GlassBarMenuItem extends GlassBarActionItem {
   final bool useRootOverlay;
 
   @override
-  Widget get content => icon;
+  Widget get content => child ?? icon!;
 }
 
 /// A sheet-presenting item in a pinned navigation-bar cluster.

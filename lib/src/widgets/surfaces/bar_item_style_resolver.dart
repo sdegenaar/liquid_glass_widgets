@@ -251,7 +251,20 @@ Widget buildBarItemSlotContent(
 
   return switch (item) {
     GlassBarIconItem(:final icon) => wrapIconSlot(icon),
-    GlassBarMenuItem(:final icon) => wrapIconSlot(icon),
+    GlassBarMenuItem(:final child?) => _buildCustomSlot(
+        item: item,
+        child: child,
+        foreground: foreground,
+        applyContrastTextColor:
+            hasShellFill || item.style == GlassBarItemStyle.prominent,
+        crossExtent: crossExtent,
+        iconSize: iconSize,
+        axis: axis,
+        imposeCrossExtent: imposeCrossExtent,
+        wrapDirection: wrapDirection,
+      ),
+    GlassBarMenuItem(:final icon?) => wrapIconSlot(icon),
+    GlassBarMenuItem() => const SizedBox.shrink(),
     GlassBarSheetItem(:final icon) => wrapIconSlot(icon),
     GlassBarTextItem() => _buildTextSlot(
         context,
@@ -327,7 +340,7 @@ Widget _buildTextSlot(
 }
 
 Widget _buildCustomSlot({
-  required GlassBarCustomItem item,
+  required GlassBarActionItem item,
   required Widget child,
   required Color foreground,
   required bool applyContrastTextColor,
@@ -348,14 +361,20 @@ Widget _buildCustomSlot({
     data: IconThemeData(size: iconSize, color: foreground),
     child: content,
   );
-  if (!imposeCrossExtent) return content;
 
-  // Bare custom items keep their own child alignment within crossExtent (matching
-  // prior GlassPinnedBarChrome behaviour); glass-backed custom items centre
-  // inside the capsule slot.
+  // Bare custom items keep their own child alignment within crossExtent
+  // (matching prior GlassPinnedBarChrome behaviour); glass-backed custom items
+  // centre inside the capsule slot on both hoisted and in-route paths.
   final bool centerChild = item.background != GlassBarItemBackground.none &&
       item.background != GlassBarItemBackground.own;
-  final inner = centerChild ? Center(child: content) : content;
+  final Widget inner = centerChild
+      ? Center(
+          widthFactor: axis == Axis.horizontal ? 1.0 : null,
+          heightFactor: axis == Axis.vertical ? 1.0 : null,
+          child: content,
+        )
+      : content;
+  if (!imposeCrossExtent) return inner;
   return axis == Axis.vertical
       ? SizedBox(width: crossExtent, child: inner)
       : SizedBox(height: crossExtent, child: inner);

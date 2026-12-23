@@ -6,6 +6,7 @@ import '../../src/widgets/surfaces/bar_item_style_resolver.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../interactive/glass_button.dart';
 import '../interactive/glass_button_group.dart';
+import '../overlays/glass_menu.dart';
 import '../overlays/glass_modal_sheet.dart';
 import 'glass_app_bar.dart' show DefaultButtonSettings, GlassAppBar;
 import 'glass_bar_item.dart';
@@ -606,6 +607,30 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
             Widget content = _slot(context, group, item, ambientDirection);
             if (!item.enabled) {
               content = Opacity(opacity: 0.5, child: content);
+            }
+            if (item is GlassBarMenuItem) {
+              final hasLabel = item.label != null && item.label!.isNotEmpty;
+              return GlassMenu(
+                menuAlignment: item.menuAlignment,
+                menuWidth: item.menuWidth,
+                menuHeight: item.menuHeight,
+                settings: item.menuSettings,
+                useRootOverlay: item.useRootOverlay,
+                platformViewBackdrop: widget.platformViewBackdrop,
+                autoAdjustToScreen: true,
+                items: item.menuItems,
+                triggerBuilder: (context, toggleMenu) => Semantics(
+                  button: true,
+                  enabled: item.enabled ? null : false,
+                  label: hasLabel ? item.label : null,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: item.enabled ? toggleMenu : null,
+                    child:
+                        hasLabel ? ExcludeSemantics(child: content) : content,
+                  ),
+                ),
+              );
             }
             if (!item.hasTap) {
               if (item.label != null && item.label!.isNotEmpty) {
