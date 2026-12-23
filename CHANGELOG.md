@@ -2,6 +2,7 @@
 
 ## Performance & Bug Fixes
 
+- **Transient overlay resource & lifecycle leak fixes:** Hardened teardown across `GlassToast`, `GlassFullScreenCover`, `GlassContextMenu`, and `GlassMenu` / `GlassMenuItem` — disposing `GlassToast` overlay entries on dismiss and host unmount, caching and disposing `GlassFullScreenCover`'s slide curve, drag animations, and declarative `.glassFullScreenCover()` routes when unmounted mid-transition, aligning `GlassContextMenu`'s transition ticker lifecycle with its `Navigator` to prevent active-ticker crashes on unmount, and cancelling pending `GlassMenu` close-delay and keyboard activation timers on dispose.
 - **Shed `GlassScrollEdgeStyle.blur` before lowering glass quality in `GlassAdaptiveScope` (#702):** When a visible `GlassScrollEdgeEffect(style: GlassScrollEdgeStyle.blur)` (or `GlassScaffold(edgeStyle: GlassScrollEdgeStyle.blur)`) is active and raster performance drops, `GlassAdaptiveScope` now switches the edge effect to `.soft` first — keeping `GlassQuality.premium` or `GlassQuality.standard` glass intact when the blur is the bottleneck, preventing `minimal ↔ standard` oscillation on recovery, and allowing blur degradation even when `minQuality: GlassQuality.standard` is set. Screens without `.blur` skip the step with zero overhead, and toggling edge blur rebuilds only the edge overlays.
 
 # 1.32.1
