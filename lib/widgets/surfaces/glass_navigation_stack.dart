@@ -171,7 +171,7 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
   GlassNavigationPath? _path;
   final List<_StackRouteEntry> _entries = <_StackRouteEntry>[];
   bool _isSyncingFromNavigator = false;
-  final GlassNavigationHistoryObserver _historyObserver =
+  GlassNavigationHistoryObserver _historyObserver =
       GlassNavigationHistoryObserver();
   late List<NavigatorObserver> _effectiveObservers;
 
@@ -216,6 +216,8 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
       }
       _entries.clear();
       _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
+      _historyObserver = GlassNavigationHistoryObserver();
+      _effectiveObservers = _buildObservers();
       navigatorReplaced = true;
     }
     final pathReplaced = oldWidget.path != widget.path;
@@ -334,7 +336,7 @@ class GlassNavigationStackState extends State<GlassNavigationStack> {
       onTitleChanged: (title) {
         if (!routeContext.mounted) return;
         final route = ModalRoute.of(routeContext);
-        if (route != null) {
+        if (route != null && route.isActive) {
           _historyObserver.setRouteTitle(route, title);
         }
       },
@@ -578,17 +580,25 @@ class GlassNavigationTitleScope extends StatefulWidget {
 class _NavigationTitleNotifier extends ValueNotifier<String?> {
   _NavigationTitleNotifier() : super(null);
 
+  bool _disposed = false;
+
   void publish(String title, {required bool Function() isActive}) {
-    if (value == title) return;
+    if (_disposed || value == title) return;
     if (!hasListeners) {
       value = title;
     } else {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (isActive()) {
+        if (!_disposed && isActive()) {
           value = title;
         }
       });
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -680,7 +690,7 @@ class _GlassNavigationTitleState extends State<_GlassNavigationTitle> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _notifier = context
-        .getInheritedWidgetOfExactType<_InheritedNavigationTitleScope>()
+        .dependOnInheritedWidgetOfExactType<_InheritedNavigationTitleScope>()
         ?.notifier;
     _publishTitle(widget.title);
   }

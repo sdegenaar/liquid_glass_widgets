@@ -375,6 +375,12 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
   bool _isRouteOpen = false;
   GlobalKey<_GlassContextMenuRouteStaticState>? _routeStaticKey;
 
+  @override
+  void dispose() {
+    _routeStaticKey = null;
+    super.dispose();
+  }
+
   void _openContextMenu({bool isInteractive = false}) {
     if (!widget.enabled || widget.actions.isEmpty || _isRouteOpen) return;
 
@@ -681,15 +687,6 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   double get dismissStartValue => _dismissStartValue;
 
   @override
-  AnimationController createAnimationController() {
-    return AnimationController(
-      duration: transitionDuration,
-      reverseDuration: reverseTransitionDuration,
-      vsync: navigator!.overlay!,
-    );
-  }
-
-  @override
   TickerFuture didPush() {
     super.didPush();
     if (isInteractive) {
@@ -759,6 +756,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   @override
   void dispose() {
     _commitTimer?.cancel();
+    _commitTimer = null;
     super.dispose();
   }
 

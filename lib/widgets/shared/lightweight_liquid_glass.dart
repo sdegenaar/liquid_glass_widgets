@@ -159,8 +159,9 @@ class LightweightLiquidGlass extends StatefulWidget {
   /// each test gets the fallback rendering (no cached shader).
   @visibleForTesting
   static void resetForTesting() {
-    _cachedProgram = null;
+    _sharedShader?.dispose();
     _sharedShader = null;
+    _cachedProgram = null;
     _preparing = null;
     _dummyImage?.dispose();
     _dummyImage = null;
@@ -198,6 +199,7 @@ class LightweightLiquidGlass extends StatefulWidget {
 
       // On native platforms, create the shared shader instance
       if (!kIsWeb) {
+        _sharedShader?.dispose();
         _sharedShader = program.fragmentShader();
       }
     } catch (e) {
@@ -220,8 +222,30 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
   // (backgroundKey == null) allocates 0 Tickers and registers 0 observers.
   Ticker? _ticker;
   bool _observingLifecycle = false;
+  bool _appPaused = false;
+  int _lifecycleGeneration = 0;
+  int _captureGeneration = 0;
   Size? _lastCaptureSize;
   Offset? _lastCapturePosition;
+
+  bool _disposeBackgroundImage({bool rebindSampler = true}) {
+    final image = _backgroundImage;
+    if (image == null) return false;
+    // Rebind sampler slot 0 of the active shader (including static
+    // _sharedShader on native) to dummyImage BEFORE disposing so no
+    // DlRuntimeEffectColorSource retains a disposed GPU texture (Mali Crash 2).
+    if (rebindSampler) {
+      final shader = _activeShader;
+      if (shader != null) {
+        shader.setImageSampler(0, LightweightLiquidGlass.dummyImage);
+      }
+    }
+    _backgroundImage = null;
+    _lastCaptureSize = null;
+    _lastCapturePosition = null;
+    image.dispose();
+    return true;
+  }
 
   @override
   void initState() {
@@ -260,25 +284,29 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
   ///
   /// Checks the key's context directly so that a non-null key with no
   /// attached [RepaintBoundary] does NOT start the ticker.
-  void _updateTicker() {
+  void _updateTicker({bool notify = true}) {
     // A key that exists but has no attached RepaintBoundary (enabled:false)
     // must not start the ticker — treat it the same as a null key.
     final bool hasBoundary = _safeGetBoundary(widget.backgroundKey) != null;
 
     if (hasBoundary) {
       _ensureCaptureLifecycle();
-      if (!_ticker!.isActive) {
+      if (!_appPaused && !_ticker!.isActive) {
         _stableFrameCount = 0; // Reset so auto-suspend counts from scratch.
         _ticker!.start();
       }
-    } else if (_ticker?.isActive ?? false) {
-      _ticker!.stop();
+    } else {
+      _captureGeneration++;
+      if (_ticker?.isActive ?? false) {
+        _ticker!.stop();
+      }
       _stableFrameCount = 0;
-      _backgroundImage?.dispose();
-      _backgroundImage = null;
-      // Propagate null to the render object immediately so it doesn't paint
-      // with a disposed image if a repaint is triggered before the next tick.
-      if (mounted) setState(() {});
+      final hadImage = _disposeBackgroundImage();
+      // Propagate null to the render object immediately when called outside
+      // build/didUpdateWidget so it doesn't paint a disposed image.
+      if (hadImage && notify && mounted) {
+        setState(() {});
+      }
     }
   }
 
@@ -308,16 +336,16 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
     if (renderObject == null) {
       // The boundary was removed (e.g. background sampling was disabled at
       // runtime). Stop the ticker immediately — zero cost from this point on.
+      _captureGeneration++;
       if (_ticker?.isActive ?? false) {
         _ticker!.stop();
-        _backgroundImage?.dispose();
-        _backgroundImage = null;
-        _stableFrameCount = 0;
-        // Propagate null to the render object immediately — prevents the
-        // "Image has been disposed" crash if a repaint fires before the next
-        // frame (e.g. button press animation triggering a paint pass).
-        if (mounted) setState(() {});
       }
+      _stableFrameCount = 0;
+      final hadImage = _disposeBackgroundImage();
+      // Propagate null to the render object immediately — prevents the
+      // "Image has been disposed" crash if a repaint fires before the next
+      // frame (e.g. button press animation triggering a paint pass).
+      if (hadImage && mounted) setState(() {});
       return;
     }
     final boundary = renderObject;
@@ -373,39 +401,52 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       RenderRepaintBoundary boundary, Size size, Offset pos) {
     if (_capturePending) return; // Already capturing — wait for it to finish.
     _capturePending = true;
-    boundary.toImage(pixelRatio: 1.0).then((image) {
-      if (!mounted || _isDisposed) {
-        image.dispose();
+    final gen = _captureGeneration;
+    try {
+      boundary.toImage(pixelRatio: 1.0).then((image) {
         _capturePending = false;
-        return;
-      }
-      _backgroundImage?.dispose();
-      _backgroundImage = image;
-      _lastCaptureSize = size;
-      _lastCapturePosition = pos;
+        if (!mounted || _isDisposed || gen != _captureGeneration) {
+          image.dispose();
+          return;
+        }
+        _disposeBackgroundImage();
+        _backgroundImage = image;
+        _lastCaptureSize = size;
+        _lastCapturePosition = pos;
+        setState(() {});
+      }).catchError((_) {
+        // toImage can fail transiently (e.g. widget detached mid-capture).
+        // Clear the flag so the ticker will retry on the next frame.
+        _capturePending = false;
+      });
+    } on Object {
+      // Synchronous failure (e.g. detached boundary): clear so future ticks
+      // are never wedged.
       _capturePending = false;
-      setState(() {});
-    }).catchError((_) {
-      // toImage can fail transiently (e.g. widget detached mid-capture).
-      // Clear the flag so the ticker will retry on the next frame.
-      _capturePending = false;
-    });
+    }
   }
 
   @override
   void didUpdateWidget(LightweightLiquidGlass oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.backgroundKey != oldWidget.backgroundKey) {
-      // Key object changed — update immediately.
-      _updateTicker();
-    } else if (widget.backgroundKey != null && !(_ticker?.isActive ?? false)) {
+      // Key object changed — immediately release the previous boundary's
+      // texture, invalidate in-flight captures, and reconcile ticker without
+      // sync setState during update.
+      _captureGeneration++;
+      _disposeBackgroundImage();
+      _stableFrameCount = 0;
+      _updateTicker(notify: false);
+    } else if (widget.backgroundKey != null &&
+        !_appPaused &&
+        !(_ticker?.isActive ?? false)) {
       // Same key object but ticker is stopped. The RepaintBoundary may have
       // been re-added to the tree (e.g. GlassBackgroundSource re-enabled via
       // the BG Sample toggle). Schedule a post-frame check so the boundary
       // is guaranteed to be mounted and the GlobalKey registered before we
       // attempt to restart the Ticker.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _updateTicker();
+        if (mounted && !_isDisposed) _updateTicker();
       });
     }
   }
@@ -423,13 +464,19 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        _lifecycleGeneration++;
+        _appPaused = true;
         if (_ticker?.isActive ?? false) _ticker!.stop();
         break;
       case AppLifecycleState.resumed:
         // Restart one frame after resume so surfaceChanged has completed
         // and the raster thread is not holding any surface locks.
+        final gen = ++_lifecycleGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_isDisposed) _updateTicker();
+          if (mounted && !_isDisposed && gen == _lifecycleGeneration) {
+            _appPaused = false;
+            _updateTicker();
+          }
         });
         break;
       case AppLifecycleState.detached:
@@ -471,22 +518,27 @@ class _LightweightLiquidGlassState extends State<LightweightLiquidGlass>
   @override
   void dispose() {
     _isDisposed = true;
+    _captureGeneration++;
     if (_observingLifecycle) {
       WidgetsBinding.instance.removeObserver(this);
       _observingLifecycle = false;
     }
     _ticker?.dispose();
     _ticker = null;
-    // Null backgroundImage BEFORE disposing the shader to break the GPU
-    // texture retention chain during isolate shutdown on Mali GPUs.
-    _backgroundImage?.dispose();
-    _backgroundImage = null;
-    // On web, dispose this widget's shader instance
-    if (kIsWeb && _webShader != null) {
-      _webShader!.dispose();
+    if (!kIsWeb) {
+      // Native shares static _sharedShader across widgets: rebind slot 0 to
+      // dummyImage BEFORE disposing _backgroundImage so _sharedShader never
+      // retains a disposed GPU texture (Mali Crash 2).
+      _disposeBackgroundImage();
+    } else if (LightweightLiquidGlass._dummyImage != null) {
+      _disposeBackgroundImage();
+      _webShader?.dispose();
       _webShader = null;
+    } else {
+      _webShader?.dispose();
+      _webShader = null;
+      _disposeBackgroundImage(rebindSampler: false);
     }
-    // Never dispose the shared shader on native
     super.dispose();
   }
 

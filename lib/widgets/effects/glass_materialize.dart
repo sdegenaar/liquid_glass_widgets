@@ -211,6 +211,8 @@ class _GlassMaterializeState extends State<GlassMaterialize>
     vsync: this,
     value: widget.visible ? 1.0 : 0.0,
   );
+  bool _suppressStatusCallback = false;
+  int _endGeneration = 0;
 
   @override
   void initState() {
@@ -226,37 +228,45 @@ class _GlassMaterializeState extends State<GlassMaterialize>
       // than skipping it: an instant swap is exactly the pop this widget
       // exists to remove.
       final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
-      if (widget.visible) {
-        _controller.animateTo(
-          1.0,
-          duration: reduceMotion
-              ? GlassDefaults.animationDurationFast
-              : widget.duration,
-        );
+      final effectiveDuration = reduceMotion
+          ? GlassDefaults.animationDurationFast
+          : (widget.visible ? widget.duration : widget.exitDuration);
+      _endGeneration++;
+      if (effectiveDuration <= Duration.zero) {
+        // Avoid synchronously firing onEnd / setState inside didUpdateWidget
+        // (build phase) when duration is zero.
+        _suppressStatusCallback = true;
+        _controller.value = widget.visible ? 1.0 : 0.0;
+        _suppressStatusCallback = false;
+        final gen = _endGeneration;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || gen != _endGeneration) return;
+          widget.onEnd?.call();
+          if (!widget.maintainState && mounted) setState(() {});
+        });
+      } else if (widget.visible) {
+        _controller.animateTo(1.0, duration: effectiveDuration);
       } else {
-        _controller.animateBack(
-          0.0,
-          duration: reduceMotion
-              ? GlassDefaults.animationDurationFast
-              : widget.exitDuration,
-        );
+        _controller.animateBack(0.0, duration: effectiveDuration);
       }
     }
   }
 
   @override
   void dispose() {
+    _endGeneration++;
     _controller.dispose();
     super.dispose();
   }
 
   void _handleStatusChange(AnimationStatus status) {
+    if (_suppressStatusCallback) return;
     if (status == AnimationStatus.completed ||
         status == AnimationStatus.dismissed) {
       widget.onEnd?.call();
       // Rebuild so a maintainState: false subtree is released now that the
       // exit has settled (and nothing pops: the glass is already invisible).
-      if (!widget.maintainState) setState(() {});
+      if (!widget.maintainState && mounted) setState(() {});
     }
   }
 

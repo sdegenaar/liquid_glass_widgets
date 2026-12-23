@@ -176,6 +176,10 @@ class _GlassEffectState extends State<GlassEffect>
   ui.Image? _backgroundImage;
   Ticker? _ticker;
   bool _observingLifecycle = false;
+  bool _appPaused = false;
+  int _lifecycleGeneration = 0;
+  int _captureGeneration = 0;
+  bool _avoidsRefraction = false;
   Size? _lastCaptureSize;
   Offset? _lastCapturePosition;
   // Web only: guards against overlapping async captures.
@@ -185,7 +189,9 @@ class _GlassEffectState extends State<GlassEffect>
   double _devicePixelRatio = 1.0;
 
   bool get _needsLocalShader {
-    if (widget.quality == GlassQuality.minimal) return false;
+    if (widget.quality == GlassQuality.minimal || _avoidsRefraction) {
+      return false;
+    }
     // Path B (Impeller + premium) renders via LiquidGlass.withOwnLayer and
     // never uses interactive_indicator.frag (_localShader).
     final bool isImpeller = !kIsWeb && GlassEffect._canUseImpeller;
@@ -193,26 +199,49 @@ class _GlassEffectState extends State<GlassEffect>
     return true;
   }
 
+  void _syncLocalShader() {
+    if (_needsLocalShader) {
+      if (_localShader == null) {
+        if (GlassEffect._cachedProgram != null) {
+          _localShader = GlassEffect._cachedProgram!.fragmentShader();
+        } else {
+          _initShader();
+        }
+      }
+    } else if (_localShader != null) {
+      _localShader!.dispose();
+      _localShader = null;
+    }
+  }
+
+  bool _disposeBackgroundImage({bool rebindSampler = true}) {
+    final image = _backgroundImage;
+    if (image == null) return false;
+    // Rebind sampler slot 0 to dummyImage BEFORE disposing _backgroundImage so
+    // _localShader's DlRuntimeEffectColorSource never retains a disposed GPU
+    // texture reference (Mali Crash 2).
+    if (rebindSampler && _localShader != null) {
+      _localShader!.setImageSampler(0, GlassEffect.dummyImage);
+    }
+    _backgroundImage = null;
+    _lastCaptureSize = null;
+    _lastCapturePosition = null;
+    image.dispose();
+    return true;
+  }
+
   @override
   void initState() {
     super.initState();
-    // Skip shader init when minimal or Impeller-premium — neither path uses
-    // _localShader (interactive_indicator.frag).
-    if (_needsLocalShader) {
-      if (GlassEffect._cachedProgram != null) {
-        // Synchronous fast path: bind directly in initState without calling
-        // setState() inside initState().
-        _localShader = GlassEffect._cachedProgram!.fragmentShader();
-      } else {
-        _initShader();
-      }
-    }
 
-    // Only schedule the post-frame capture check when already interacting or
-    // configured with a background capture source.
-    if (widget.interactionIntensity > 0.01 && widget.settings.blur > 0.0) {
+    // Only schedule the post-frame capture check when already interacting,
+    // blur is active, and quality is not minimal. (Shader allocation happens
+    // in didChangeDependencies once _avoidsRefraction is known.)
+    if (widget.interactionIntensity > 0.01 &&
+        widget.settings.blur > 0.0 &&
+        widget.quality != GlassQuality.minimal) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
+        if (mounted && !_isDisposed) {
           _updateTicker();
         }
       });
@@ -223,15 +252,13 @@ class _GlassEffectState extends State<GlassEffect>
   void didUpdateWidget(covariant GlassEffect oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.quality != widget.quality) {
-      if (_needsLocalShader && _activeShader == null) {
-        if (GlassEffect._cachedProgram != null) {
-          _localShader = GlassEffect._cachedProgram!.fragmentShader();
-        } else {
-          _initShader();
-        }
-      }
+      _syncLocalShader();
     }
-    _updateTicker();
+    if (oldWidget.backgroundKey != widget.backgroundKey) {
+      _captureGeneration++;
+      _disposeBackgroundImage();
+    }
+    _updateTicker(notify: false);
   }
 
   GlobalKey? _cachedScopeKey;
@@ -239,11 +266,23 @@ class _GlassEffectState extends State<GlassEffect>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _cachedScopeKey = LiquidGlassScope.of(context);
+    _avoidsRefraction = context
+            .dependOnInheritedWidgetOfExactType<InheritedLiquidGlass>()
+            ?.avoidsRefraction ??
+        false;
+    final newScopeKey = LiquidGlassScope.of(context);
+    if (newScopeKey != _cachedScopeKey) {
+      _cachedScopeKey = newScopeKey;
+      if (widget.backgroundKey == null) {
+        _captureGeneration++;
+        _disposeBackgroundImage();
+      }
+    }
     // Keep DPR in sync — changes on orientation, accessibility zoom, or
     // moving between displays with different densities.
     _devicePixelRatio = View.of(context).devicePixelRatio;
-    _updateTicker();
+    _syncLocalShader();
+    _updateTicker(notify: false);
   }
 
   /// Halts background-capture Tickers during app lifecycle transitions.
@@ -259,13 +298,19 @@ class _GlassEffectState extends State<GlassEffect>
       case AppLifecycleState.inactive:
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        _lifecycleGeneration++;
+        _appPaused = true;
         if (_ticker?.isActive ?? false) _ticker!.stop();
         break;
       case AppLifecycleState.resumed:
         // Restart one frame after resume so surfaceChanged has completed
         // and the raster thread is not holding any surface locks.
+        final gen = ++_lifecycleGeneration;
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_isDisposed) _updateTicker();
+          if (mounted && !_isDisposed && gen == _lifecycleGeneration) {
+            _appPaused = false;
+            _updateTicker();
+          }
         });
         break;
       case AppLifecycleState.detached:
@@ -275,7 +320,7 @@ class _GlassEffectState extends State<GlassEffect>
 
   GlobalKey? get _effectiveKey => widget.backgroundKey ?? _cachedScopeKey;
 
-  void _updateTicker() {
+  void _updateTicker({bool notify = true}) {
     // Background capture requirements:
     //  1. Widget is actively interacting (cost only paid during gesture)
     //  2. A valid capture key is available
@@ -283,24 +328,33 @@ class _GlassEffectState extends State<GlassEffect>
     //     glass (e.g. GlassSwitch thumb). Capturing the background would let the
     //     green track bleed through as a dark/tinted frosted overlay, which
     //     contradicts the intended white glass bloom effect.
+    //  4. Rendering path actually uses refraction (not minimal, not nested
+    //     avoidsRefraction vibrancy fill).
     final bool shouldCapture = widget.interactionIntensity > 0.01 &&
         _effectiveKey != null &&
-        widget.settings.blur > 0.0;
+        widget.settings.blur > 0.0 &&
+        widget.quality != GlassQuality.minimal &&
+        !_avoidsRefraction;
     if (shouldCapture) {
       if (!_observingLifecycle) {
         WidgetsBinding.instance.addObserver(this);
         _observingLifecycle = true;
       }
-      final ticker = _ticker ??= createTicker(_handleTick);
-      if (!ticker.isActive) {
-        ticker.start();
+      if (!_appPaused) {
+        final ticker = _ticker ??= createTicker(_handleTick);
+        if (!ticker.isActive) {
+          ticker.start();
+        }
       }
     } else {
+      _captureGeneration++;
       if (_ticker?.isActive ?? false) {
         _ticker!.stop();
-        _lastCaptureElapsed = null;
-        _backgroundImage?.dispose();
-        _backgroundImage = null;
+      }
+      _lastCaptureElapsed = null;
+      final hadImage = _disposeBackgroundImage();
+      if (hadImage && notify && mounted) {
+        setState(() {});
       }
     }
   }
@@ -422,11 +476,11 @@ class _GlassEffectState extends State<GlassEffect>
       // Guard: if the widget was disposed between the toImageSync call and
       // this point (possible during rapid navigation), dispose the image
       // immediately rather than leaking it into a dead State.
-      if (!mounted) {
+      if (!mounted || _isDisposed) {
         image.dispose();
         return;
       }
-      _backgroundImage?.dispose();
+      _disposeBackgroundImage();
       _backgroundImage = image;
       _lastCaptureSize = size;
       _lastCapturePosition = pos;
@@ -442,25 +496,30 @@ class _GlassEffectState extends State<GlassEffect>
   /// Async capture path for web (CanvasKit / HTML renderer).
   ///
   /// [toImageSync] is not reliably available across all CanvasKit builds and
-  /// is absent in the legacy HTML renderer. Using async at `pixelRatio: 1.0`
-  /// still achieves the same memory reduction with an acceptable 1-frame lag.
+  /// is absent in the legacy HTML renderer. Uses [_kMaxCapturePixels] DPR
+  /// capping matching [_captureBackgroundSync].
   Future<void> _captureBackgroundAsync(
       RenderRepaintBoundary boundary, Size size, Offset? pos) async {
     if (_isCapturingAsync) return; // prevent overlapping futures
     _isCapturingAsync = true;
+    final gen = _captureGeneration;
     try {
-      // Web: async at full DPR. Still a 1-frame lag during drag but now
-      // provides full-resolution texels for the bilinear filter.
+      final dpr = _devicePixelRatio;
+      final fullPixels = size.width * size.height * dpr * dpr;
+      final captureDpr = fullPixels > _kMaxCapturePixels
+          ? (dpr * math.sqrt(_kMaxCapturePixels / fullPixels)).clamp(1.0, dpr)
+          : dpr;
       final image = await boundary.toImage(
-          pixelRatio: _devicePixelRatio); // coverage:ignore-line
-      if (mounted) {
-        setState(() {
-          _backgroundImage?.dispose();
-          _backgroundImage = image;
-          _lastCaptureSize = size;
-          _lastCapturePosition = pos;
-        });
+          pixelRatio: captureDpr); // coverage:ignore-line
+      if (!mounted || _isDisposed || gen != _captureGeneration) {
+        image.dispose();
+        return;
       }
+      _disposeBackgroundImage();
+      _backgroundImage = image;
+      _lastCaptureSize = size;
+      _lastCapturePosition = pos;
+      setState(() {});
     } catch (e) {
       assert(() {
         debugPrint('[GlassEffect] toImage (web) failed: $e');
@@ -475,7 +534,7 @@ class _GlassEffectState extends State<GlassEffect>
     if (GlassEffect._cachedProgram == null) {
       await GlassEffect.preWarm();
     }
-    if (!mounted || _isDisposed) return;
+    if (!mounted || _isDisposed || !_needsLocalShader) return;
     final program = GlassEffect._cachedProgram;
     if (program != null && _localShader == null) {
       setState(() {
@@ -488,21 +547,26 @@ class _GlassEffectState extends State<GlassEffect>
   @override
   void dispose() {
     _isDisposed = true;
+    _captureGeneration++;
     if (_observingLifecycle) {
       WidgetsBinding.instance.removeObserver(this);
       _observingLifecycle = false;
     }
     _ticker?.dispose();
     _ticker = null;
-    // Null backgroundImage BEFORE disposing the shader to break the reference
-    // chain: _backgroundImage → render object → engine layer tree → GPU texture.
-    // On Mali GPUs, if the shader’s DlRuntimeEffectColorSource retains a
-    // texture reference during isolate shutdown, the Vulkan mutex is accessed
-    // after destruction (Crash 2).
-    _backgroundImage?.dispose();
-    _backgroundImage = null;
-    _localShader?.dispose();
-    _localShader = null;
+    // Break the GPU texture reference chain on Mali GPUs (Crash 2):
+    // if dummyImage is already warm, rebind slot 0 and dispose image before
+    // shader; otherwise dispose the per-widget shader first so it releases its
+    // texture reference without lazily allocating dummyImage during dispose().
+    if (GlassEffect._dummyImage != null) {
+      _disposeBackgroundImage();
+      _localShader?.dispose();
+      _localShader = null;
+    } else {
+      _localShader?.dispose();
+      _localShader = null;
+      _disposeBackgroundImage(rebindSampler: false);
+    }
     super.dispose();
   }
 
@@ -1047,7 +1111,11 @@ class _RenderInteractiveIndicator extends RenderProxyBox {
 
   @override
   void paint(PaintingContext context, Offset offset) {
-    if (child == null) return;
+    if (child == null) {
+      _clipPathLayerHandle.layer = null;
+      _backdropLayerHandle.layer = null;
+      return;
+    }
 
     if (_shader == null) {
       _clipPathLayerHandle.layer = null;

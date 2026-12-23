@@ -866,6 +866,7 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
     if (_adapterInitialized) {
       _adapter.stop();
     }
+    _view = null;
     super.dispose();
   }
 
@@ -929,10 +930,11 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   }
 
   void _onScrollEdgeBlurChanged(bool enabled) {
-    final p75 = _adapter.lastP75Ms;
-    final p95 = _adapter.lastP95Ms;
+    final adapter = _adapter;
+    final p75 = adapter.lastP75Ms;
+    final p95 = adapter.lastP95Ms;
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !identical(adapter, _adapter)) return;
       setState(() => _scrollEdgeBlurEnabled = enabled);
       if (widget.debugLogDiagnostics && kDebugMode) {
         final metric = p95 != null
@@ -950,17 +952,19 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   }
 
   void _onFrostChanged(bool enabled) {
-    final phase = _adapter.phase;
+    final adapter = _adapter;
+    final phase = adapter.phase;
+    final p95 = adapter.lastP95Ms;
     // Like _onQualityChanged: after the frame, not in the middle of it.
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !identical(adapter, _adapter)) return;
       setState(() {
         _frostEnabled = enabled;
         _publishedPhase = phase;
       });
       if (widget.debugLogDiagnostics && kDebugMode) {
         debugPrint('GlassAdaptiveScope: frost ${enabled ? 'on' : 'off'} '
-            '(P95 ${_adapter.lastP95Ms?.toStringAsFixed(1) ?? '-'} ms)');
+            '(P95 ${p95?.toStringAsFixed(1) ?? '-'} ms)');
       }
     });
     // The callback above needs a frame; on a screen that just went idle
@@ -974,13 +978,14 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   /// [_onQualityChanged] never fires for them, so without this callback their
   /// P75 data would be completely invisible.
   void _onWarmupComplete(GlassQuality settled, double p75Ms, int frames) {
+    final adapter = _adapter;
     // Snapshot synchronously: did quality change as a result of warmup?
     // If yes, _onQualityChanged already fired for this event and will emit the
     // diagnostic — avoid double-firing.
     final noQualityChange = _effectiveQuality == settled;
 
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !identical(adapter, _adapter)) return;
       // Nothing to update in state here — _effectiveQuality is already correct.
       // Only emit diagnostic for the no-change path; the changed path was
       // already handled by _onQualityChanged.
@@ -1002,23 +1007,24 @@ class _GlassAdaptiveScopeState extends State<GlassAdaptiveScope>
   }
 
   void _onQualityChanged(GlassQuality from, GlassQuality to) {
+    final adapter = _adapter;
     // Snapshot diagnostic fields from the adapter NOW (before the async gap)
     // since the adapter may process further frames in the meantime.
-    final reason = _adapter.lastChangeReason;
-    final p75 = _adapter.lastP75Ms;
-    final p95 = _adapter.lastP95Ms;
-    final frames = _adapter.lastFramesMeasured;
-    final phase = _adapter.phase;
+    final reason = adapter.lastChangeReason;
+    final p75 = adapter.lastP75Ms;
+    final p95 = adapter.lastP95Ms;
+    final frames = adapter.lastFramesMeasured;
+    final phase = adapter.phase;
     // Also snapshot frostEnabled and scrollEdgeBlurEnabled so coupled tier
     // transitions stay in sync with the scope in a single setState.
-    final frostEnabled = _adapter.frostEnabled;
-    final scrollEdgeBlurEnabled = _adapter.scrollEdgeBlurEnabled;
+    final frostEnabled = adapter.frostEnabled;
+    final scrollEdgeBlurEnabled = adapter.scrollEdgeBlurEnabled;
 
     // Defer setState to after the next frame draw to avoid causing the very
     // frame drop we are trying to fix. addPostFrameCallback is properly
     // drained in widget tests (unlike scheduleTask).
     SchedulerBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
+      if (!mounted || !identical(adapter, _adapter)) return;
       setState(() {
         _effectiveQuality = to;
         _publishedPhase = phase;

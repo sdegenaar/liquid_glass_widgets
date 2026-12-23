@@ -2819,13 +2819,28 @@ class _RenderPinnedCluster extends RenderBox
     return 1.0 + delta / naturalMain;
   }
 
-  /// Compositing is required while the gel scales: the blurring glyphs paint
-  /// into their own layers, and only a transform *layer* carries those with
-  /// the scale — a canvas transform leaves them pinned at their unscaled
-  /// positions while the shell inflates around them. At rest this is false
-  /// and the cluster paints directly.
+  static bool _childNeedsCompositing(_ClusterParentData data) =>
+      data.opacity > 0.0 &&
+      (data.opacity < 1.0 ||
+          data.blurSigma > 0.01 ||
+          (data.scale - 1.0).abs() > 0.001);
+
+  bool _hasCompositedChild() {
+    var child = firstChild;
+    while (child != null) {
+      final data = child.parentData! as _ClusterParentData;
+      if (_childNeedsCompositing(data)) return true;
+      child = data.nextSibling;
+    }
+    return false;
+  }
+
+  /// Compositing is required while the gel scales or any visible child pushes
+  /// its own opacity, blur, or scale layer. At rest this is false and the
+  /// cluster paints directly.
   @override
-  bool get alwaysNeedsCompositing => _morphScale != 1.0;
+  bool get alwaysNeedsCompositing =>
+      _morphScale != 1.0 || _hasCompositedChild();
 
   double _crossExtent;
   set crossExtent(double value) {
@@ -3157,6 +3172,7 @@ class _ClusterChild extends ParentDataWidget<_ClusterParentData> {
   @override
   void applyParentData(RenderObject renderObject) {
     final data = renderObject.parentData! as _ClusterParentData;
+    final wasComposited = _RenderPinnedCluster._childNeedsCompositing(data);
     var needsPaint = false;
     var needsLayout = false;
     if (data.slot != slot) {
@@ -3179,8 +3195,12 @@ class _ClusterChild extends ParentDataWidget<_ClusterParentData> {
       data.scale = scale;
       needsPaint = true;
     }
+    final isComposited = _RenderPinnedCluster._childNeedsCompositing(data);
     final parent = renderObject.parent;
     if (parent is RenderObject) {
+      if (wasComposited != isComposited) {
+        parent.markNeedsCompositingBitsUpdate();
+      }
       if (needsLayout) {
         parent.markNeedsLayout();
       } else if (needsPaint) {
@@ -3344,6 +3364,15 @@ class _PinnedGroupState extends State<_PinnedGroup> {
     if (armed) {
       _menu.cancelGlide();
     }
+  }
+
+  @override
+  void dispose() {
+    _openBackHistoryItems = null;
+    _backHistoryGlideOrigin = null;
+    _backHistoryGlideArmed = false;
+    _anchor = null;
+    super.dispose();
   }
 
   @override
@@ -3846,6 +3875,11 @@ class _PinnedGroupState extends State<_PinnedGroup> {
               platformViewBackdrop: platformViewBackdrop,
               useRootOverlay: menuItem?.useRootOverlay ?? false,
               menuSemanticLabel: isBackGroup ? 'Navigation history' : null,
+              onClose: () {
+                _openBackHistoryItems = null;
+                _backHistoryGlideOrigin = null;
+                _backHistoryGlideArmed = false;
+              },
               triggerBuilder: (context, _) => toGroup.glass
                   ? _buildShell(
                       cluster: cluster,
@@ -4199,7 +4233,9 @@ class _ClusterItem extends StatelessWidget {
               ? <Type, GestureRecognizerFactory>{
                   TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<
                       TapGestureRecognizer>(
-                    () => TapGestureRecognizer(debugOwner: this),
+                    () => TapGestureRecognizer(
+                      debugOwner: 'GlassNavPinnedBackButton',
+                    ),
                     (TapGestureRecognizer instance) {
                       instance.onTap = onTap;
                     },
@@ -4209,7 +4245,7 @@ class _ClusterItem extends StatelessWidget {
                           LongPressGestureRecognizer>(
                     () => LongPressGestureRecognizer(
                       duration: _kBackHistoryHoldDuration,
-                      debugOwner: this,
+                      debugOwner: 'GlassNavPinnedBackButton',
                     ),
                     (LongPressGestureRecognizer instance) {
                       instance

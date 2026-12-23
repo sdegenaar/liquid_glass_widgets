@@ -129,22 +129,36 @@ class GlassEditScope extends StatefulWidget {
 
 class _GlassEditScopeState extends State<GlassEditScope> {
   late GlassEditController _controller;
+  bool _ownsController = false;
 
   @override
   void initState() {
     super.initState();
-    _controller = widget.controller ??
-        GlassEditController(initialMode: widget.initialMode);
+    if (widget.controller != null) {
+      _controller = widget.controller!;
+      _ownsController = false;
+    } else {
+      _controller = GlassEditController(initialMode: widget.initialMode);
+      _ownsController = true;
+    }
     _controller.addListener(_handleControllerChanged);
   }
 
   @override
   void didUpdateWidget(covariant GlassEditScope oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.controller != oldWidget.controller) {
-      oldWidget.controller?.removeListener(_handleControllerChanged);
-      _controller = widget.controller ??
-          GlassEditController(initialMode: widget.initialMode);
+    if (!identical(widget.controller, oldWidget.controller)) {
+      _controller.removeListener(_handleControllerChanged);
+      if (_ownsController) {
+        _controller.dispose();
+      }
+      if (widget.controller != null) {
+        _controller = widget.controller!;
+        _ownsController = false;
+      } else {
+        _controller = GlassEditController(initialMode: widget.initialMode);
+        _ownsController = true;
+      }
       _controller.addListener(_handleControllerChanged);
     }
   }
@@ -152,7 +166,7 @@ class _GlassEditScopeState extends State<GlassEditScope> {
   @override
   void dispose() {
     _controller.removeListener(_handleControllerChanged);
-    if (widget.controller == null) {
+    if (_ownsController) {
       _controller.dispose();
     }
     super.dispose();

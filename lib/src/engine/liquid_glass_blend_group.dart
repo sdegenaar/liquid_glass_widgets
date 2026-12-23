@@ -719,8 +719,9 @@ class GlassGroupLink with ChangeNotifier {
 
   /// Unregister a shape from this link.
   void unregisterShape(RenderLiquidGlass renderObject) {
-    _shapes.remove(renderObject);
-    notifyListeners();
+    if (_shapes.remove(renderObject) != null) {
+      notifyListeners();
+    }
   }
 
   /// Update the shape properties for a registered render object.
@@ -753,6 +754,7 @@ class GlassGroupLink with ChangeNotifier {
   @override
   void dispose() {
     _shapes.clear();
+    onShapeTransformChanged = null;
     super.dispose();
   }
 }

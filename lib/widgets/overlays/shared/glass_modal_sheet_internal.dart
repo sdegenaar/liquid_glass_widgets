@@ -569,6 +569,8 @@ class _SheetLayout extends StatelessWidget {
     return ShaderMask(
       shaderCallback: (Rect bounds) {
         final stop = lerpDouble(0.0, topFadeHeight, fadeT)!;
+        final stopFraction =
+            bounds.height <= 0.0 ? 0.0 : (stop / bounds.height).clamp(0.0, 1.0);
         return LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -576,7 +578,7 @@ class _SheetLayout extends StatelessWidget {
             Color(0x00000000),
             Color(0xFF000000),
           ],
-          stops: [0.0, (stop / bounds.height).clamp(0.0, 1.0)],
+          stops: [0.0, stopFraction],
         ).createShader(bounds);
       },
       blendMode: BlendMode.dstIn,
