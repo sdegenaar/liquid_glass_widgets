@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-21 (v1.32.0)
+> Last updated: 2026-12-24 (v1.33.0)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -9,13 +9,13 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 
 ---
 
-## Current Status (1.32.0)
+## Current Status (1.33.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
 | No known P0/P1 bugs | ✅ Clear | No open crash reports |
-| Dartdoc complete on all public API | ✅ Done | `public_member_api_docs` enforced permanently |
-| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (5,250+ unit/widget + Impeller pixel suites + goldens) |
+| Dartdoc complete on all public API | ✅ Done | `public_member_api_docs` + zero-warning `dart doc --dry-run` enforced in CI |
+| Test coverage ≥ 90% | ✅ Done | ~92% line coverage (5,400+ unit/widget + Impeller pixel suites + goldens, all under global `LeakTesting`) |
 | No `Icons.*` (Material) in `lib/` | ✅ Done | Zero hits — fully `CupertinoIcons` |
 | No hardcoded `Colors.*` in `lib/` | ✅ Done | All replaced with `CupertinoColors` or explicit hex `Color` literals |
 | `material.dart` imports in `lib/` | ✅ Done | Zero files (`cupertino_ui` migration staged on `feat/flutter-3.50-migration` for 2.0) |
@@ -57,6 +57,8 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | `GlassTip`, `GlassPalettePicker`, `GlassColorWell`, lazy shader init, `#650` shader/120 Hz perf & `#654` transparent solid swipe slots | ✅ Done (1.30.0) | TipKit-calibrated `GlassTip` & `GlassTip.inline` (`#516`, `#648`), `GlassPalettePicker<T>` & `GlassColorWell` (`#651`), zero-boilerplate lazy shader compilation across all 6 shaders (`#649`), `33.5×` smaller Metal geometry shader (`67 KB`) + on-demand `LightweightLiquidGlass` compositing + 90/120/144 Hz matte/adaptive scaling (`#650`, `#652`, `#653`), and transparent `GlassSwipeActions` solid slots with opt-in `slotBackgroundColor`, `#3A3A3C` elevated dark highlight & `InheritedGlassSurfaceStyle.solidColor` (`#654`, `#655`) |
 | iOS 27 large-title handover & toolbar morph parity, `GlassTab.semanticsIdentifier`, hoist-move fix, macOS/1x/2x hairlines, date picker i18n/RTL & solid-sheet / press-scale perf | ✅ Done (1.31.0) | Live iOS 27.0-calibrated large-title collapse handover (`#660`, `#668`) and navigation toolbar morph (`#661`, `#671`), `GlassTab.semanticsIdentifier` across all tab bar modes (`#669`, `#670`), moving `GlassBackdropHoistSlot` compositing fix (`#672`), even macOS & 1x/2x hairline outlines (`#658`, `#659`, `#664`), `GlassDatePicker` localization / RTL / 44 pt touch targets (`#657`, `#667`), resting solid `GlassModalSheet` fast path (`#662`, `#666`), and blend-group press-scale geometry matte reuse (`#663`, `#665`) |
 | `AdaptiveGlass.cutout`, `GlassAppBar.scrollController`, half-res & clipped `ProgressiveBlur`, leak fixes & flagship README overhaul | ✅ Done (1.32.0) | GPU SDF smooth boolean `AdaptiveGlass.cutout` + blended silhouette frost/blur clipping (`#681`, `#683`), `GlassAppBar.scrollController` & overlay scroll isolation (`#676`, `#682`), adaptive minimal-quality blur degradation (`#674`, `#675`), half-resolution & off-strip `ProgressiveBlur` (`#678`–`#680`, `#688`), pinned cluster & sheet slide-curve leak fixes (`#689`, `#690`), `GlassMorphTrigger` grouped-glass hiding (`#686`), first-tap keyboard focus fix (`#684`, `#687`), Android GLES upright lifted tabs (`#677`), `GlassTabBarTrailingButton` semantics (`#685`), and unified Wanderlust / Alabaster Dunes / Retina README refresh (`#691`) |
+| iOS 26/27 optics calibration, Dark frost pass removal, refresh-rate recovery & fork compatibility | ✅ Done (1.32.1) | Live UIKit calibration for iOS 26 clarity/dome (`#698`), iOS 27 regular & clear rim refraction (`#694`, `#695`), single-pass iOS 27 Dark frost (`#696`), `GlassAdaptiveScope` refresh-rate state preservation (`#700`, `#701`), and `TargetPlatform`-fork-safe `GlassTextMagnifier` (`#697`, `#699`) |
+| Custom `GlassBarItem.menu(child:)`, adaptive scroll-edge blur shedding & full-package zero-leak audit | ✅ Done (1.33.0) | `GlassBarItem.menu(child:)` intrinsic custom triggers (`#709`, `#710`), `GlassAdaptiveScope` `.blur` → `.soft` priority shedding (`#702`, `#703`), 4-batch full-library memory/GPU/lifecycle leak fixes (`#704`–`#707`), global opt-out `LeakTesting`, zero-warning `dart doc` + format CI gates, stress/accessibility matrices, `GlassDatePicker.compact` AX5 Dynamic Type fix & Impeller memory soak test (`#708`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
