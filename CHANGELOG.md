@@ -1,5 +1,9 @@
 # Unreleased
 
+## Features
+
+- **Custom trigger widgets in `GlassBarItem.menu` (#709):** Added an optional `child` parameter to `GlassBarItem.menu` (mutually exclusive with `icon`) for rich pull-down menu triggers such as icon + label + chevron rows, mirroring SwiftUI's `Menu { ... } label: { ... }` toolbar pattern. Custom menu triggers measure at their intrinsic width across `GlassAppBar.pinned`, `GlassPinnedBarChrome`, and `GlassNavigationShell`, inherit tinted and prominent contrast styling, stay in the horizontal row by default on iPhone Duo, collapse their `menuItems` into the trailing `•••` overflow menu when space is constrained, and morph the full glass capsule into `GlassMenu` while keeping existing `icon:` call sites source-compatible.
+
 ## Performance & Bug Fixes
 
 - **`GlassDatePicker.compact` Dynamic Type & narrow-width layout fix:** Compact date and time pills now wrap cleanly and grow vertically from their 36 pt baseline under large accessibility text scaling (2.0×–3.0× AX5) or narrow containers without overflowing horizontally.

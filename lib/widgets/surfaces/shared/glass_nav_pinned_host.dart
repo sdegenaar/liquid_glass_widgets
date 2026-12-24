@@ -721,13 +721,21 @@ class GlassNavPinnedHost extends StatelessWidget {
 // Clusters
 // =============================================================================
 
+/// Whether [item] renders an arbitrary custom child whose horizontal width
+/// must be measured live from its mounted slot rather than from fixed icon
+/// metrics or text layout.
+bool _isCustomMeasuredItem(GlassBarActionItem item) =>
+    item is GlassBarCustomItem ||
+    (item is GlassBarMenuItem && item.child != null);
+
 /// Hosts the pinned horizontal leading and trailing clusters inside a
 /// [LayoutBuilder] and collapses overflowing items into a single trailing `•••`
 /// menu using [fitGlassNavHorizontalGroups].
 ///
-/// Icons, menus, sheets, and text items are measured synchronously on frame 1.
-/// Arbitrary [GlassBarCustomItem] children are measured once from their live
-/// mounted slot (never double-mounted, preserving `GlobalKey`s and state) via
+/// Icons, icon-backed menus, sheets, and text items are measured synchronously
+/// on frame 1. Arbitrary [GlassBarCustomItem] and custom-child
+/// [GlassBarMenuItem] children are measured once from their live mounted slot
+/// (never double-mounted, preserving `GlobalKey`s and state) via
 /// [_MeasureCustomItemWidth], and cached while evicted so collapsing a wide
 /// custom widget cannot oscillate.
 class _PinnedHorizontalOverflowHost extends StatefulWidget {
@@ -763,24 +771,29 @@ class _PinnedHorizontalOverflowHostState
   final Map<Object, double> _measuredCustomWidths = <Object, double>{};
   final Map<Object, double> _pendingCustomWidths = <Object, double>{};
   final Map<Object, double> _textWidthCache = <Object, double>{};
-  Map<GlassBarCustomItem, Object> _customItemKeys =
-      Map<GlassBarCustomItem, Object>.identity();
+  Map<GlassBarActionItem, Object> _customItemKeys =
+      Map<GlassBarActionItem, Object>.identity();
   Set<Object> _activeCustomKeys = const <Object>{};
   bool _updateScheduled = false;
+  bool _pendingHasEvictable = false;
 
   static bool _registrationHasCustomItems(GlassNavBarRegistration r) {
     for (final item in r.leading) {
-      if (item is GlassBarCustomItem) return true;
+      if (item is GlassBarActionItem && _isCustomMeasuredItem(item)) {
+        return true;
+      }
     }
     for (final item in r.actions) {
-      if (item is GlassBarCustomItem) return true;
+      if (item is GlassBarActionItem && _isCustomMeasuredItem(item)) {
+        return true;
+      }
     }
     return false;
   }
 
   void _indexCustomItems(
     GlassNavBarRegistration registration,
-    Map<GlassBarCustomItem, Object> keyMap,
+    Map<GlassBarActionItem, Object> keyMap,
     Set<Object> activeKeys,
   ) {
     for (final side in _BarSide.values) {
@@ -789,10 +802,19 @@ class _PinnedHorizontalOverflowHostState
           : registration.leading;
       var ordinal = 0;
       for (final item in rawItems) {
-        if (item is! GlassBarCustomItem) continue;
+        if (item is! GlassBarActionItem || !_isCustomMeasuredItem(item)) {
+          continue;
+        }
         final key = item.id != null
             ? (side, #id, item.id)
-            : (side, #pos, ordinal, item.child.key, item.child.runtimeType);
+            : (
+                side,
+                #pos,
+                ordinal,
+                item.runtimeType,
+                item.content.key,
+                item.content.runtimeType,
+              );
         ordinal++;
         activeKeys.add(key);
         keyMap.putIfAbsent(item, () => key);
@@ -817,6 +839,7 @@ class _PinnedHorizontalOverflowHostState
         }
       }
       _pendingCustomWidths.clear();
+      _pendingHasEvictable = false;
       final beforeLength = _measuredCustomWidths.length;
       _measuredCustomWidths
           .removeWhere((key, _) => !_activeCustomKeys.contains(key));
@@ -826,12 +849,15 @@ class _PinnedHorizontalOverflowHostState
     });
   }
 
-  void _reportCustomWidth(GlassBarCustomItem item, double width) {
+  void _reportCustomWidth(GlassBarActionItem item, double width) {
     final key = _customItemKeys[item];
     if (key == null || !width.isFinite) return;
     final recorded = _pendingCustomWidths[key] ?? _measuredCustomWidths[key];
     if (recorded != null && (recorded - width).abs() <= _widthEpsilon) return;
     _pendingCustomWidths[key] = width;
+    if (_isHorizontallyEvictable(item)) {
+      _pendingHasEvictable = true;
+    }
     _scheduleFlush();
   }
 
@@ -876,7 +902,7 @@ class _PinnedHorizontalOverflowHostState
         textWidth + 2.0 * kBarItemTextHorizontalPadding,
       );
     }
-    if (item is GlassBarCustomItem) {
+    if (_isCustomMeasuredItem(item)) {
       final key = _customItemKeys[item];
       final measured = key == null ? null : _measuredCustomWidths[key];
       return measured ?? group.slotExtent;
@@ -891,7 +917,7 @@ class _PinnedHorizontalOverflowHostState
         (!identical(state.flowFrom, state.flowTo) &&
             _registrationHasCustomItems(state.flowFrom));
     if (hasCustom) {
-      final keyMap = Map<GlassBarCustomItem, Object>.identity();
+      final keyMap = Map<GlassBarActionItem, Object>.identity();
       final activeKeys = <Object>{};
       // Index flowTo before flowFrom so the destination route wins if an unkeyed
       // instance appears on both registrations.
@@ -903,7 +929,7 @@ class _PinnedHorizontalOverflowHostState
       _activeCustomKeys = activeKeys;
     } else {
       if (_customItemKeys.isNotEmpty) {
-        _customItemKeys = Map<GlassBarCustomItem, Object>.identity();
+        _customItemKeys = Map<GlassBarActionItem, Object>.identity();
       }
       if (_activeCustomKeys.isNotEmpty) {
         _activeCustomKeys = const <Object>{};
@@ -968,7 +994,7 @@ class _PinnedHorizontalOverflowHostState
           bool hasUnmeasuredEvictableInGroups(List<GlassNavBarGroup> groups) {
             for (final group in groups) {
               for (final item in group.items) {
-                if (item is GlassBarCustomItem &&
+                if (_isCustomMeasuredItem(item) &&
                     _isHorizontallyEvictable(item)) {
                   final key = _customItemKeys[item];
                   if (key != null && !_measuredCustomWidths.containsKey(key)) {
@@ -987,6 +1013,7 @@ class _PinnedHorizontalOverflowHostState
 
           return _PinnedBarOverlapStack(
             checkOverlap: widget.checkOverlap && !hasUnmeasuredEvictableCustom,
+            hasPendingMeasurement: () => _pendingHasEvictable,
             clipBehavior: Clip.none,
             children: [
               for (final side in _BarSide.values)
@@ -1028,7 +1055,7 @@ class _CustomItemWidthScope extends InheritedWidget {
     required super.child,
   });
 
-  final void Function(GlassBarCustomItem item, double width) reportWidth;
+  final void Function(GlassBarActionItem item, double width) reportWidth;
 
   static _CustomItemWidthScope? maybeOf(BuildContext context) =>
       context.getInheritedWidgetOfExactType<_CustomItemWidthScope>();
@@ -1037,7 +1064,8 @@ class _CustomItemWidthScope extends InheritedWidget {
   bool updateShouldNotify(_CustomItemWidthScope oldWidget) => false;
 }
 
-/// Reports the laid-out width of a single live horizontal [GlassBarCustomItem].
+/// Reports the laid-out width of a single live horizontal custom-measured bar
+/// item ([GlassBarCustomItem] or custom-child [GlassBarMenuItem]).
 class _MeasureCustomItemWidth extends SingleChildRenderObjectWidget {
   const _MeasureCustomItemWidth({
     required this.item,
@@ -1045,8 +1073,8 @@ class _MeasureCustomItemWidth extends SingleChildRenderObjectWidget {
     required super.child,
   });
 
-  final GlassBarCustomItem item;
-  final void Function(GlassBarCustomItem item, double width) onWidth;
+  final GlassBarActionItem item;
+  final void Function(GlassBarActionItem item, double width) onWidth;
 
   @override
   _RenderMeasureCustomItemWidth createRenderObject(BuildContext context) =>
@@ -1065,17 +1093,17 @@ class _MeasureCustomItemWidth extends SingleChildRenderObjectWidget {
 
 class _RenderMeasureCustomItemWidth extends RenderProxyBox {
   _RenderMeasureCustomItemWidth({
-    required GlassBarCustomItem item,
-    required void Function(GlassBarCustomItem item, double width) onWidth,
+    required GlassBarActionItem item,
+    required void Function(GlassBarActionItem item, double width) onWidth,
   })  : _item = item,
         _onWidth = onWidth;
 
-  GlassBarCustomItem _item;
-  set item(GlassBarCustomItem value) {
+  GlassBarActionItem _item;
+  set item(GlassBarActionItem value) {
     if (identical(_item, value)) return;
     _item = value;
     // Do NOT call markNeedsLayout() just because a parent rebuilt a non-const
-    // GlassBarItem.custom wrapper: if our child's constraints or intrinsic size
+    // custom bar-item wrapper: if our child's constraints or intrinsic size
     // actually change, Flutter's layout pass will invoke performLayout().
     // Re-report our already-known width so any new item identity is associated
     // immediately (no-op in _reportCustomWidth when width is unchanged).
@@ -1084,8 +1112,8 @@ class _RenderMeasureCustomItemWidth extends RenderProxyBox {
     }
   }
 
-  void Function(GlassBarCustomItem item, double width) _onWidth;
-  set onWidth(void Function(GlassBarCustomItem item, double width) value) {
+  void Function(GlassBarActionItem item, double width) _onWidth;
+  set onWidth(void Function(GlassBarActionItem item, double width) value) {
     _onWidth = value;
   }
 
@@ -1111,16 +1139,19 @@ class _RenderMeasureCustomItemWidth extends RenderProxyBox {
 class _PinnedBarOverlapStack extends Stack {
   const _PinnedBarOverlapStack({
     required this.checkOverlap,
+    this.hasPendingMeasurement,
     super.clipBehavior,
     super.children,
   });
 
   final bool checkOverlap;
+  final bool Function()? hasPendingMeasurement;
 
   @override
   _RenderPinnedBarOverlapStack createRenderObject(BuildContext context) {
     return _RenderPinnedBarOverlapStack(
       checkOverlap: checkOverlap,
+      hasPendingMeasurement: hasPendingMeasurement,
       alignment: alignment,
       textDirection: textDirection ?? Directionality.maybeOf(context),
       fit: fit,
@@ -1134,31 +1165,58 @@ class _PinnedBarOverlapStack extends Stack {
     covariant _RenderPinnedBarOverlapStack renderObject,
   ) {
     super.updateRenderObject(context, renderObject);
-    renderObject.checkOverlap = checkOverlap;
+    renderObject
+      ..hasPendingMeasurement = hasPendingMeasurement
+      ..checkOverlap = checkOverlap;
   }
 }
 
 class _RenderPinnedBarOverlapStack extends RenderStack {
   _RenderPinnedBarOverlapStack({
     required bool checkOverlap,
+    bool Function()? hasPendingMeasurement,
     super.alignment,
     super.textDirection,
     super.fit,
     super.clipBehavior,
-  }) : _checkOverlap = checkOverlap;
+  })  : _checkOverlap = checkOverlap,
+        _hasPendingMeasurement = hasPendingMeasurement;
 
   static const double _overlapTolerance = 0.5;
 
   bool _checkOverlap;
+  bool Function()? _hasPendingMeasurement;
+  bool _deferredOverlapCheck = false;
   (double, double, double)? _lastReportedOverlap;
 
+  set hasPendingMeasurement(bool Function()? value) {
+    _hasPendingMeasurement = value;
+    assert(() {
+      if (_deferredOverlapCheck && _checkOverlap && !(value?.call() ?? false)) {
+        markNeedsLayout();
+      }
+      return true;
+    }());
+  }
+
   set checkOverlap(bool value) {
-    if (_checkOverlap == value) return;
+    if (_checkOverlap == value) {
+      assert(() {
+        if (_deferredOverlapCheck &&
+            _checkOverlap &&
+            !(_hasPendingMeasurement?.call() ?? false)) {
+          markNeedsLayout();
+        }
+        return true;
+      }());
+      return;
+    }
     _checkOverlap = value;
     assert(() {
       if (_checkOverlap) {
         markNeedsLayout();
       } else {
+        _deferredOverlapCheck = false;
         _lastReportedOverlap = null;
       }
       return true;
@@ -1176,9 +1234,22 @@ class _RenderPinnedBarOverlapStack extends RenderStack {
 
   void _debugCheckClusterOverlap() {
     if (!_checkOverlap || !constraints.hasBoundedWidth || size.width <= 0) {
+      _deferredOverlapCheck = false;
       _lastReportedOverlap = null;
       return;
     }
+    // If a custom-measured child changed width during this layout pass, its
+    // live width is queued in `_pendingCustomWidths` for a post-frame refit.
+    // Defer the overlap assertion by one frame so an evictable custom item
+    // growing wider can collapse cleanly into `•••` without a spurious layout
+    // error, while guaranteeing re-verification on the flushed frame if the
+    // overlap remains uncollapsible.
+    if (_hasPendingMeasurement?.call() ?? false) {
+      _deferredOverlapCheck = true;
+      _lastReportedOverlap = null;
+      return;
+    }
+    _deferredOverlapCheck = false;
     final leading = firstChild;
     final trailing = leading == null ? null : childAfter(leading);
     if (leading == null || trailing == null) {
@@ -1311,11 +1382,14 @@ class GlassNavBarGroup {
 
   /// Press-stretch factor for the shell.
   ///
-  /// Shared capsules and text pills use [GlassNavPinnedMetrics.capsuleStretch]
-  /// (`0.15`) so wider pills do not over-stretch; circular standalone icons
-  /// keep [GlassNavPinnedMetrics.buttonStretch] (`0.5`).
+  /// Shared capsules, text pills, and custom-child menu pills use
+  /// [GlassNavPinnedMetrics.capsuleStretch] (`0.15`) so wider pills do not
+  /// over-stretch; circular standalone icons keep
+  /// [GlassNavPinnedMetrics.buttonStretch] (`0.5`).
   double get stretch => background == GlassBarItemBackground.shared ||
-          items.any((item) => item is GlassBarTextItem)
+          items.any((item) =>
+              item is GlassBarTextItem ||
+              (item is GlassBarMenuItem && item.child != null))
       ? GlassNavPinnedMetrics.capsuleStretch
       : GlassNavPinnedMetrics.buttonStretch;
 
@@ -4186,7 +4260,7 @@ class _ClusterItem extends StatelessWidget {
       imposeCrossExtent: false,
     );
 
-    if (axis == Axis.horizontal && item is GlassBarCustomItem) {
+    if (axis == Axis.horizontal && _isCustomMeasuredItem(item)) {
       final widthScope = _CustomItemWidthScope.maybeOf(context);
       if (widthScope != null) {
         content = _MeasureCustomItemWidth(
