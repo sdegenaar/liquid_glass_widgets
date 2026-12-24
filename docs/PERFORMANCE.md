@@ -64,7 +64,7 @@ All measurements compare `v1.24.0` against `v1.25.0` using the reproducible inte
 
 ## Runtime Adaptive Quality & Diagnostics
 
-- **Adaptive Runtime Quality (`GlassAdaptiveScope` / `adaptiveQuality: true`, `@experimental`):** Benchmarks real raster frame timings and steps down (`premium` → frost-off → `standard` → `minimal`) under sustained thermal throttling, with optional `minimalOpacity` contrast floors. See [`ADAPTIVE_QUALITY.md`](ADAPTIVE_QUALITY.md).
+- **Adaptive Runtime Quality (`GlassAdaptiveScope` / `adaptiveQuality: true`, `@experimental`):** Benchmarks real raster frame timings and steps down (`GlassScrollEdgeStyle.blur` → `.soft` first, then `premium` → frost-off → `standard` → `minimal`) under sustained thermal throttling, with optional `minimalOpacity` contrast floors. See [`ADAPTIVE_QUALITY.md`](ADAPTIVE_QUALITY.md).
 - **Debug GPU Budget Monitor (`GlassPerformanceMonitor`):** Automatically active in debug/profile builds (`0` cost in release) to flag over-budget `premium` glass frames with actionable diagnostics. Disable during synthetic benchmarks with `LiquidGlassWidgets.initialize(enablePerformanceMonitor: false)`.
 - **Gyroscope & Motion Specular (`GlassMotionScope`):** Feed a stream of radian angles into `GlassMotionScope(lightAngle: ...)` to drive dynamic specular highlight angles across a subtree.
 
@@ -94,6 +94,9 @@ flutter drive --profile --no-dds --endless-trace-buffer -d <device-id> \
   --dart-define=BENCH_DARK=true \
   --dart-define=BENCH_CONFIGS=ios27,ios26_style,ios27_noblur \
   --dart-define=BENCH_SCENES=scaffold_hoist,cards,large_cards,hoisted_cards
+
+# Real-Impeller memory soak test (20 overlay/sheet/quality cycles, checks flat RSS)
+flutter test integration_test/memory_soak_test.dart -d <device-id> --profile
 ```
 
 Summaries are saved as JSON files under `example/build/glass-perf/`. For optical equations and shader invariants, see [`IOS26_27_OPTICS_SPEC.md`](IOS26_27_OPTICS_SPEC.md) and [`ARCHITECTURE.md`](ARCHITECTURE.md).

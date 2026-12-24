@@ -23,16 +23,18 @@ This document is for AI agents interacting with the **`liquid_glass_widgets` rep
 Always verify changes using these commands before finalising:
 
 ```bash
-# Analyse code for lint and type errors
-flutter analyze
+# Analyse code for lint and type errors (CI runs with --fatal-warnings)
+flutter analyze --fatal-warnings
 
-# Run unit and widget tests
+# Run unit and widget tests (global LeakTesting is enabled by default via
+# test/flutter_test_config.dart — dispose any test controllers/notifiers via
+# addTearDown)
 flutter test
 
-# Format all Dart files
+# Format all Dart files (CI enforces --output=none --set-exit-if-changed)
 dart format .
 
-# Validate documentation comments
+# Validate documentation comments (CI enforces 0 warnings and 0 errors)
 dart doc --dry-run
 ```
 
