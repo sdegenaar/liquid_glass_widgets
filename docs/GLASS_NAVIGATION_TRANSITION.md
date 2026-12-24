@@ -206,10 +206,14 @@ bar.
   readout. Supplying `onTap` makes the whole slot one button. A `label` on a
   passive slot names it as a single semantic node; leave it `null` when the
   child provides its own accessible semantics.
-- **`GlassBarItem.menu` is the `UIBarButtonItem.menu` analogue.** The whole
-  capsule morphs into the pull-down, matching iOS 26's `GlassEffectContainer`
-  and `GlassButtonGroupItem.menu`. Only the first menu item in a cluster opens
-  a menu; a second is treated as a plain icon. A menu cannot be opened while a
+- **`GlassBarItem.menu` is the `UIBarButtonItem.menu` / SwiftUI `Menu { ... } label: { ... }` analogue.**
+  Supply either `icon:` (for a standard square icon slot) or `child:` (for a
+  custom trigger widget such as a `Row` combining an icon, label, and chevron,
+  measured at its intrinsic width like `GlassBarItem.custom` and collapsing its
+  `menuItems` into `•••` when horizontal bar space is tight). The whole capsule
+  morphs into the pull-down, matching iOS 26's `GlassEffectContainer` and
+  `GlassButtonGroupItem.menu`. Only the first menu item in a cluster opens a
+  menu; a second is treated as a plain item. A menu cannot be opened while a
   transition is running, and one already open is dismissed if navigation
   starts — the capsule outlives the route that owns the menu, so nothing else
   would take it down.
@@ -374,7 +378,7 @@ in a screen.
 | Bar | In the strip |
 |---|---|
 | `GlassAppBar.pinned` / `GlassPinnedBarChrome` | Back button, then the leading and trailing groups in order, stacked from the top of the strip. The title stays in a row at the top of the content, beside any item that stays horizontal |
-| `GlassBarItem` | `.icon`, `.menu` and `.sheet` (including `prominent`) go vertical; `.text` and `.custom` stay in the horizontal row. `axisBehavior` overrides either way, mirroring SwiftUI's `axisBehavior(_:)` (a `verticalPreferred` text item fits inside the 48pt strip and overflows with `label ?? title`) |
+| `GlassBarItem` | `.icon`, icon-backed `.menu`, and `.sheet` (including `prominent`) go vertical; `.text`, `.custom`, and custom-child `.menu(child:)` stay in the horizontal row. `axisBehavior` overrides either way, mirroring SwiftUI's `axisBehavior(_:)` (a `verticalPreferred` text item fits inside the 48pt strip and overflows with `label ?? title`) |
 | `GlassTabBar.bottom` / `.minimizable` | An icon-only capsule at the bottom of the strip |
 | `GlassTabBar.searchable` | The same capsule, with search as its last slot. The field it opens stays horizontal, in the row at the top of the content: in place of the title on the outer display, beside it on the inner one |
 | `GlassLargeTitle` | The title moves into the row at the top of the content at 28pt, drawn by the `GlassAppBar.pinned` sharing its controller, and scrolls away with the content. A `searchBar` becomes a magnifier at the bottom of the strip, which opens the field along the bottom of the content and hides the bar |
