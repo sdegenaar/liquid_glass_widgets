@@ -284,7 +284,9 @@ class GlassTabBarMinimizeController extends ChangeNotifier {
     final controller = _scrollController;
     if (controller == null || !controller.hasClients) return null;
     if (controller.positions.length != 1) return null;
-    return controller.positions.single;
+    final position = controller.positions.single;
+    if (!position.hasContentDimensions || !position.hasPixels) return null;
+    return position;
   }
 
   void _onScroll() {
