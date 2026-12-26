@@ -307,7 +307,7 @@ let which = CommandLine.arguments.dropFirst().first ?? "all"
 
 if which == "all" || which == "hero" {
     board("hero_showcase", W: 2400, H: 1380, palette: sunset,
-          phones: row(["apple_podcasts_dark", "wl_hero_kyoto", "tt_bridge_clear", "wl_feed_light"],
+          phones: row(["apple_podcasts_dark", "wl_hero_kyoto", "tt_bridge_clear", "takt_timer_light"],
                       W: 2400, phoneW: 540, tops: [140, 55, 140, 55]),
           also: "ios27_hero")
 }
@@ -370,5 +370,8 @@ if which == "all" || which == "reels" || which == "reel" {
     }
     if wantReel("tab_bar_refraction_reel") {
         buildMacroTabReel(name: "tab_bar_refraction_reel", palette: orchid, startSec: 1.0, endSec: 18.0, fps: 18, quality: 76, canvasW: 660, phoneW: 588)
+    }
+    if wantReel("takt_tab_bar_reel") {
+        buildMacroTabReel(name: "takt_tab_bar_reel", palette: ember, startSec: 0.4, endSec: 12.8, fps: 18, quality: 78, canvasW: 660, phoneW: 588)
     }
 }
