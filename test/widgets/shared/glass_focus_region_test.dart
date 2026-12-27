@@ -1,4 +1,4 @@
-import 'dart:ui' show PointerDeviceKind;
+import 'dart:ui' show CheckedState, PointerDeviceKind;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -191,6 +191,57 @@ void main() {
         );
       },
     );
+  });
+
+  group('GlassFocusRegion link and checkbox semantics', () {
+    testWidgets('isLink emits link without button role even if isButton is set',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: GlassFocusRegion(
+            enabled: true,
+            isButton: true,
+            isLink: true,
+            semanticOnTap: () {},
+            child: const Text('Privacy Policy'),
+          ),
+        ),
+      );
+
+      final data = tester
+          .getSemantics(find.bySemanticsLabel('Privacy Policy'))
+          .getSemanticsData();
+      expect(data.flagsCollection.isLink, isTrue);
+      expect(data.flagsCollection.isButton, isFalse);
+      handle.dispose();
+    });
+
+    testWidgets(
+        'mutuallyExclusiveChecked: false emits checkbox semantics without '
+        'mutually exclusive group', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: GlassFocusRegion(
+            enabled: true,
+            isButton: true,
+            checked: true,
+            mutuallyExclusiveChecked: false,
+            semanticOnTap: () {},
+            child: const Text('Remember me'),
+          ),
+        ),
+      );
+
+      final data = tester
+          .getSemantics(find.bySemanticsLabel('Remember me'))
+          .getSemanticsData();
+      expect(data.flagsCollection.isButton, isFalse);
+      expect(data.flagsCollection.isChecked, CheckedState.isTrue);
+      expect(data.flagsCollection.isInMutuallyExclusiveGroup, isFalse);
+      handle.dispose();
+    });
   });
 }
 

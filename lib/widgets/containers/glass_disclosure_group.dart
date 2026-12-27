@@ -376,11 +376,15 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
         GlassSurfaceStyle.glass;
 
     // The rows of a closed group stay built (clipped to zero height), so
-    // keep them out of keyboard focus: Tab would otherwise stop on rows that
-    // cannot be seen, and Space or Enter would activate them.
-    final childrenWidgets = ExcludeFocus(
+    // keep them out of keyboard focus and the semantics tree: Tab would
+    // otherwise stop on rows that cannot be seen, Space or Enter would
+    // activate them, and screen readers would still traverse hidden children.
+    final childrenWidgets = ExcludeSemantics(
       excluding: !_isExpanded,
-      child: _buildChildren(context, effectiveSurfaceStyle),
+      child: ExcludeFocus(
+        excluding: !_isExpanded,
+        child: _buildChildren(context, effectiveSurfaceStyle),
+      ),
     );
 
     final expandedContent = AnimatedBuilder(

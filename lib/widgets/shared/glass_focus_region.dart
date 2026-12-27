@@ -48,11 +48,13 @@ class GlassFocusRegion extends StatefulWidget {
     this.semanticLabel,
     this.semanticsIdentifier,
     this.isButton = false,
+    this.isLink = false,
     this.isSlider = false,
     this.tracksSelection = false,
     this.isSelected = false,
     this.toggled,
     this.checked,
+    this.mutuallyExclusiveChecked = true,
     this.onKeyboardActivate,
     this.onKeyboardIncrease,
     this.onKeyboardDecrease,
@@ -90,11 +92,13 @@ class GlassFocusRegion extends StatefulWidget {
         semanticLabel = null,
         semanticsIdentifier = null,
         isButton = false,
+        isLink = false,
         isSlider = false,
         tracksSelection = false,
         isSelected = false,
         toggled = null,
         checked = null,
+        mutuallyExclusiveChecked = true,
         onKeyboardActivate = null,
         onKeyboardIncrease = null,
         onKeyboardDecrease = null,
@@ -159,6 +163,13 @@ class GlassFocusRegion extends StatefulWidget {
   /// Whether this region should announce as a button to screen readers.
   final bool isButton;
 
+  /// Whether this region should announce as a link to screen readers.
+  ///
+  /// When true, sets `link: true` and suppresses `button` because macOS
+  /// `AXPlatformNodeCocoa` prioritizes `button` over `link` (which would
+  /// otherwise expose the node as `AXButton` instead of `AXLink`).
+  final bool isLink;
+
   /// Whether this is a slider for screen readers.
   final bool isSlider;
 
@@ -177,12 +188,18 @@ class GlassFocusRegion extends StatefulWidget {
   /// The toggled state (for switches). If null, this semantic is not applied.
   final bool? toggled;
 
-  /// The checked state of a radio button: when non-null the region reads as
-  /// a checked or unchecked item of a mutually exclusive group, in place of
-  /// the button role, which takes precedence over a checked state on macOS
-  /// (the bridge gives `button` its role first). If null, this semantic is
-  /// not applied.
+  /// The checked state of a radio button or checkbox: when non-null the region
+  /// reads as checked or unchecked in place of the button role, which takes
+  /// precedence over a checked state on macOS (the bridge gives `button` its
+  /// role first). If null, this semantic is not applied.
   final bool? checked;
+
+  /// Whether a non-null [checked] state belongs to a mutually exclusive group
+  /// (radio button) rather than an independent checkbox.
+  ///
+  /// Defaults to `true` (`inMutuallyExclusiveGroup: true`). Set to `false` to
+  /// emit checkbox semantics (`inMutuallyExclusiveGroup: null`).
+  final bool mutuallyExclusiveChecked;
 
   /// Callback fired when the user presses Space or Enter while focused.
   final VoidCallback? onKeyboardActivate;
@@ -583,13 +600,18 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       // ancestor container (which would concatenate the label with unrelated
       // text, e.g. an app-bar title, and put the tap on a different node).
       container: widget.isButton ||
+          widget.isLink ||
           widget.isSlider ||
           widget.checked != null ||
           widget.toggled != null ||
           hasSemanticLabel,
-      button: widget.isButton && widget.checked == null,
+      button: widget.isButton && !widget.isLink && widget.checked == null,
+      link: widget.isLink ? true : null,
       checked: widget.checked,
-      inMutuallyExclusiveGroup: widget.checked != null ? true : null,
+      inMutuallyExclusiveGroup:
+          widget.checked != null && widget.mutuallyExclusiveChecked
+              ? true
+              : null,
       slider: widget.isSlider,
       // Only set `selected` when this region tracks selection state.
       // Passing `selected: false` unconditionally emits `hasSelectedState`

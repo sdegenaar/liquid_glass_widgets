@@ -214,5 +214,33 @@ void main() {
       expect(data.value, isEmpty);
       handle.dispose();
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets(
+        'collapsed children are excluded from the semantics tree and '
+        'included once reopened', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(disclosure());
+
+      // Collapsed: child row is excluded from semantics.
+      expect(find.semantics.byLabel('Reset statistics'), findsNothing);
+
+      // Expand: child row becomes reachable in semantics.
+      tester.semantics.performAction(
+          find.semantics.byLabel('Advanced settings'), SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(find.semantics.byLabel('Reset statistics'), findsOne);
+
+      // Collapse again: child row is excluded from semantics again.
+      tester.semantics.performAction(
+          find.semantics.byLabel('Advanced settings'), SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(find.semantics.byLabel('Reset statistics'), findsNothing);
+      handle.dispose();
+    },
+        variant: const TargetPlatformVariant({
+          TargetPlatform.iOS,
+          TargetPlatform.macOS,
+          TargetPlatform.android
+        }));
   });
 }

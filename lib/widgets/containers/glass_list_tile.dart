@@ -76,6 +76,7 @@ class GlassListTile extends StatefulWidget {
     this.trailing,
     this.onTap,
     this.onLongPress,
+    this.enabled = true,
     this.contentPadding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 12,
@@ -114,6 +115,8 @@ class GlassListTile extends StatefulWidget {
     this.isSelected = false,
     this.onSelectedChanged,
     this.semanticsChecked,
+    this.semanticsLink = false,
+    this.semanticsMutuallyExclusive = true,
   })  : _useOwnLayer = false,
         _settings = null,
         _quality = null;
@@ -129,6 +132,7 @@ class GlassListTile extends StatefulWidget {
     this.trailing,
     this.onTap,
     this.onLongPress,
+    this.enabled = true,
     this.contentPadding = const EdgeInsets.symmetric(
       horizontal: 16,
       vertical: 12,
@@ -167,6 +171,8 @@ class GlassListTile extends StatefulWidget {
     this.isSelected = false,
     this.onSelectedChanged,
     this.semanticsChecked,
+    this.semanticsLink = false,
+    this.semanticsMutuallyExclusive = true,
     LiquidGlassSettings? settings,
     GlassQuality? quality,
   })  : _useOwnLayer = true,
@@ -203,24 +209,47 @@ class GlassListTile extends StatefulWidget {
   /// Called when the user long-presses the tile.
   final VoidCallback? onLongPress;
 
+  /// Whether this tile is interactive and enabled.
+  ///
+  /// When `false`, the tile is dimmed to 40% opacity, suppresses tap/long-press
+  /// and keyboard activation, and reports `enabled: false` to assistive
+  /// technologies while keeping its widget tree mounted so state is preserved
+  /// across `enabled` transitions.
+  ///
+  /// Defaults to `true`.
+  final bool enabled;
+
   /// Whether this row is the checked choice of a list of options (such as a
-  /// row with a checkmark), reported as a radio button that is checked or
-  /// not, in place of the button role; for assistive technologies only.
+  /// row with a checkmark), reported as a radio button (or checkbox when
+  /// [semanticsMutuallyExclusive] is `false`) that is checked or not, in place
+  /// of the button role; for assistive technologies only.
   ///
   /// macOS gives the button role precedence over radio button and reports no
   /// selected state for any role, so a selected flag around the row does not
   /// reach VoiceOver there; a radio button's checked state does, as
-  /// `AXValue` 1 or 0. On iOS and macOS the row is also reported as selected
-  /// when checked, as Flutter's radio buttons are, since iOS reads a radio
-  /// button's selected trait rather than its checked state. Unlike
-  /// `GlassMenuItem`, which takes `semanticsSelected` and `semanticsChecked`
-  /// separately, the tile derives the selected state from this one value per
-  /// platform, as Flutter's `RawRadio` does, so an app sets a single value on
-  /// every platform and the two states cannot disagree.
+  /// `AXValue` 1 or 0. On iOS and macOS a mutually exclusive row is also
+  /// reported as selected when checked, as Flutter's radio buttons are, since
+  /// iOS reads a radio button's selected trait rather than its checked state.
+  /// Unlike `GlassMenuItem`, which takes `semanticsSelected` and
+  /// `semanticsChecked` separately, the tile derives the selected state from
+  /// this one value per platform, as Flutter's `RawRadio` does, so an app sets
+  /// a single value on every platform and the two states cannot disagree.
   ///
-  /// Applies to a row with [onTap] or [onLongPress]. `null` (the default)
-  /// keeps the button.
+  /// `null` (the default) keeps the button (or link when [semanticsLink] is
+  /// `true`).
   final bool? semanticsChecked;
+
+  /// Whether this tile should announce as a link to assistive technologies
+  /// instead of a button.
+  ///
+  /// Defaults to `false`.
+  final bool semanticsLink;
+
+  /// Whether a non-null [semanticsChecked] represents a mutually exclusive
+  /// radio choice (`true`) or an independent checkbox (`false`).
+  ///
+  /// Defaults to `true`.
+  final bool semanticsMutuallyExclusive;
 
   // ===========================================================================
   // Swipe Actions Properties
@@ -492,6 +521,9 @@ class _GlassListTileState extends State<GlassListTile>
   @override
   void didUpdateWidget(covariant GlassListTile oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled) {
+      isPressed.value = false;
+    }
     _resetConfirmIfNotEditing(widget.isEditing ?? _ambientIsEditing);
   }
 
@@ -984,40 +1016,50 @@ class _GlassListTileState extends State<GlassListTile>
       );
     }
 
+    final bool reportsSelected = widget.semanticsChecked != null &&
+        widget.semanticsMutuallyExclusive &&
+        (defaultTargetPlatform == TargetPlatform.iOS ||
+            defaultTargetPlatform == TargetPlatform.macOS);
+
     if (widget.onTap != null || widget.onLongPress != null) {
-      final bool reportsSelected = widget.semanticsChecked != null &&
-          (defaultTargetPlatform == TargetPlatform.iOS ||
-              defaultTargetPlatform == TargetPlatform.macOS);
+      final bool isEnabled = widget.enabled;
+      final VoidCallback? effectiveOnTap = isEnabled ? widget.onTap : null;
+      final VoidCallback? effectiveOnLongPress =
+          isEnabled ? widget.onLongPress : null;
       tile = GlassFocusRegion(
-        enabled: true,
+        enabled: isEnabled,
         // No shape → background highlight pattern for list rows, not outset ring.
         isFocusedNotifier: isFocused,
         semanticLabel: null, // title widget provides its own text semantics
-        isButton: true,
-        // A non-null checked state reads as a radio in place of the button.
+        isButton: !widget.semanticsLink,
+        isLink: widget.semanticsLink,
+        // A non-null checked state reads as a radio (or checkbox when
+        // semanticsMutuallyExclusive is false) in place of the button.
         checked: widget.semanticsChecked,
+        mutuallyExclusiveChecked: widget.semanticsMutuallyExclusive,
         // Apple platforms read a radio's state from `selected`, as Flutter's
         // own radio buttons report it there.
         tracksSelection: reportsSelected,
         isSelected: reportsSelected && widget.semanticsChecked!,
-        onKeyboardActivate: widget.onTap,
-        semanticOnTap: widget.onTap,
-        semanticOnLongPress: widget.onLongPress,
+        onKeyboardActivate: effectiveOnTap,
+        semanticOnTap: effectiveOnTap,
+        semanticOnLongPress: effectiveOnLongPress,
         // Role, tap and long press all live on the region's node. A button
         // Semantics or detector semantics in here would conflict with it and
         // split the tile into two nodes, one of them unlabelled (#381).
         child: GestureDetector(
           excludeFromSemantics: true,
-          onTap: widget.onTap,
-          onLongPress: widget.onLongPress,
-          onTapDown: (_) => isPressed.value = true,
-          onTapUp: (_) => isPressed.value = false,
-          onTapCancel: () => isPressed.value = false,
+          onTap: effectiveOnTap,
+          onLongPress: effectiveOnLongPress,
+          onTapDown: isEnabled ? (_) => isPressed.value = true : null,
+          onTapUp: isEnabled ? (_) => isPressed.value = false : null,
+          onTapCancel: isEnabled ? () => isPressed.value = false : null,
           behavior: HitTestBehavior.opaque,
           child: ListenableBuilder(
             listenable: pressedAndFocused,
             builder: (context, child) {
-              final bool showHighlight = isPressed.value || isFocused.value;
+              final bool showHighlight =
+                  isEnabled && (isPressed.value || isFocused.value);
               return AnimatedContainer(
                 duration: isPressed.value
                     ? Duration.zero
@@ -1035,9 +1077,27 @@ class _GlassListTileState extends State<GlassListTile>
           ),
         ),
       );
+    } else {
+      tile = Semantics(
+        container: !widget.enabled ||
+            widget.semanticsChecked != null ||
+            widget.semanticsLink,
+        enabled: widget.enabled ? null : false,
+        link: widget.semanticsLink ? true : null,
+        checked: widget.semanticsChecked,
+        inMutuallyExclusiveGroup:
+            widget.semanticsChecked != null && widget.semanticsMutuallyExclusive
+                ? true
+                : null,
+        selected: reportsSelected ? widget.semanticsChecked : null,
+        child: tile,
+      );
     }
 
-    return tile;
+    return Opacity(
+      opacity: widget.enabled ? 1.0 : 0.4,
+      child: tile,
+    );
   }
 }
 
