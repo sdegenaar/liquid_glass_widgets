@@ -502,6 +502,11 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       canRequestFocusChanged:
           oldWidget.canRequestFocus != widget.canRequestFocus,
     );
+
+    if ((oldWidget.enabled && !widget.enabled) ||
+        oldWidget.canRequestFocus != widget.canRequestFocus) {
+      _isHoveredNotifier.value = false;
+    }
   }
 
   @override
@@ -549,11 +554,17 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   /// An enabled region that cannot take focus still reacts to the mouse.
   /// FocusableActionDetector only reports hover while it is enabled, which it
   /// is not here, so a MouseRegion drives the hover notifier instead.
+  ///
+  /// The [MouseRegion] stays mounted across `enabled` and `canRequestFocus`
+  /// transitions so [child]'s [Element] and subtree state are never unmounted.
   Widget _withHover(Widget child) {
-    if (!widget.enabled || widget.canRequestFocus) return child;
+    final trackHoverDirectly = widget.enabled && !widget.canRequestFocus;
     return MouseRegion(
-      onEnter: (_) => _isHoveredNotifier.value = true,
-      onExit: (_) => _isHoveredNotifier.value = false,
+      opaque: trackHoverDirectly,
+      onEnter:
+          trackHoverDirectly ? (_) => _isHoveredNotifier.value = true : null,
+      onExit:
+          trackHoverDirectly ? (_) => _isHoveredNotifier.value = false : null,
       child: child,
     );
   }
@@ -628,10 +639,10 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       increasedValue: widget.semanticIncreasedValue,
       decreasedValue: widget.semanticDecreasedValue,
       enabled: widget.enabled,
-      onTap: widget.semanticOnTap,
-      onLongPress: widget.semanticOnLongPress,
-      onIncrease: widget.semanticOnIncrease,
-      onDecrease: widget.semanticOnDecrease,
+      onTap: widget.enabled ? widget.semanticOnTap : null,
+      onLongPress: widget.enabled ? widget.semanticOnLongPress : null,
+      onIncrease: widget.enabled ? widget.semanticOnIncrease : null,
+      onDecrease: widget.enabled ? widget.semanticOnDecrease : null,
       child: _withHover(
         FocusableActionDetector(
           // FocusableActionDetector writes its own `enabled` into the focus

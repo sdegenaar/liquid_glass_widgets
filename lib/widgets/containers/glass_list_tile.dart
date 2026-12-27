@@ -515,7 +515,8 @@ class _GlassListTileState extends State<GlassListTile>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _ambientIsEditing = GlassEditScope.isEditing(context);
-    _resetConfirmIfNotEditing(widget.isEditing ?? _ambientIsEditing);
+    _resetConfirmIfNotEditing(
+        widget.enabled && (widget.isEditing ?? _ambientIsEditing));
   }
 
   @override
@@ -524,7 +525,8 @@ class _GlassListTileState extends State<GlassListTile>
     if (oldWidget.enabled && !widget.enabled) {
       isPressed.value = false;
     }
-    _resetConfirmIfNotEditing(widget.isEditing ?? _ambientIsEditing);
+    _resetConfirmIfNotEditing(
+        widget.enabled && (widget.isEditing ?? _ambientIsEditing));
   }
 
   @override
@@ -540,6 +542,7 @@ class _GlassListTileState extends State<GlassListTile>
   }
 
   void _handleDeletePressed() {
+    if (!widget.enabled) return;
     final existing = _removeController;
     if (existing != null && (existing.isAnimating || existing.isCompleted)) {
       return;
@@ -572,6 +575,7 @@ class _GlassListTileState extends State<GlassListTile>
       final bool isDarkTile =
           GlassTheme.brightnessOf(context) == Brightness.dark;
       content = GlassContextMenu(
+        enabled: widget.enabled,
         actions: widget.contextMenuActions!,
         previewBuilder: widget.contextMenuPreviewBuilder,
         rowBorderRadius: 16.0,
@@ -613,7 +617,7 @@ class _GlassListTileState extends State<GlassListTile>
               : GlassSwipeActionStyle.tintedGlass);
 
       content = GlassSwipeActions(
-        enabled: !effectiveIsEditing,
+        enabled: widget.enabled && !effectiveIsEditing,
         leadingActions: widget.leadingSwipeActions ?? const [],
         trailingActions: widget.trailingSwipeActions ?? const [],
         allowsFullSwipe: widget.allowsFullSwipe,
@@ -691,17 +695,19 @@ class _GlassListTileState extends State<GlassListTile>
       if (effectiveCanDelete) {
         editBadge = GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() {
-              _isDeleteConfirming = !_isDeleteConfirming;
-              if (_isDeleteConfirming) {
-                _ensureConfirmController().forward();
-              } else {
-                _confirmController?.reverse();
-              }
-            });
-          },
+          onTap: widget.enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _isDeleteConfirming = !_isDeleteConfirming;
+                    if (_isDeleteConfirming) {
+                      _ensureConfirmController().forward();
+                    } else {
+                      _confirmController?.reverse();
+                    }
+                  });
+                }
+              : null,
           child: Container(
             width: 39,
             height: 36,
@@ -716,10 +722,12 @@ class _GlassListTileState extends State<GlassListTile>
       } else if (effectiveCanInsert) {
         editBadge = GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            widget.onInsert?.call();
-          },
+          onTap: widget.enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  widget.onInsert?.call();
+                }
+              : null,
           child: Container(
             width: 39,
             height: 36,
@@ -737,10 +745,12 @@ class _GlassListTileState extends State<GlassListTile>
       if (widget.canSelect) {
         selectionAccessory = GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: () {
-            HapticFeedback.selectionClick();
-            widget.onSelectedChanged?.call(!widget.isSelected);
-          },
+          onTap: widget.enabled
+              ? () {
+                  HapticFeedback.selectionClick();
+                  widget.onSelectedChanged?.call(!widget.isSelected);
+                }
+              : null,
           child: Container(
             width: 39,
             height: 36,
@@ -786,7 +796,7 @@ class _GlassListTileState extends State<GlassListTile>
             ),
           ),
         );
-        if (widget.reorderIndex != null) {
+        if (widget.reorderIndex != null && widget.enabled) {
           handle = Listener(
             onPointerDown: (event) => _grabberPointer = event.pointer,
             child: _InstantReorderDragStartListener(
@@ -871,12 +881,13 @@ class _GlassListTileState extends State<GlassListTile>
       // "Delete" caption *underneath* it, sitting in the vacated strip.
       final deleteCell = Semantics(
         button: true,
+        enabled: widget.enabled,
         label: 'Delete',
         excludeSemantics: true,
-        onTap: _handleDeletePressed,
+        onTap: widget.enabled ? _handleDeletePressed : null,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _handleDeletePressed,
+          onTap: widget.enabled ? _handleDeletePressed : null,
           child: Padding(
             padding: const EdgeInsets.only(top: 4.3),
             child: FittedBox(
@@ -975,21 +986,25 @@ class _GlassListTileState extends State<GlassListTile>
     if (_isDeleteConfirming) {
       tile = GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTap: () {
-          setState(() {
-            _isDeleteConfirming = false;
-            _confirmController?.reverse();
-          });
-        },
+        onTap: widget.enabled
+            ? () {
+                setState(() {
+                  _isDeleteConfirming = false;
+                  _confirmController?.reverse();
+                });
+              }
+            : null,
         child: tile,
       );
     } else if (isEditing && widget.canSelect) {
       tile = GestureDetector(
         behavior: HitTestBehavior.translucent,
-        onTap: () {
-          HapticFeedback.selectionClick();
-          widget.onSelectedChanged?.call(!widget.isSelected);
-        },
+        onTap: widget.enabled
+            ? () {
+                HapticFeedback.selectionClick();
+                widget.onSelectedChanged?.call(!widget.isSelected);
+              }
+            : null,
         child: tile,
       );
     }
@@ -1003,15 +1018,19 @@ class _GlassListTileState extends State<GlassListTile>
         !_isDeleteConfirming) {
       tile = Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerDown: (event) {
-          if (_grabberPointer == event.pointer) return;
-          SliverReorderableList.maybeOf(context)?.startItemDragReorder(
-            index: widget.reorderIndex!,
-            event: event,
-            recognizer: DelayedMultiDragGestureRecognizer(debugOwner: this)
-              ..gestureSettings = MediaQuery.maybeGestureSettingsOf(context),
-          );
-        },
+        onPointerDown: widget.enabled
+            ? (event) {
+                if (_grabberPointer == event.pointer) return;
+                SliverReorderableList.maybeOf(context)?.startItemDragReorder(
+                  index: widget.reorderIndex!,
+                  event: event,
+                  recognizer:
+                      DelayedMultiDragGestureRecognizer(debugOwner: this)
+                        ..gestureSettings =
+                            MediaQuery.maybeGestureSettingsOf(context),
+                );
+              }
+            : null,
         child: tile,
       );
     }

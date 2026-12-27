@@ -320,6 +320,119 @@ void main() {
       expect(tester.widget<Opacity>(opacityFinder).opacity, 1.0);
       semantics.dispose();
     });
+
+    testWidgets(
+        'enabled: false disables swipe actions, context menu, and edit-mode '
+        'interactions while keeping child State stable', (tester) async {
+      var swipeTriggered = 0;
+      var menuOpened = 0;
+      var selectedToggled = 0;
+      var deleted = 0;
+      var inserted = 0;
+      var initCount = 0;
+      final enabled = ValueNotifier<bool>(false);
+      addTearDown(enabled.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: ListView(
+              children: [
+                ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => GlassListTile(
+                    title: const Text('Locked Row'),
+                    trailing: _StateCounter(onInit: () => initCount++),
+                    enabled: isEnabled,
+                    onTap: () {},
+                    trailingSwipeActions: [
+                      GlassSwipeAction(
+                        label: const Text('Delete'),
+                        icon: const Icon(CupertinoIcons.trash),
+                        onTap: () => swipeTriggered++,
+                      ),
+                    ],
+                    contextMenuActions: [
+                      GlassContextMenuAction(
+                        child: const Text('Inspect'),
+                        onPressed: () => menuOpened++,
+                      ),
+                    ],
+                  ),
+                ),
+                GlassListTile(
+                  title: const Text('Locked Edit Delete Row'),
+                  enabled: false,
+                  isEditing: true,
+                  canDelete: true,
+                  canSelect: true,
+                  canReorder: true,
+                  reorderIndex: 0,
+                  onDelete: () => deleted++,
+                  onSelectedChanged: (_) => selectedToggled++,
+                ),
+                GlassListTile(
+                  title: const Text('Locked Edit Insert Row'),
+                  enabled: false,
+                  isEditing: true,
+                  canInsert: true,
+                  onInsert: () => inserted++,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      expect(initCount, 1);
+
+      // 1. Swipe actions are disabled on the disabled tile.
+      final swipeWidget = tester.widget<GlassSwipeActions>(
+        find.byType(GlassSwipeActions),
+      );
+      expect(swipeWidget.enabled, isFalse);
+      await tester.drag(find.text('Locked Row'), const Offset(-200, 0));
+      await tester.pumpAndSettle();
+      expect(swipeTriggered, 0);
+
+      // 2. Context menu does not open on long press while disabled.
+      final contextMenu = tester.widget<GlassContextMenu>(
+        find.byType(GlassContextMenu),
+      );
+      expect(contextMenu.enabled, isFalse);
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('Locked Row')),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      await hold.up();
+      await tester.pumpAndSettle();
+      expect(find.text('Inspect'), findsNothing);
+      expect(menuOpened, 0);
+
+      // Toggling enabled preserves child State even with GlassContextMenu.
+      enabled.value = true;
+      await tester.pump();
+      expect(initCount, 1);
+      enabled.value = false;
+      await tester.pump();
+      expect(initCount, 1);
+
+      // 3. Edit-mode badges, selection, and reorder are blocked while disabled.
+      await tester.tap(find.byIcon(CupertinoIcons.minus_circle_fill));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsNothing);
+      expect(deleted, 0);
+
+      await tester.tap(find.byIcon(CupertinoIcons.circle));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Locked Edit Delete Row'));
+      await tester.pumpAndSettle();
+      expect(selectedToggled, 0);
+
+      await tester.tap(find.byIcon(CupertinoIcons.plus_circle_fill));
+      await tester.pumpAndSettle();
+      expect(inserted, 0);
+    });
   });
 }
 

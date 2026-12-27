@@ -2,6 +2,7 @@ import 'dart:ui' show CheckedState, PointerDeviceKind;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -241,6 +242,102 @@ void main() {
       expect(data.flagsCollection.isChecked, CheckedState.isTrue);
       expect(data.flagsCollection.isInMutuallyExclusiveGroup, isFalse);
       handle.dispose();
+    });
+
+    testWidgets(
+        'disabled region omits semantic tap, longPress, increase, and decrease '
+        'actions', (tester) async {
+      final handle = tester.ensureSemantics();
+      try {
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassFocusRegion(
+              enabled: false,
+              isButton: true,
+              semanticOnTap: () {},
+              semanticOnLongPress: () {},
+              semanticOnIncrease: () {},
+              semanticOnDecrease: () {},
+              child: const Text('Disabled Control'),
+            ),
+          ),
+        );
+
+        final data = tester
+            .getSemantics(find.bySemanticsLabel('Disabled Control'))
+            .getSemanticsData();
+        expect(data.hasAction(SemanticsAction.tap), isFalse);
+        expect(data.hasAction(SemanticsAction.longPress), isFalse);
+        expect(data.hasAction(SemanticsAction.increase), isFalse);
+        expect(data.hasAction(SemanticsAction.decrease), isFalse);
+      } finally {
+        handle.dispose();
+      }
+    });
+
+    testWidgets(
+        'canRequestFocus: false preserves child State and clears hover when '
+        'disabled mid-hover', (tester) async {
+      var initCount = 0;
+      final enabled = ValueNotifier<bool>(true);
+      final isHovered = ValueNotifier<bool>(false);
+      addTearDown(enabled.dispose);
+      addTearDown(isHovered.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: SizedBox(
+              width: 120,
+              height: 44,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: enabled,
+                builder: (_, isEnabled, __) => GlassFocusRegion(
+                  enabled: isEnabled,
+                  canRequestFocus: false,
+                  isHoveredNotifier: isHovered,
+                  child: _StateProbe(
+                    onInit: () => initCount++,
+                    onLayout: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(initCount, 1);
+      expect(isHovered.value, isFalse);
+
+      // Hover with a mouse pointer over the non-focusable region.
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(find.byType(GlassFocusRegion)));
+      await tester.pump();
+      expect(isHovered.value, isTrue);
+
+      // Disable while hovered: child State must survive and hover must reset.
+      enabled.value = false;
+      await tester.pump();
+      expect(
+        initCount,
+        1,
+        reason: 'Disabling a canRequestFocus: false region must not unmount '
+            'its child subtree.',
+      );
+      expect(
+        isHovered.value,
+        isFalse,
+        reason: 'Hover notifier must reset when disabled mid-hover.',
+      );
+
+      // Re-enabling must also keep child State intact.
+      enabled.value = true;
+      await tester.pump();
+      expect(initCount, 1);
     });
   });
 }

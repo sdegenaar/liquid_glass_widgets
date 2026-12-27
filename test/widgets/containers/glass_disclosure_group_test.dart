@@ -520,5 +520,152 @@ void main() {
           .toSet();
       expect(lineTops, hasLength(1), reason: 'the app asked for one line');
     });
+
+    testWidgets(
+        'controlled mode does not mutate state or animate when parent ignores '
+        'onExpansionChanged', (tester) async {
+      final calls = <bool>[];
+      final key = GlobalKey<GlassDisclosureGroupState>();
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassDisclosureGroup(
+            key: key,
+            title: const Text('Strict Controlled'),
+            isExpanded: false,
+            onExpansionChanged: calls.add,
+            children: const [Text('Hidden Child')],
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Strict Controlled'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+
+      expect(calls, equals([true]));
+      expect(key.currentState?.isExpanded, isFalse);
+      expect(tester.widget<Align>(find.byType(Align)).heightFactor, 0.0);
+
+      // Programmatic expand/toggle in controlled mode also defers to parent.
+      key.currentState?.expand();
+      await tester.pump();
+      expect(calls, equals([true, true]));
+      expect(key.currentState?.isExpanded, isFalse);
+      expect(tester.widget<Align>(find.byType(Align)).heightFactor, 0.0);
+    });
+
+    testWidgets('Reduce Motion snaps expansion and collapse immediately',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: const GlassAccessibilityScope(
+            reduceMotion: true,
+            child: GlassDisclosureGroup(
+              title: Text('Reduced Motion Group'),
+              animationDuration: Duration(milliseconds: 500),
+              children: [Text('Instant Child')],
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.widget<Align>(find.byType(Align)).heightFactor, 0.0);
+
+      await tester.tap(find.text('Reduced Motion Group'));
+      await tester.pump();
+      // Immediate snap without advancing animation clock.
+      expect(tester.widget<Align>(find.byType(Align)).heightFactor, 1.0);
+
+      await tester.tap(find.text('Reduced Motion Group'));
+      await tester.pump();
+      expect(tester.widget<Align>(find.byType(Align)).heightFactor, 0.0);
+    });
+
+    testWidgets(
+        'undershooting animationCurve (Curves.easeInBack) clamps heightFactor '
+        'without throwing', (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: const GlassDisclosureGroup(
+            title: Text('Undershoot Group'),
+            animationCurve: Curves.easeInBack,
+            animationDuration: Duration(milliseconds: 300),
+            children: [Text('Clamped Child')],
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Undershoot Group'));
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 30));
+        final factor = tester.widget<Align>(find.byType(Align)).heightFactor!;
+        expect(factor, inInclusiveRange(0.0, 1.0));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'RTL chevron paints pointing left when collapsed and rotates '
+        'counter-clockwise 90deg to point down when expanded', (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: const Directionality(
+            textDirection: TextDirection.rtl,
+            child: GlassDisclosureGroup(
+              title: Text('RTL Disclosure'),
+              initiallyExpanded: false,
+              children: [Text('RTL Item')],
+            ),
+          ),
+        ),
+      );
+
+      final rotationFinder = find.descendant(
+        of: find.byType(GlassDisclosureGroup),
+        matching: find.byType(RotationTransition),
+      );
+      final customPaintFinder = find.descendant(
+        of: rotationFinder,
+        matching: find.byType(CustomPaint),
+      );
+      expect(customPaintFinder, findsOneWidget);
+
+      // Collapsed: turns == 0.0 and painted chevron points left (apex.dx < start.dx).
+      expect(
+          tester.widget<RotationTransition>(rotationFinder).turns.value, 0.0);
+      final painter = tester.widget<CustomPaint>(customPaintFinder).painter!;
+      final recorder = _ChevronPathRecorder();
+      painter.paint(recorder, const Size(14, 18));
+      expect(recorder.paths, hasLength(1));
+
+      final metric = recorder.paths.single.computeMetrics().first;
+      final start = metric.getTangentForOffset(0.0)!.position;
+      final apex = metric.getTangentForOffset(metric.length / 2)!.position;
+      expect(
+        apex.dx,
+        lessThan(start.dx),
+        reason: 'Collapsed RTL chevron must point left (<) so -0.25 turns '
+            'rotates it down (v) instead of up (^).',
+      );
+
+      // Expand: turns == -0.25 (counter-clockwise 90deg -> left chevron points down).
+      await tester.tap(find.text('RTL Disclosure'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<RotationTransition>(rotationFinder).turns.value,
+        -0.25,
+      );
+    });
   });
+}
+
+class _ChevronPathRecorder extends Fake implements Canvas {
+  final List<Path> paths = <Path>[];
+
+  @override
+  void drawPath(Path path, Paint paint) {
+    paths.add(path);
+  }
 }

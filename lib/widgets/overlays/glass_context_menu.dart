@@ -441,7 +441,7 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || widget.actions.isEmpty) {
+    if (widget.actions.isEmpty) {
       return widget.child;
     }
 
@@ -451,43 +451,48 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
             : const Duration(milliseconds: 180);
 
     return RawGestureDetector(
-      behavior: HitTestBehavior.opaque,
-      gestures: {
-        _ContextMenuLongPressRecognizer: GestureRecognizerFactoryWithHandlers<
-            _ContextMenuLongPressRecognizer>(
-          () => _ContextMenuLongPressRecognizer(
-            duration: recognizerDuration,
-            debugOwner: this,
-            onRejected: () {},
-          ),
-          (instance) {
-            instance
-              ..onLongPressStart = (_) {
-                _openContextMenu(isInteractive: true);
-              }
-              ..onLongPressMoveUpdate = (details) {
-                if (_isRouteOpen && _routeStaticKey != null) {
-                  _routeStaticKey!.currentState
-                      ?.updateGlidePosition(details.globalPosition);
-                }
-              }
-              ..onLongPressEnd = (_) {
-                if (_isRouteOpen && _routeStaticKey != null) {
-                  _routeStaticKey!.currentState?.endGlide();
-                }
-              };
-          },
-        ),
-        TapGestureRecognizer:
-            GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-          () => TapGestureRecognizer(debugOwner: this),
-          (instance) {
-            instance.onSecondaryTapUp = (_) {
-              _openContextMenu(isInteractive: false);
-            };
-          },
-        ),
-      },
+      behavior: widget.enabled
+          ? HitTestBehavior.opaque
+          : HitTestBehavior.deferToChild,
+      gestures: widget.enabled
+          ? {
+              _ContextMenuLongPressRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                      _ContextMenuLongPressRecognizer>(
+                () => _ContextMenuLongPressRecognizer(
+                  duration: recognizerDuration,
+                  debugOwner: this,
+                  onRejected: () {},
+                ),
+                (instance) {
+                  instance
+                    ..onLongPressStart = (_) {
+                      _openContextMenu(isInteractive: true);
+                    }
+                    ..onLongPressMoveUpdate = (details) {
+                      if (_isRouteOpen && _routeStaticKey != null) {
+                        _routeStaticKey!.currentState
+                            ?.updateGlidePosition(details.globalPosition);
+                      }
+                    }
+                    ..onLongPressEnd = (_) {
+                      if (_isRouteOpen && _routeStaticKey != null) {
+                        _routeStaticKey!.currentState?.endGlide();
+                      }
+                    };
+                },
+              ),
+              TapGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                () => TapGestureRecognizer(debugOwner: this),
+                (instance) {
+                  instance.onSecondaryTapUp = (_) {
+                    _openContextMenu(isInteractive: false);
+                  };
+                },
+              ),
+            }
+          : const {},
       // While the menu is open the row is lifted out of the page: it is hidden
       // here and drawn by the route overlay, leaving an empty slot behind.
       child: Opacity(
