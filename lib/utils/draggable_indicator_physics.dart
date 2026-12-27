@@ -160,6 +160,7 @@ class DraggableIndicatorPhysics {
   /// computeAlignment(2, 3) // Returns  1.0 (right)
   /// ```
   static double computeAlignment(int index, int itemCount) {
+    if (itemCount <= 1) return 0.0;
     final relativeIndex = (index / (itemCount - 1)).clamp(0.0, 1.0);
     return (relativeIndex * 2) - 1;
   }
@@ -191,6 +192,7 @@ class DraggableIndicatorPhysics {
     Axis direction = Axis.horizontal,
     bool mirrorForRtl = true,
   }) {
+    if (itemCount <= 1) return 0.0;
     final box = context.findRenderObject()! as RenderBox;
     final localPosition = box.globalToLocal(globalPosition);
 
@@ -204,6 +206,7 @@ class DraggableIndicatorPhysics {
         direction == Axis.horizontal ? localPosition.dx : localPosition.dy;
     final mainExtent =
         direction == Axis.horizontal ? box.size.width : box.size.height;
+    if (mainExtent <= 0) return 0.0;
     var rawRelativeX = (mainPosition / mainExtent).clamp(0.0, 1.0);
 
     if (mirrorForRtl &&
@@ -254,10 +257,12 @@ class DraggableIndicatorPhysics {
     int itemCount, {
     Axis direction = Axis.horizontal,
   }) {
+    if (itemCount <= 1) return 0;
     final box = context.findRenderObject()! as RenderBox;
     final localPosition = box.globalToLocal(globalPosition);
     final width =
         direction == Axis.horizontal ? box.size.width : box.size.height;
+    if (width <= 0) return 0;
     double fraction =
         (direction == Axis.horizontal ? localPosition.dx : localPosition.dy) /
             width;
@@ -307,6 +312,7 @@ class DraggableIndicatorPhysics {
     double velocityThreshold = 0.5,
     double projectionTime = 0.3,
   }) {
+    if (itemCount <= 1 || itemWidth <= 0) return 0;
     // Handle overdrag scenarios
     if (currentRelativeX < 0) return 0;
     if (currentRelativeX > 1) return itemCount - 1;

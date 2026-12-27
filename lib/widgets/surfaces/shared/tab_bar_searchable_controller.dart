@@ -370,7 +370,10 @@ class SearchableBottomBarController extends ChangeNotifier {
     // Uses FULL (non-collapsed) extra widths for stability across states.
     // An absent pill reserves nothing — the tab pill takes the whole bar.
     final pillReserve = showPill ? targetCompactW + spacing : 0.0;
-    final maxTabW = totalW - pillReserve - extraFullWLeft - extraFullWRight;
+    final maxTabW = math.max(
+      0.0,
+      totalW - pillReserve - extraFullWLeft - extraFullWRight,
+    );
 
     // naturalTabW: intrinsic width when perTabWidth is specified.
     // Delegates to the shared resolveTabPillWidth function, which is also

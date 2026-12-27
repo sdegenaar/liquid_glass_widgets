@@ -240,6 +240,11 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
   /// Instantly snaps the visual indicator to the nearest mathematically valid tab.
   /// Used during proactive cleanup when a previous gesture was forcefully aborted.
   void _forceSnapToNearestTab() {
+    if (tabCount <= 1) {
+      tabXAlign = 0.0;
+      barSwayOffset = 0.0;
+      return;
+    }
     final relX = (tabXAlign + 1) / 2;
     final target = (relX * (tabCount - 1)).round().clamp(0, tabCount - 1);
     tabXAlign = computeTabAlignment(target);
@@ -268,6 +273,10 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
 
   /// Call from [didUpdateWidget] when tabIndex or tabCount may have changed.
   void updateTabAlignIfNeeded(int oldTabIndex, int oldTabCount) {
+    if (_pendingHybridTabIndex != null &&
+        (_pendingHybridTabIndex! < 0 || _pendingHybridTabIndex! >= tabCount)) {
+      _pendingHybridTabIndex = null;
+    }
     if (oldTabIndex != tabIndex || oldTabCount != tabCount) {
       if (mounted) setState(() => tabXAlign = computeTabAlignment(tabIndex));
     }
@@ -441,17 +450,26 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
   /// Velocity fling is layered on top so a fast swipe carries the indicator
   /// past the nearest-position tab.
   void onBarDragEnd(DragEndDetails d) {
-    final relX = (tabXAlign + 1) / 2;
-    final positionIndex =
-        (relX * (tabCount - 1)).round().clamp(0, tabCount - 1);
+    final int positionIndex;
+    if (tabCount <= 1) {
+      positionIndex = 0;
+    } else {
+      final relX = (tabXAlign + 1) / 2;
+      positionIndex = (relX * (tabCount - 1)).round().clamp(0, tabCount - 1);
+    }
 
     final renderObject = tabTrackContext.findRenderObject();
     if (renderObject is! RenderBox) return;
     final box = renderObject;
     // Raw horizontal velocity as a fraction of bar width.
-    var rawVelX = tabAxis == Axis.horizontal
-        ? d.velocity.pixelsPerSecond.dx / box.size.width
-        : d.velocity.pixelsPerSecond.dy / box.size.height;
+    final extent =
+        tabAxis == Axis.horizontal ? box.size.width : box.size.height;
+    final rawVelX = extent > 0
+        ? (tabAxis == Axis.horizontal
+                ? d.velocity.pixelsPerSecond.dx
+                : d.velocity.pixelsPerSecond.dy) /
+            extent
+        : 0.0;
 
     const velocityThreshold = 0.5;
     int target = positionIndex;
@@ -478,8 +496,11 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
   void onBarDragCancel() {
     _gestureActive = false;
     if (tabIsDragging) {
-      final relX = (tabXAlign + 1) / 2;
-      final target = (relX * (tabCount - 1)).round().clamp(0, tabCount - 1);
+      final target = tabCount <= 1
+          ? 0
+          : (((tabXAlign + 1) / 2) * (tabCount - 1))
+              .round()
+              .clamp(0, tabCount - 1);
       _applyDragResolution(() {
         setState(() {
           tabIsDragging = false;
@@ -536,9 +557,13 @@ mixin TabDragGestureMixin<T extends StatefulWidget> on State<T> {
 
     if (selectsOnRelease && _pendingHybridTabIndex != null) {
       final target = _pendingHybridTabIndex!;
-      notifyTabChanged(target);
       _pendingHybridTabIndex = null;
-      reconcileWithHost(target);
+      if (target >= 0 && target < tabCount) {
+        notifyTabChanged(target);
+        reconcileWithHost(target);
+      } else {
+        setState(() => tabXAlign = computeTabAlignment(tabIndex));
+      }
     }
   }
 

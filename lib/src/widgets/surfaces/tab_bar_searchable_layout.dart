@@ -359,9 +359,13 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     if (widget.controller != null) {
       _controller = widget.controller!;
       _ownsController = false;
+      if (widget.isSearchActive) {
+        _controller.syncSearchActive(true);
+      }
     } else {
       _controller = SearchableBottomBarController();
       _ownsController = true;
+      _controller.syncSearchActive(widget.isSearchActive);
     }
     _controller.addListener(_onControllerChanged);
 
@@ -415,14 +419,20 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       if (widget.controller != null) {
         _controller = widget.controller!;
         _ownsController = false;
+        if (widget.isSearchActive) {
+          _controller.syncSearchActive(true);
+        }
       } else {
         _controller = SearchableBottomBarController();
         _ownsController = true;
+        _controller.syncSearchActive(widget.isSearchActive);
       }
       _localPillsInitialized = false;
       _localPillsInitScheduled = false;
       _targetSearchRight = null;
       _controller.addListener(_onControllerChanged);
+    } else if (widget.isSearchActive != old.isSearchActive) {
+      _controller.syncSearchActive(widget.isSearchActive);
     }
     if (widget.scrollController != old.scrollController) {
       old.scrollController?.removeListener(_onScrollMaybeWhiten);
@@ -456,7 +466,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       final targetController = _controller;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !identical(_controller, targetController)) return;
-        if (!widget.isSearchActive) {
+        if (!targetController.isSearchOpen) {
           targetController.onSearchActiveChanged(
             wasActive: true,
             isActive: false,
@@ -609,7 +619,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       resolveBarGlassSettings(context, widget.settings),
       isLight,
     );
-    final searching = widget.isSearchActive;
+    final searching = _controller.isSearchOpen;
     final nativeLens = widget.indicatorLens.enabled &&
         !widget.passthroughOverPlatformView &&
         TabIndicator.supportsNativeLens(
@@ -698,7 +708,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
 
                 final layout = _controller.computeLayout(
                   totalW: totalW,
-                  searching: widget.isSearchActive,
+                  searching: searching,
                   expandWhenActive:
                       widget.searchConfig?.expandWhenActive ?? false,
                   barHeight: widget.barHeight,
@@ -738,16 +748,19 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                 final centeredTab =
                     widget.tabPillAnchor == GlassTabPillAnchor.center;
                 // Mirrors computeLayout — an absent pill reserves nothing.
-                final maxTabW = totalW -
-                    (_pillShown ? targetH + widget.spacing : 0.0) -
-                    (extraFullW > 0 &&
-                            extraPos == GlassExtraButtonPosition.beforeSearch
-                        ? extraFullW + widget.spacing
-                        : 0.0) -
-                    (extraFullW > 0 &&
-                            extraPos == GlassExtraButtonPosition.afterSearch
-                        ? extraFullW + widget.spacing
-                        : 0.0);
+                final maxTabW = math.max(
+                  0.0,
+                  totalW -
+                      (_pillShown ? targetH + widget.spacing : 0.0) -
+                      (extraFullW > 0 &&
+                              extraPos == GlassExtraButtonPosition.beforeSearch
+                          ? extraFullW + widget.spacing
+                          : 0.0) -
+                      (extraFullW > 0 &&
+                              extraPos == GlassExtraButtonPosition.afterSearch
+                          ? extraFullW + widget.spacing
+                          : 0.0),
+                );
 
                 if (!_localPillsInitialized && !_localPillsInitScheduled) {
                   _localPillsInitScheduled = true;
@@ -1258,12 +1271,15 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
 
       // Total height of the combined widget.
       // Jumps instantly with `searching` to match `preferredSize` changes.
-      // When tabs (148), when search (134).
-      final expandedH = (searching
-              ? collapsedPillH - (pillH - collapsedPillH)
-              : collapsedPillH) +
-          widget.bottomAccessorySpacing +
-          accessoryH;
+      // When tabs (148), when search (134). When disabled, excludes the
+      // accessory slot to match `GlassTabBar.preferredSize`.
+      final expandedH = widget.bottomAccessoryEnabled
+          ? (searching
+                  ? collapsedPillH - (pillH - collapsedPillH)
+                  : collapsedPillH) +
+              widget.bottomAccessorySpacing +
+              accessoryH
+          : (searching ? collapsedPillH : pillH);
 
       final innerBarContent = barContent;
       // The inner bar lifts its search and dismiss pills above the keyboard.
@@ -1352,15 +1368,25 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                           accessoryT,
                         )!,
                         height: accessoryH,
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOut,
-                          opacity: widget.bottomAccessoryEnabled ? 1.0 : 0.0,
-                          // The accessory overlaps the pill's top edge, so
-                          // glass in it stays out of the bar's group.
-                          child: GlassBackdropGroup(
-                            enabled: false,
-                            child: widget.bottomAccessory!,
+                        child: IgnorePointer(
+                          ignoring: !widget.bottomAccessoryEnabled,
+                          child: ExcludeFocus(
+                            excluding: !widget.bottomAccessoryEnabled,
+                            child: ExcludeSemantics(
+                              excluding: !widget.bottomAccessoryEnabled,
+                              child: AnimatedOpacity(
+                                duration: const Duration(milliseconds: 200),
+                                curve: Curves.easeOut,
+                                opacity:
+                                    widget.bottomAccessoryEnabled ? 1.0 : 0.0,
+                                // The accessory overlaps the pill's top edge, so
+                                // glass in it stays out of the bar's group.
+                                child: GlassBackdropGroup(
+                                  enabled: false,
+                                  child: widget.bottomAccessory!,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       );

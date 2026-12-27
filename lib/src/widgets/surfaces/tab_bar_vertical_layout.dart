@@ -269,10 +269,12 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   }
 
   @override
-  int tabIndexFromGlobal(Offset globalPosition) =>
-      tabIsDown && !tabIsDragging && _touchedSlot != null
-          ? _touchedSlot!
-          : super.tabIndexFromGlobal(globalPosition);
+  int tabIndexFromGlobal(Offset globalPosition) => tabIsDown &&
+          !tabIsDragging &&
+          _touchedSlot != null &&
+          _touchedSlot! < tabCount
+      ? _touchedSlot!
+      : super.tabIndexFromGlobal(globalPosition);
 
   int _slotCountOf(TabBarVerticalLayout layout) =>
       layout.tabs.length + (layout.searchConfig == null ? 0 : 1);
@@ -302,9 +304,10 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
 
   @override
   void notifyTabChanged(int index) {
+    if (index < 0 || index >= _slotCountOf(widget)) return;
     if (index < widget.tabs.length) {
       _select(index);
-    } else if (!widget.isSearchActive) {
+    } else if (widget.searchConfig != null && !widget.isSearchActive) {
       _openSearch();
     }
   }
@@ -312,6 +315,9 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   @override
   void didUpdateWidget(TabBarVerticalLayout oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (_touchedSlot != null && _touchedSlot! >= _slotCountOf(widget)) {
+      _touchedSlot = null;
+    }
     updateTabAlignIfNeeded(_selectedSlotOf(oldWidget), _slotCountOf(oldWidget));
   }
 
@@ -319,15 +325,20 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   bool _expanded = false;
 
   void _select(int index) {
+    if (index < 0 || index >= widget.tabs.length) return;
     setState(() => _expanded = false);
     // Choosing a tab leaves the search tab, as natively.
-    if (widget.isSearchActive) widget.searchConfig!.onSearchToggle(false);
+    if (widget.isSearchActive && widget.searchConfig != null) {
+      widget.searchConfig!.onSearchToggle(false);
+    }
     widget.onTabSelected(index);
   }
 
   void _openSearch() {
+    final config = widget.searchConfig;
+    if (config == null) return;
     setState(() => _expanded = false);
-    widget.searchConfig!.onSearchToggle(true);
+    config.onSearchToggle(true);
   }
 
   void _closeSearch() {

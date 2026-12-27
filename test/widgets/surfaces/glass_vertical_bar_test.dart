@@ -1777,6 +1777,60 @@ void main() {
 
       expect(find.byType(VerticalBarBackground), findsNothing);
     });
+
+    testDuo(
+      'shrinking tabs mid-touch on vertical bar does not crash or select out of bounds',
+      (tester) async {
+        setScreen(tester);
+        var tabCount = 4;
+        final selected = <int>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          shellApp(
+            StatefulBuilder(
+              builder: (context, setState) {
+                updateHost = setState;
+                return GlassScaffold(
+                  bottomBar: GlassTabBar.bottom(
+                    selectedIndex: 0,
+                    onTabSelected: selected.add,
+                    tabs: List.generate(
+                      tabCount,
+                      (i) => GlassTab(
+                        icon: const Icon(CupertinoIcons.circle),
+                        label: 'T$i',
+                      ),
+                    ),
+                  ),
+                  body: const SizedBox.expand(),
+                );
+              },
+            ),
+          ),
+        );
+        await settle(tester);
+
+        final capsuleRect = tester.getRect(find.byType(TabBarVerticalLayout));
+        // Touch down on the bottom slot (index 3).
+        final gesture = await tester.startGesture(
+          Offset(capsuleRect.center.dx, capsuleRect.bottom - 16),
+        );
+        await tester.pump();
+
+        // Shrink tabs while finger is still down (searchConfig is null).
+        updateHost(() => tabCount = 2);
+        await tester.pump();
+
+        await gesture.up();
+        await settle(tester);
+
+        expect(tester.takeException(), isNull);
+        for (final idx in selected) {
+          expect(idx, inInclusiveRange(0, 1));
+        }
+      },
+    );
   });
 }
 
