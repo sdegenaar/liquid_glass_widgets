@@ -1,3 +1,13 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassTabBar.minimizable` per-tab `ScrollController` switching:** Guarded bottom-whitening and scroll-minimization listeners against pre-layout `ScrollPosition`s when swapping per-tab `ScrollController`s inside an `AnimatedSwitcher`, preventing null `maxScrollExtent` errors during tab transitions.
+
+## Showcase & Documentation
+
+- **Takt Braun Timer & Routines demo and README refresh:** Added the standalone Takt showcase app (`example/lib/takt/`) featuring four custom 120 Hz mechanical `GlassTabBar` icons, a draggable rotary timer dial, pastel routine bento cards, a live running-timer `bottomAccessory`, and an analog clock — plus updated `README.md` and `pub.dev` hero and Dark/Light macro tab bar refraction visuals.
+
 # 1.33.0
 
 Adds custom trigger widget support for `GlassBarItem.menu`, prioritizes shedding scroll-edge blur before stepping down glass quality in `GlassAdaptiveScope`, fixes `GlassDatePicker.compact` overflow under large Dynamic Type, and hardens resource and GPU memory lifecycle across the entire library.

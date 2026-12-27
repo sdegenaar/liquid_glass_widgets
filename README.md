@@ -14,9 +14,9 @@
 
 <br>
 
-<img src="docs/assets/readme/hero_showcase.webp" width="880" alt="Four flagship iOS 27.0 Simulator captures of Liquid Glass Widgets: OLED Dark Mode Apple Podcasts with floating mini-player and searchable GlassTabBar, Wanderlust Kyoto dark luxury travel hero with compact GlassPageControl, Sunset Coral Liquid Timetable Clear Crystal AdaptiveGlass.cutout scroll-merging bridge, and Wanderlust sunlit Light Mode feed with dark-glass photo cards and floating GlassTabBar">
+<img src="docs/assets/readme/hero_showcase.webp" width="880" alt="Four flagship iOS 27.0 Simulator captures of Liquid Glass Widgets: OLED Dark Mode Apple Podcasts with floating mini-player and searchable GlassTabBar, Wanderlust Kyoto dark luxury travel hero with compact GlassPageControl, Sunset Coral Liquid Timetable Clear Crystal AdaptiveGlass.cutout scroll-merging bridge, and Takt Braun Alabaster Light Mode rotary timer dial with prominent vermilion Liquid Glass Start pill and animated mechanical GlassTabBar icons">
 
-<sub>Captured live on iOS 27.0 Simulator (<code>GlassStyle.ios27</code>, Impeller Metal) from <a href="example/lib/apple_podcasts/apple_podcasts_demo.dart">Apple Podcasts</a>, <a href="example/lib/wanderlust/wanderlust_demo.dart">Wanderlust</a>, and <a href="example/lib/demos/timetable_liquid_merge_demo.dart">Liquid Timetable</a>.</sub>
+<sub>Captured live on iOS 27.0 Simulator (<code>GlassStyle.ios27</code>, Impeller Metal) from <a href="example/lib/apple_podcasts/apple_podcasts_demo.dart">Apple Podcasts</a>, <a href="example/lib/wanderlust/wanderlust_demo.dart">Wanderlust</a>, <a href="example/lib/demos/timetable_liquid_merge_demo.dart">Liquid Timetable</a>, and <a href="example/lib/takt/takt_demo.dart">Takt</a>.</sub>
 
 </div>
 
@@ -61,8 +61,18 @@
 
 <br>
 
-<img src="docs/assets/readme/tab_bar_refraction_reel.webp" width="440" alt="Ultra-slow macro close-up of GlassTabBar on iOS 27.0 Simulator: colorful travel photography refracting through the curved liquid glass rim, followed by a slow finger drag lifting the magnifying crystal lens with prismatic dispersion as outline icons seamlessly bend and morph into magnified filled active icons across Explore, Saved, and Trips">
-<br><sub><strong>Slow-Motion <code>GlassTabBar</code> Macro Refraction</strong> — Live curved-rim photography refraction &amp; lifted crystal lens (<code>LensContentWarp</code>) bending outline icons into magnified filled icons as you scrub across <em>Explore → Saved → Trips</em></sub>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/tab_bar_refraction_reel.webp" width="400" alt="Ultra-slow macro close-up of Dark Mode GlassTabBar on iOS 27.0 Simulator: colorful travel photography refracting through the curved dark liquid glass rim, followed by a slow finger drag lifting the magnifying crystal lens with prismatic dispersion as white outline icons seamlessly bend and morph into magnified blue filled active icons across Explore, Saved, and Trips">
+      <br><sub><strong>Slow-Motion <code>GlassTabBar</code> Macro Refraction (Dark)</strong><br>Curved-rim photography refraction &amp; lifted crystal lens (<code>LensContentWarp</code>) bending outline → filled icons across <em>Explore → Saved → Trips</em></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/assets/readme/takt_tab_bar_reel.webp" width="400" alt="Macro close-up of Takt's Braun Alabaster Light Mode GlassTabBar on iOS 27.0 Simulator: pastel workout bento cards and a curved 12 dial crown refracting behind the frosted pill as the lifted prismatic crystal lens sweeps across four custom 120 Hz mechanical icons (Timer vermilion arc, Routines popping bento tile, Clock 360° hands, and Settings CNC-fluted knob)">
+      <br><sub><strong>Takt Animated Braun Icons &amp; Prismatic Lens (Light)</strong><br>Pastel bento &amp; curved dial refraction paired with custom 120 Hz mechanical tab icons across <em>Routines → Clock → Settings → Timer</em></sub>
+    </td>
+  </tr>
+</table>
 
 </div>
 
@@ -313,7 +323,7 @@ GlassGroupedSection(
 <img src="docs/assets/readme/section_tab_bar.webp" width="660" alt="Left: Apple Music dark GlassTabBar.searchable with floating Now Playing glass pill refracting red artwork. Right: Wanderlust warm Ivory Light Mode feed with GlassTabBar.minimizable and trailing Concierge circle button refracting colorful travel photography">
 </div>
 
-`GlassTabBar` covers all four native iOS 26/27 placements — `.bottom`, `.inline`, `.searchable` (morphing search pill), and `.minimizable` (scroll-to-collapse like Apple Music) — with `bottomAccessory` capsules, `trailingButton` / `extraButton` circles, lifted magnifying lens drag-to-select (see the [slow-motion macro lens refraction reel](#live-in-motion-ios-270-simulator) above for the outline-to-fill icon warp), badges, RTL mirroring, and `adaptiveBrightness: true`.
+`GlassTabBar` covers all four native iOS 26/27 placements — `.bottom`, `.inline`, `.searchable` (morphing search pill), and `.minimizable` (scroll-to-collapse like Apple Music) — with `bottomAccessory` capsules, `trailingButton` / `extraButton` circles, lifted magnifying lens drag-to-select (see the [slow-motion Dark & Light macro refraction reels](#live-in-motion-ios-270-simulator) above for both the outline-to-fill icon warp and custom 120 Hz mechanical icons), badges, RTL mirroring, and `adaptiveBrightness: true`.
 
 ```dart
 GlassScaffold(
@@ -561,6 +571,7 @@ Run the unified **Demos & Widget Catalog** (`cd example && flutter run`) or laun
 | App | Run Command |
 |---|---|
 | **Unified Catalog (All Showcases + Widgets)** | `cd example && flutter run` |
+| **Takt (Braun Timer, Routines & Animated Tab Icons)** | `cd example && flutter run -t lib/takt/takt_demo.dart` |
 | **Wanderlust (Flagship Luxury Travel App)** | `cd example && flutter run -t lib/wanderlust/wanderlust_demo.dart` |
 | **Alabaster Dunes (WWDC Keynote Optics & Metaballs)** | `cd example && flutter run -t lib/demos/alabaster_dunes_demo.dart` |
 | **Liquid Timetable (`AdaptiveGlass.cutout` Scroll Merge)** | `cd example && flutter run -t lib/demos/timetable_liquid_merge_demo.dart` |

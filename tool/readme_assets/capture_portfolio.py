@@ -217,6 +217,13 @@ STILLS = [
         [],
         3.8,
     ),
+    # --- Takt (Braun Timer & Routines) ---
+    (
+        "takt_timer_light",
+        "lib/takt/takt_demo.dart",
+        ["TAKT_DARK=false", "TAKT_TAB=0"],
+        3.8,
+    ),
 ]
 
 # (name, target_rel_to_example, dart_defines, duration_seconds)
@@ -242,8 +249,14 @@ REELS = [
     (
         "tab_bar_refraction_reel",
         "lib/wanderlust/wanderlust_demo.dart",
-        ["WL_DARK=false", "WL_SCROLL=880", "WL_TAB_REEL=true"],
+        ["WL_DARK=true", "WL_SCROLL=880", "WL_TAB_REEL=true"],
         18.8,
+    ),
+    (
+        "takt_tab_bar_reel",
+        "lib/takt/takt_demo.dart",
+        ["TAKT_DARK=false", "TAKT_TAB=1", "TAKT_TAB_REEL=true"],
+        14.2,
     ),
 ]
 

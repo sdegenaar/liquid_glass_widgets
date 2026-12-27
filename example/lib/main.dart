@@ -41,6 +41,7 @@ import 'package:liquid_glass_widgets_example/demos/timetable_liquid_merge_demo.d
     show TimetableLiquidMergeDemo;
 import 'package:liquid_glass_widgets_example/wanderlust/wanderlust_demo.dart'
     show WanderlustDemo;
+import 'package:liquid_glass_widgets_example/takt/takt_demo.dart' show TaktDemo;
 import 'package:liquid_glass_widgets_example/pages/containers_page.dart';
 import 'package:liquid_glass_widgets_example/pages/feedback_page.dart';
 import 'package:liquid_glass_widgets_example/pages/input_page.dart';
@@ -677,6 +678,19 @@ class _DemosTab extends StatelessWidget {
                   SizedBox(height: 24),
 
                   // Large featured cards
+                  _LargeDemoCard(
+                    title: 'Takt — Braun Timer & Routines',
+                    subtitle:
+                        'Animated Braun mechanical tab icons, chromatic GlassTabBar lens, rotary dial, pastel bento routines & analog clock',
+                    icon: CupertinoIcons.timer,
+                    gradient: const [
+                      Color(0xFF1A1A1D),
+                      Color(0xFFE85D2A),
+                    ],
+                    destination: const TaktDemo(),
+                  ),
+                  SizedBox(height: 14),
+
                   _LargeDemoCard(
                     title: 'Wanderlust',
                     subtitle:

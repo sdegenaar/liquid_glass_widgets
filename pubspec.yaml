@@ -14,7 +14,7 @@ topics:
   - apple
 
 screenshots:
-  - description: "iOS 27 Liquid Glass portfolio: Dark Apple Podcasts, Wanderlust luxury travel hero & light feed, and Sunset Coral Liquid Timetable AdaptiveGlass.cutout bridge."
+  - description: "iOS 27 Liquid Glass portfolio: Dark Apple Podcasts, Wanderlust Kyoto hero, Sunset Coral Liquid Timetable cutout bridge, and Takt Braun Timer."
     path: screenshots/ios27_hero.webp
   - description: "iOS 27 overlays: TipKit GlassTip, 13 pt arrowed GlassPopover, orb-morphed frosted GlassModalSheet, and 320 pt GlassDialog."
     path: screenshots/ios27_interactions_dark.webp

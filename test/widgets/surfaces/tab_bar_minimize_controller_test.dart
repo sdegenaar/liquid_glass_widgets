@@ -1,3 +1,13 @@
+import 'package:flutter/cupertino.dart'
+    show
+        AnimatedSwitcher,
+        CupertinoApp,
+        CupertinoIcons,
+        Icon,
+        StateSetter,
+        StatefulBuilder,
+        Text,
+        ValueKey;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/widgets.dart'
     show
@@ -487,5 +497,71 @@ void main() {
       expect(c.minimized, isTrue);
       expect(c.scrollController, isNull);
     });
+
+    testWidgets(
+      'switching per-tab ScrollControllers inside AnimatedSwitcher does not '
+      'throw before new ScrollPosition has content dimensions',
+      (tester) async {
+        final controllers = [ScrollController(), ScrollController()];
+        addTearDown(() {
+          for (final sc in controllers) {
+            sc.dispose();
+          }
+        });
+        final minimize = _controller();
+        addTearDown(minimize.dispose);
+
+        var tab = 0;
+        late StateSetter rebuild;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setState) {
+                rebuild = setState;
+                return GlassScaffold(
+                  bottomBar: GlassTabBar.minimizable(
+                    tabs: const [
+                      GlassTab(
+                        label: 'One',
+                        icon: Icon(CupertinoIcons.circle),
+                      ),
+                      GlassTab(
+                        label: 'Two',
+                        icon: Icon(CupertinoIcons.square),
+                      ),
+                    ],
+                    selectedIndex: tab,
+                    onTabSelected: (i) => setState(() => tab = i),
+                    minimizeController: minimize,
+                    scrollController: controllers[tab],
+                  ),
+                  body: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 200),
+                    child: ListView.builder(
+                      key: ValueKey(tab),
+                      controller: controllers[tab],
+                      itemCount: 30,
+                      itemBuilder: (_, i) => SizedBox(
+                        height: 60,
+                        child: Text('Tab $tab item $i'),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+
+        // Switch tabs mid-frame while the incoming ScrollView attaches before
+        // layout — previously crashed in _onScrollMaybeWhiten on maxScrollExtent.
+        rebuild(() => tab = 1);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

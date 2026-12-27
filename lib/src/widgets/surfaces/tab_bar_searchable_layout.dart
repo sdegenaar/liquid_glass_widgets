@@ -516,6 +516,8 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
         : null;
     final atBottom = widget.whitenAtBottom &&
         p != null &&
+        p.hasContentDimensions &&
+        p.hasPixels &&
         p.maxScrollExtent > 0 &&
         (p.maxScrollExtent - p.pixels) <= widget.whitenBottomThreshold;
     final target = atBottom ? 1.0 : 0.0;
