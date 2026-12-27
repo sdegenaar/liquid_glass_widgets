@@ -827,12 +827,14 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
   static final ImageFilter _identityFilter = ImageFilter.blur();
 
   late bool _visible;
+  late int _seenResetEpoch;
   late final AnimationController _anim;
   bool _reduceMotion = false;
 
   @override
   void initState() {
     super.initState();
+    _seenResetEpoch = widget.controller.resetEpoch;
     _visible = isLargeTitleInlineVisible(
       widget.controller,
       widget.controller.collapseProgress,
@@ -856,6 +858,7 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
     if (oldWidget.controller != widget.controller) {
       oldWidget.controller.removeListener(_onControllerChanged);
       widget.controller.addListener(_onControllerChanged);
+      _seenResetEpoch = widget.controller.resetEpoch;
       final next = isLargeTitleInlineVisible(
         widget.controller,
         widget.controller.collapseProgress,
@@ -880,6 +883,14 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
       widget.controller,
       widget.controller.collapseProgress,
     );
+    if (widget.controller.resetEpoch != _seenResetEpoch) {
+      _seenResetEpoch = widget.controller.resetEpoch;
+      _visible = next;
+      _anim.stop();
+      _anim.value = next ? 1.0 : 0.0;
+      if (mounted) setState(() {});
+      return;
+    }
     if (next == _visible) return;
     final start = _anim.isAnimating ? _anim.value : (_visible ? 1.0 : 0.0);
     final velocity = _anim.isAnimating ? _anim.velocity : 0.0;
@@ -914,6 +925,34 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    if (widget.controller.showInlineTitleWhenDetached) {
+      return AnimatedBuilder(
+        animation: _anim,
+        child: widget.child,
+        builder: (context, child) {
+          final t = _anim.isAnimating
+              ? _anim.value.clamp(0.0, 1.0)
+              : (_visible ? 1.0 : 0.0);
+          final dy = reduceMotion || t == 0.0 || t == 1.0
+              ? 0.0
+              : largeTitleInlineOffsetY * (1.0 - t);
+          final sigma = reduceMotion || t == 0.0 || t == 1.0
+              ? 0.0
+              : largeTitleInlineBlurSigma * (1.0 - t);
+          return _LargeTitleInlineRenderGate(
+            controller: widget.controller,
+            syncedResetEpoch: _seenResetEpoch,
+            applyEffects: true,
+            visible: _visible,
+            opacity: t,
+            offsetY: dy,
+            blurSigma: sigma,
+            child: child,
+          );
+        },
+      );
+    }
+
     final reveal = ExcludeSemantics(
       excluding: !_visible,
       child: AnimatedBuilder(
@@ -951,69 +990,157 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
         },
       ),
     );
-    if (!widget.controller.showInlineTitleWhenDetached) return reveal;
-    return _DetachedInlineTitleGate(
+    return _LargeTitleInlineRenderGate(
       controller: widget.controller,
-      attachedChild: reveal,
-      detachedChild: widget.child,
+      syncedResetEpoch: _seenResetEpoch,
+      applyEffects: false,
+      visible: _visible,
+      opacity: _visible ? 1.0 : 0.0,
+      offsetY: 0.0,
+      blurSigma: 0.0,
+      child: reveal,
     );
   }
 }
 
-/// Switches synchronously at the render-object layer between [attachedChild]
-/// (driven by scroll handover) and [detachedChild] (fully visible with heading
-/// semantics) whenever [GlassLargeTitle] mounts or unmounts for [controller],
-/// preventing any 1-frame duplicate-title or blank-bar flash without calling
-/// `setState` during the build phase.
-class _DetachedInlineTitleGate extends MultiChildRenderObjectWidget {
-  _DetachedInlineTitleGate({
+/// Single-child render-object gate that synchronously reconciles inline title
+/// visibility, scroll-handover paint effects, hit-testing, and heading
+/// semantics when [GlassLargeTitle] mounts, unmounts, or resets on remount.
+///
+/// Mounting the title widget once preserves [GlobalKey]s and child [State]
+/// across detached ↔ attached transitions while preventing any 1-frame
+/// duplicate-heading or blank-bar flash without calling `setState` during the
+/// build phase.
+class _LargeTitleInlineRenderGate extends SingleChildRenderObjectWidget {
+  const _LargeTitleInlineRenderGate({
     required this.controller,
-    required Widget attachedChild,
-    required Widget detachedChild,
-  }) : super(children: [attachedChild, detachedChild]);
+    required this.syncedResetEpoch,
+    required this.applyEffects,
+    required this.visible,
+    required this.opacity,
+    required this.offsetY,
+    required this.blurSigma,
+    super.child,
+  });
 
   final GlassLargeTitleController controller;
+  final int syncedResetEpoch;
+  final bool applyEffects;
+  final bool visible;
+  final double opacity;
+  final double offsetY;
+  final double blurSigma;
 
   @override
-  _RenderDetachedInlineTitleGate createRenderObject(BuildContext context) =>
-      _RenderDetachedInlineTitleGate(controller);
+  _RenderLargeTitleInlineGate createRenderObject(BuildContext context) =>
+      _RenderLargeTitleInlineGate(
+        controller: controller,
+        syncedResetEpoch: syncedResetEpoch,
+        applyEffects: applyEffects,
+        visible: visible,
+        opacity: opacity,
+        offsetY: offsetY,
+        blurSigma: blurSigma,
+      );
 
   @override
   void updateRenderObject(
     BuildContext context,
-    _RenderDetachedInlineTitleGate renderObject,
+    _RenderLargeTitleInlineGate renderObject,
   ) {
-    renderObject.controller = controller;
+    renderObject
+      ..controller = controller
+      ..syncedResetEpoch = syncedResetEpoch
+      ..applyEffects = applyEffects
+      ..visible = visible
+      ..opacity = opacity
+      ..offsetY = offsetY
+      ..blurSigma = blurSigma;
   }
 }
 
-class _DetachedInlineTitleGateParentData
-    extends ContainerBoxParentData<RenderBox> {}
+class _RenderLargeTitleInlineGate extends RenderProxyBox {
+  _RenderLargeTitleInlineGate({
+    required GlassLargeTitleController controller,
+    required int syncedResetEpoch,
+    required bool applyEffects,
+    required bool visible,
+    required double opacity,
+    required double offsetY,
+    required double blurSigma,
+  })  : _controller = controller,
+        _syncedResetEpoch = syncedResetEpoch,
+        _applyEffects = applyEffects,
+        _visible = visible,
+        _opacity = opacity,
+        _offsetY = offsetY,
+        _blurSigma = blurSigma;
 
-class _RenderDetachedInlineTitleGate extends RenderBox
-    with
-        ContainerRenderObjectMixin<RenderBox,
-            _DetachedInlineTitleGateParentData>,
-        RenderBoxContainerDefaultsMixin<RenderBox,
-            _DetachedInlineTitleGateParentData> {
-  _RenderDetachedInlineTitleGate(this._controller);
+  final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
+  final LayerHandle<ImageFilterLayer> _filterLayer =
+      LayerHandle<ImageFilterLayer>();
 
   GlassLargeTitleController _controller;
+  int _syncedResetEpoch;
+  bool _applyEffects;
+  bool _visible;
+  double _opacity;
+  double _offsetY;
+  double _blurSigma;
 
   set controller(GlassLargeTitleController value) {
     if (identical(_controller, value)) return;
     if (attached) _controller.removeAttachmentListener(_onAttachmentChanged);
     _controller = value;
     if (attached) _controller.addAttachmentListener(_onAttachmentChanged);
+    markNeedsCompositingBitsUpdate();
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
 
-  @override
-  void setupParentData(RenderBox child) {
-    if (child.parentData is! _DetachedInlineTitleGateParentData) {
-      child.parentData = _DetachedInlineTitleGateParentData();
-    }
+  set syncedResetEpoch(int value) {
+    if (_syncedResetEpoch == value) return;
+    _syncedResetEpoch = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  set applyEffects(bool value) {
+    if (_applyEffects == value) return;
+    _applyEffects = value;
+    markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  set visible(bool value) {
+    if (_visible == value) return;
+    _visible = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  set opacity(double value) {
+    if (_opacity == value) return;
+    final hadLayers = _needsEffectLayers;
+    _opacity = value;
+    if (hadLayers != _needsEffectLayers) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  set offsetY(double value) {
+    if (_offsetY == value) return;
+    _offsetY = value;
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  set blurSigma(double value) {
+    if (_blurSigma == value) return;
+    final hadLayers = _needsEffectLayers;
+    _blurSigma = value;
+    if (hadLayers != _needsEffectLayers) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
   }
 
   @override
@@ -1028,43 +1155,147 @@ class _RenderDetachedInlineTitleGate extends RenderBox
     super.detach();
   }
 
+  @override
+  void dispose() {
+    _opacityLayer.layer = null;
+    _filterLayer.layer = null;
+    super.dispose();
+  }
+
   void _onAttachmentChanged() {
+    markNeedsCompositingBitsUpdate();
     markNeedsPaint();
     markNeedsSemanticsUpdate();
   }
 
-  RenderBox? get _activeChild =>
-      _controller.hasAttachedTitle ? firstChild : lastChild;
+  bool get _isDetached =>
+      _controller.showInlineTitleWhenDetached && !_controller.hasAttachedTitle;
 
-  @override
-  void performLayout() {
-    var child = firstChild;
-    Size activeSize = Size.zero;
-    while (child != null) {
-      child.layout(constraints, parentUsesSize: true);
-      if (identical(child, _activeChild)) activeSize = child.size;
-      child = childAfter(child);
+  bool get _hasPendingReset => _controller.resetEpoch != _syncedResetEpoch;
+
+  bool get _effectiveVisible {
+    if (_isDetached) return true;
+    if (_hasPendingReset) {
+      return isLargeTitleInlineVisible(
+        _controller,
+        _controller.collapseProgress,
+      );
     }
-    size = constraints.constrain(activeSize);
+    return _visible;
+  }
+
+  double get _effectiveOpacity {
+    if (_isDetached) return 1.0;
+    if (_hasPendingReset) return _effectiveVisible ? 1.0 : 0.0;
+    return _opacity;
+  }
+
+  double get _effectiveOffsetY =>
+      (!_applyEffects || _isDetached || _hasPendingReset) ? 0.0 : _offsetY;
+
+  double get _effectiveBlurSigma =>
+      (!_applyEffects || _isDetached || _hasPendingReset) ? 0.0 : _blurSigma;
+
+  bool get _needsEffectLayers {
+    if (!_applyEffects || _isDetached || _hasPendingReset) return false;
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    if (alpha <= 0) return false;
+    return alpha < 255 || _effectiveBlurSigma > largeTitleInlineBlurThreshold;
   }
 
   @override
+  bool get alwaysNeedsCompositing => _needsEffectLayers;
+
+  @override
   void paint(PaintingContext context, Offset offset) {
-    final active = _activeChild;
-    if (active != null) context.paintChild(active, offset);
+    final child = this.child;
+    if (child == null) return;
+    if (!_applyEffects) {
+      _opacityLayer.layer = null;
+      _filterLayer.layer = null;
+      if (_hasPendingReset && !_effectiveVisible) return;
+      context.paintChild(child, offset);
+      return;
+    }
+    if (_isDetached) {
+      _opacityLayer.layer = null;
+      _filterLayer.layer = null;
+      context.paintChild(child, offset);
+      return;
+    }
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    if (alpha <= 0) {
+      _opacityLayer.layer = null;
+      _filterLayer.layer = null;
+      return;
+    }
+    final paintOffset = offset + Offset(0.0, _effectiveOffsetY);
+    final sigma = _effectiveBlurSigma;
+    final blurActive = sigma > largeTitleInlineBlurThreshold;
+
+    void paintContent(PaintingContext ctx, Offset off) {
+      if (blurActive) {
+        final blurLayer = _filterLayer.layer ??= ImageFilterLayer();
+        blurLayer.imageFilter = ImageFilter.blur(
+          sigmaX: sigma,
+          sigmaY: sigma,
+          tileMode: TileMode.decal,
+        );
+        ctx.pushLayer(blurLayer, (c, o) => c.paintChild(child, o), off);
+      } else {
+        _filterLayer.layer = null;
+        ctx.paintChild(child, off);
+      }
+    }
+
+    if (alpha >= 255) {
+      _opacityLayer.layer = null;
+      paintContent(context, paintOffset);
+    } else {
+      _opacityLayer.layer = context.pushOpacity(
+        paintOffset,
+        alpha,
+        paintContent,
+        oldLayer: _opacityLayer.layer,
+      );
+    }
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!_isDetached) {
+      if (_hasPendingReset && !_effectiveVisible) return false;
+      if (_applyEffects && _effectiveOpacity <= 0.0) return false;
+    }
+    return super.hitTest(result, position: position);
   }
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    final active = _activeChild;
-    if (active == null) return false;
-    return active.hitTest(result, position: position);
+    final dy = _effectiveOffsetY;
+    if (dy == 0.0) return super.hitTestChildren(result, position: position);
+    return result.addWithPaintOffset(
+      offset: Offset(0.0, dy),
+      position: position,
+      hitTest: (result, transformed) {
+        return super.hitTestChildren(result, position: transformed);
+      },
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final dy = _effectiveOffsetY;
+    if (dy != 0.0) {
+      transform.translateByDouble(0.0, dy, 0.0, 1.0);
+    }
+    super.applyPaintTransform(child, transform);
   }
 
   @override
   void visitChildrenForSemantics(RenderObjectVisitor visitor) {
-    final active = _activeChild;
-    if (active != null) visitor(active);
+    if (!_effectiveVisible) return;
+    super.visitChildrenForSemantics(visitor);
   }
 }
 

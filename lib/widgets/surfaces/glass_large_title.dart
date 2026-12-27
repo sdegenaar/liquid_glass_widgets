@@ -144,7 +144,17 @@ class GlassLargeTitleController extends ChangeNotifier {
   // Raw offset for overscroll rubber-band stretch. May be negative on iOS.
   double _rawScrollOffset = 0.0;
 
+  int _resetEpoch = 0;
+
   bool _searchPresented = false;
+
+  /// Monotonic counter incremented whenever a fresh [ScrollPosition] attaches
+  /// and resets [collapseProgress] (for example, remounting a
+  /// [CustomScrollView] at offset `0.0`).
+  ///
+  /// Used by [GlassAppBar] to snap inline title visibility on the same frame
+  /// instead of leaking a stale heading or running the dismiss spring.
+  int get resetEpoch => _resetEpoch;
 
   /// The [ScrollController] to attach to your [CustomScrollView].
   ScrollController get scrollController => _scrollController;
@@ -180,7 +190,7 @@ class GlassLargeTitleController extends ChangeNotifier {
     if (height > 0 && height != _collapseTitleHeight) {
       _collapseTitleHeight = height;
       _updateState();
-    } else if (_scrollController.hasClients) {
+    } else if (_scrollController.positions.length == 1) {
       _updateState();
     }
   }
@@ -225,14 +235,18 @@ class GlassLargeTitleController extends ChangeNotifier {
     final newSearchProgress = _searchBarHeight > 0
         ? (searchOffset / _searchBarHeight).clamp(0.0, 1.0)
         : 0.0;
+    final wasInlineVisible = isLargeTitleInlineVisible(this, _collapseProgress);
+    final nextInlineVisible =
+        resetLargeTitleInlineVisible(this, newTitleProgress);
     final changed = newTitleProgress != _collapseProgress ||
         newSearchProgress != _searchBarCollapseProgress ||
-        offset != _rawScrollOffset;
+        offset != _rawScrollOffset ||
+        nextInlineVisible != wasInlineVisible;
     _rawScrollOffset = offset;
     _collapseProgress = newTitleProgress;
     _searchBarCollapseProgress = newSearchProgress;
-    resetLargeTitleInlineVisible(this, newTitleProgress);
     if (!changed) return;
+    _resetEpoch++;
     _notifyAttachmentListeners();
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks ||
@@ -252,7 +266,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   }
 
   void _updateState() {
-    if (!_scrollController.hasClients) return;
+    if (_scrollController.positions.length != 1) return;
     final offset = _scrollController.offset;
 
     // Phase 1: large title collapses over first window.
@@ -451,6 +465,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
   bool _pendingMeasure = false;
 
   late bool _inlineVisible;
+  late int _seenResetEpoch;
   late final AnimationController _handoverFade;
 
   /// Height of the search field the strip's magnifier opens, and of its ✕.
@@ -481,6 +496,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
   void initState() {
     super.initState();
     widget.controller._attachTitle(this);
+    _seenResetEpoch = widget.controller.resetEpoch;
     _inlineVisible = isLargeTitleInlineVisible(
       widget.controller,
       widget.controller.collapseProgress,
@@ -514,6 +530,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
       oldWidget.controller.removeListener(_onProgressChanged);
       widget.controller._attachTitle(this);
       widget.controller.addListener(_onProgressChanged);
+      _seenResetEpoch = widget.controller.resetEpoch;
       final next = isLargeTitleInlineVisible(
         widget.controller,
         widget.controller.collapseProgress,
@@ -564,13 +581,15 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
 
   void _onProgressChanged() {
     if (!mounted) return;
+    final resetChanged = widget.controller.resetEpoch != _seenResetEpoch;
+    _seenResetEpoch = widget.controller.resetEpoch;
     final next = isLargeTitleInlineVisible(
       widget.controller,
       widget.controller.collapseProgress,
     );
     if (next != _inlineVisible) {
       _inlineVisible = next;
-      if (_bar != null) {
+      if (_bar != null || resetChanged) {
         _handoverFade.stop();
         _handoverFade.value = next ? 0.0 : 1.0;
       } else {

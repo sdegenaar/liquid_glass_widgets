@@ -1235,5 +1235,286 @@ void main() {
       },
       variant: apple,
     );
+
+    testWidgets(
+      'showInlineTitleWhenDetached mounts title once, supports GlobalKey, '
+      'and preserves child State across detached <-> attached toggles',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+
+        final titleKey = GlobalKey<_TitleStateProbeState>();
+        var initCount = 0;
+        var disposeCount = 0;
+        var showLarge = false;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: _TitleStateProbe(
+                      key: titleKey,
+                      label: 'Home',
+                      onInit: () => initCount++,
+                      onDispose: () => disposeCount++,
+                    ),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showLarge
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            GlassLargeTitle(
+                              text: 'Home',
+                              controller: ctrl,
+                            ),
+                            SliverList.builder(
+                              itemCount: 20,
+                              itemBuilder: (_, i) => SizedBox(
+                                height: 50,
+                                child: Text('Item $i'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Empty')),
+                );
+              },
+            ),
+          ),
+        );
+
+        // Mounted once while detached; GlobalKey resolves to the single State.
+        expect(initCount, 1);
+        expect(disposeCount, 0);
+        final initialState = titleKey.currentState;
+        expect(initialState, isNotNull);
+        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
+
+        // Attach GlassLargeTitle: State is preserved and inline heading hides.
+        setState(() => showLarge = true);
+        await tester.pump();
+        expect(initCount, 1);
+        expect(disposeCount, 0);
+        expect(identical(titleKey.currentState, initialState), isTrue);
+        expect(ctrl.hasAttachedTitle, isTrue);
+        expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
+
+        // Detach GlassLargeTitle again: State is still the same instance.
+        setState(() => showLarge = false);
+        await tester.pump();
+        expect(initCount, 1);
+        expect(disposeCount, 0);
+        expect(identical(titleKey.currentState, initialState), isTrue);
+        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
+        handle.dispose();
+      },
+      variant: apple,
+    );
+
+    for (final showDetached in [false, true]) {
+      testWidgets(
+        'remounting scrolled CustomScrollView at offset 0 has single large '
+        'heading on frame 1 and no dismiss spring '
+        '(showInlineTitleWhenDetached: $showDetached)',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final ctrl = GlassLargeTitleController(
+            showInlineTitleWhenDetached: showDetached,
+          );
+          addTearDown(ctrl.dispose);
+          var showList = true;
+          late StateSetter setState;
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: StatefulBuilder(
+                builder: (context, setter) {
+                  setState = setter;
+                  return GlassScaffold(
+                    appBar: GlassAppBar(
+                      title: const Text('Inbox'),
+                      largeTitleController: ctrl,
+                    ),
+                    body: showList
+                        ? CustomScrollView(
+                            controller: ctrl.scrollController,
+                            slivers: [
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 44),
+                              ),
+                              GlassLargeTitle(
+                                text: 'Inbox',
+                                controller: ctrl,
+                              ),
+                              SliverList.builder(
+                                itemCount: 40,
+                                itemBuilder: (_, i) => SizedBox(
+                                  height: 50,
+                                  child: Text('Row $i'),
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Center(child: Text('Loading')),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Scroll until collapsed and inline bar title is fully settled.
+          ctrl.scrollController.jumpTo(200);
+          await tester.pumpAndSettle();
+          expect(ctrl.collapseProgress, 1.0);
+          expect(
+              isLargeTitleInlineVisible(ctrl, ctrl.collapseProgress), isTrue);
+
+          // Unmount the CustomScrollView, then remount it fresh at offset 0.
+          setState(() => showList = false);
+          await tester.pumpAndSettle();
+          setState(() => showList = true);
+          await tester.pump();
+
+          // Frame 1 (before pumpAndSettle): exactly ONE heading (the large
+          // title, not the inline bar title) and zero dismiss-spring callbacks.
+          expect(ctrl.collapseProgress, 0.0);
+          final frame1Headings =
+              find.semantics.byLabel('Inbox').evaluate().toList();
+          expect(frame1Headings, hasLength(1));
+          final largeTitleFinder = find.descendant(
+            of: find.byType(GlassLargeTitle),
+            matching: find.text('Inbox'),
+          );
+          expect(
+            frame1Headings.single.id,
+            tester.getSemantics(largeTitleFinder).id,
+          );
+          expectLevel1Heading(frame1Headings.single.getSemanticsData());
+          expect(tester.binding.transientCallbackCount, 0);
+
+          // Frame 2: post-frame rebuild settles cleanly with no animation.
+          await tester.pump();
+          expect(tester.binding.transientCallbackCount, 0);
+          final frame2Headings =
+              find.semantics.byLabel('Inbox').evaluate().toList();
+          expect(frame2Headings, hasLength(1));
+          expect(
+            frame2Headings.single.id,
+            tester.getSemantics(largeTitleFinder).id,
+          );
+          handle.dispose();
+        },
+        variant: apple,
+      );
+    }
+
+    testWidgets(
+      'two CustomScrollViews temporarily sharing scrollController do not crash',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+        var showBoth = true;
+        late StateSetter setState;
+
+        Widget buildScrollView(String prefix) => CustomScrollView(
+              controller: ctrl.scrollController,
+              scrollBehavior:
+                  const CupertinoScrollBehavior().copyWith(scrollbars: false),
+              slivers: [
+                GlassLargeTitle(text: '$prefix Title', controller: ctrl),
+                SliverList.builder(
+                  itemCount: 30,
+                  itemBuilder: (_, i) => SizedBox(
+                    height: 50,
+                    child: Text('$prefix $i'),
+                  ),
+                ),
+              ],
+            );
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('Switch'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: Stack(
+                    children: [
+                      buildScrollView('Incoming'),
+                      if (showBoth) buildScrollView('Outgoing'),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(ctrl.scrollController.positions.length, 2);
+
+        // Trigger scroll updates and height measurement while 2 positions exist.
+        ctrl.scrollController.positions.first.jumpTo(80);
+        ctrl.reportMeasuredHeight(60.0);
+        await tester.pump();
+
+        // Once the outgoing scroll view unmounts, normal tracking resumes.
+        setState(() => showBoth = false);
+        await tester.pumpAndSettle();
+        expect(ctrl.scrollController.positions.length, 1);
+
+        ctrl.scrollController.jumpTo(150);
+        await tester.pumpAndSettle();
+        expect(ctrl.collapseProgress, 1.0);
+      },
+      variant: apple,
+    );
   });
+}
+
+class _TitleStateProbe extends StatefulWidget {
+  const _TitleStateProbe({
+    super.key,
+    required this.label,
+    required this.onInit,
+    required this.onDispose,
+  });
+
+  final String label;
+  final VoidCallback onInit;
+  final VoidCallback onDispose;
+
+  @override
+  State<_TitleStateProbe> createState() => _TitleStateProbeState();
+}
+
+class _TitleStateProbeState extends State<_TitleStateProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  void dispose() {
+    widget.onDispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Text(widget.label);
 }
