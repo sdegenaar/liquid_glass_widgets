@@ -1573,6 +1573,147 @@ void main() {
       },
     );
   });
+
+  group('narrow and landscape viewport guards', () {
+    testWidgets(
+      'GlassDatePicker.compact popover opens without ArgumentError or overflow on 852x393 landscape',
+      (tester) async {
+        tester.view.physicalSize = const Size(852, 393);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: GlassDatePicker.compact(
+                  initialDateTime: DateTime(2026, 10, 8),
+                  mode: GlassDatePickerMode.date,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Oct 8, 2026'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('October 2026'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'GlassDatePicker.compact popover opens without ArgumentError or overflow on 320x600 narrow viewport',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: GlassDatePicker.compact(
+                  initialDateTime: DateTime(2026, 10, 8),
+                  mode: GlassDatePickerMode.date,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Oct 8, 2026'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('October 2026'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'showGlassDatePicker does not overflow on 852x393 landscape viewport',
+      (tester) async {
+        tester.view.physicalSize = const Size(852, 393);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        DateTime? picked;
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: Builder(
+                  builder: (context) => CupertinoButton(
+                    child: const Text('Pick Date'),
+                    onPressed: () async {
+                      picked = await showGlassDatePicker(
+                        context: context,
+                        initialDateTime: DateTime(2026, 10, 8),
+                        mode: GlassDatePickerMode.dateAndTime,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Pick Date'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.text('Done'), findsOneWidget);
+
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        expect(picked, isNotNull);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'GlassMultiDatePicker renders without horizontal overflow at width 300',
+      (tester) async {
+        Set<DateTime> latest = {DateTime(2026, 10, 8)};
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassMultiDatePicker(
+                    selectedDates: latest,
+                    displayedMonth: DateTime(2026, 10, 1),
+                    onDatesChanged: (dates) => latest = dates,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        await tester.tap(find.text('15'));
+        await tester.pumpAndSettle();
+        expect(latest.any((d) => d.day == 15), isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  });
 }
 
 class _ArabicPeriodCupertinoLocalizations

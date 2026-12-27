@@ -1281,6 +1281,7 @@ class _GlassButtonState extends State<GlassButton>
       // GlassGlowLayer.paint(), leaving the Impeller shader and its texture
       // headroom completely untouched.
       final glowContent = GlassGlow(
+        enabled: widget.enabled,
         clipper: ShapeBorderClipper(shape: widget.shape),
         glowColor: effectiveGlowColor,
         glowRadius: effectiveGlowRadius,
@@ -1408,6 +1409,7 @@ class _GlassButtonState extends State<GlassButton>
     }
 
     final stretchContent = LiquidStretch(
+      enabled: widget.enabled,
       // A fixed factor when one is given; otherwise the native sizing.
       interactionScale: effectiveInteractionScale ?? 1.0,
       pressGrowth: effectiveInteractionScale == null

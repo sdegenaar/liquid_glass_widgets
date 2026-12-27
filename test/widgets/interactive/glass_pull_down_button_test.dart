@@ -617,6 +617,41 @@ void main() {
       expect(closeCount, 1);
       expect(find.text('First'), findsNothing);
     });
+
+    testWidgets('long label truncates without RenderFlex overflow at width 90',
+        (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  SizedBox(
+                    width: 90,
+                    child: GlassPullDownButton(
+                      label: 'Very Long Pull Down Label',
+                      items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  GlassPullDownButton(
+                    label: 'Very Long Explicit Width Label',
+                    buttonWidth: 90,
+                    items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Very Long Pull Down Label'), findsOneWidget);
+      expect(find.text('Very Long Explicit Width Label'), findsOneWidget);
+    });
   });
 }
 

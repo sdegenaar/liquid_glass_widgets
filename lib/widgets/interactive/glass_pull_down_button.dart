@@ -249,27 +249,34 @@ class GlassPullDownButton extends StatelessWidget {
             );
           }
 
-          final Widget rowContent = Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              IconTheme(
-                data: IconThemeData(size: 20, color: effectiveTextColor),
-                child: icon,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                label!,
-                maxLines: 1,
-                softWrap: false,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: effectiveTextColor,
+          final Widget labelText = Text(
+            label!,
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w500,
+              color: effectiveTextColor,
+            ),
+          );
+
+          final Widget rowContent = LayoutBuilder(
+            builder: (context, constraints) => Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconTheme(
+                  data: IconThemeData(size: 20, color: effectiveTextColor),
+                  child: icon,
                 ),
-              ),
-            ],
+                const SizedBox(width: 8),
+                if (constraints.hasBoundedWidth)
+                  Flexible(child: labelText)
+                else
+                  labelText,
+              ],
+            ),
           );
 
           return GlassButton.custom(

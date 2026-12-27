@@ -615,6 +615,7 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
   }
 
   void _handleClear() {
+    if (!widget.enabled || widget.readOnly) return;
     _controller.clear();
     widget.onChanged?.call('');
   }
@@ -652,6 +653,8 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
                 : CupertinoColors.label.color)
             : (isDark ? const Color(0xE6FFFFFF) : const Color(0xE6000000)));
 
+    final bool canClear = _hasText && widget.enabled && !widget.readOnly;
+
     return Row(
       children: [
         // Search field
@@ -677,7 +680,7 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
                   opacity: animation,
                   child: ScaleTransition(scale: animation, child: child),
                 ),
-                child: _hasText
+                child: canClear
                     ? Icon(
                         CupertinoIcons.clear_circled_solid,
                         key: const ValueKey('clear'),
@@ -687,7 +690,7 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
                     : const SizedBox.shrink(key: ValueKey('empty')),
               ),
             ),
-            onSuffixTap: _hasText ? _handleClear : null,
+            onSuffixTap: canClear ? _handleClear : null,
             suffixSemanticLabel: widget.clearButtonSemanticLabel ??
                 glassCupertinoLocalizationsOf(context).clearButtonLabel,
             keyboardType: widget.keyboardType,

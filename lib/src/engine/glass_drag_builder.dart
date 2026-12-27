@@ -16,12 +16,14 @@ class GlassDragBuilder extends StatefulWidget {
     required this.builder,
     this.behavior = HitTestBehavior.opaque,
     this.suppressInteractionOnChildren = true,
+    this.enabled = true,
     this.child,
     super.key,
   });
 
   final HitTestBehavior behavior;
   final bool suppressInteractionOnChildren;
+  final bool enabled;
   final ValueWidgetBuilder<Offset?> builder;
   final Widget? child;
 
@@ -92,6 +94,17 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
   }
 
   @override
+  void didUpdateWidget(GlassDragBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled && !widget.enabled) {
+      _shouldIgnoreCurrentPointer = false;
+      _dragEngaged = false;
+      _rawOffset = null;
+      _lastExposedOffset = null;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     return NotificationListener<InteractionNotification>(
       onNotification: (notification) {
@@ -103,6 +116,7 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
       child: Listener(
         behavior: widget.behavior,
         onPointerDown: (event) {
+          if (!widget.enabled) return;
           if (widget.suppressInteractionOnChildren &&
               _shouldIgnoreCurrentPointer) {
             _shouldIgnoreCurrentPointer = false;
@@ -116,7 +130,7 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
           });
         },
         onPointerMove: (event) {
-          if (_rawOffset == null) return;
+          if (!widget.enabled || _rawOffset == null) return;
           if (!mounted) return;
 
           final newRaw = _rawOffset! + event.delta;

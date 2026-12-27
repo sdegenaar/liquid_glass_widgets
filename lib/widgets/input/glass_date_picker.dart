@@ -647,19 +647,31 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
             height: 36,
           );
 
-    final popoverWidth = isTimePopover ? 232.0 : 320.0;
-    final popoverHeight = isTimePopover ? 204.0 : 332.0;
+    final desiredWidth = isTimePopover ? 232.0 : 320.0;
+    final desiredHeight = isTimePopover ? 204.0 : 332.0;
+    final maxAllowedWidth = math.max(0.0, screenSize.width - 32.0);
+    final popoverWidth = math.min(desiredWidth, maxAllowedWidth);
+    final maxAllowedHeight = math.max(0.0, screenSize.height - 16.0);
+    final popoverHeight = math.min(desiredHeight, maxAllowedHeight);
 
     // Position 9pt above the compact pill (or 9pt below if not enough room above),
     // right-aligned with the compact pill row matching _UIDatePickerOverlayPlatterView.
     final rawLeft =
         pillRect.right + (isTimePopover ? 0.67 : 3.67) - popoverWidth;
-    final left = rawLeft.clamp(16.0, screenSize.width - popoverWidth - 16.0);
+    final maxLeft = math.max(16.0, screenSize.width - popoverWidth - 16.0);
+    final left = rawLeft.clamp(16.0, maxLeft);
+
+    final maxTop = math.max(8.0, screenSize.height - popoverHeight - 8.0);
+    final preferredMinTop = math.min(60.0, maxTop);
+    final preferredMaxTop = math.max(
+      preferredMinTop,
+      math.min(maxTop, screenSize.height - popoverHeight - 24.0),
+    );
     final topAbove = pillRect.top - 9.0 - popoverHeight;
-    final top = topAbove >= 60.0
-        ? topAbove
-        : (pillRect.bottom + 9.0)
-            .clamp(60.0, screenSize.height - popoverHeight - 24.0);
+    final opensAbove = topAbove >= preferredMinTop;
+    final top = opensAbove
+        ? topAbove.clamp(8.0, maxTop)
+        : (pillRect.bottom + 9.0).clamp(preferredMinTop, preferredMaxTop);
 
     setState(() => _activeCompactIsTime = isTimePopover);
     final initialSelected = _selectedDateTime;
@@ -681,8 +693,7 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
           opacity: curved,
           child: ScaleTransition(
             scale: Tween<double>(begin: 0.92, end: 1.0).animate(curved),
-            alignment:
-                topAbove >= 60.0 ? Alignment.bottomRight : Alignment.topRight,
+            alignment: opensAbove ? Alignment.bottomRight : Alignment.topRight,
             child: child,
           ),
         );
@@ -1710,84 +1721,104 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
         : ((firstWeekday - 1) % 7);
 
     final totalCells = ((leadingPaddingDays + daysInMonth) / 7).ceil() * 7;
-    final List<Widget> dayWidgets = [];
-    final today = DateTime.now();
 
-    for (int i = 0; i < totalCells; i++) {
-      if (i < leadingPaddingDays || i >= leadingPaddingDays + daysInMonth) {
-        // Native iOS 26/27 MultiDatePicker leaves out-of-month cells blank.
-        dayWidgets.add(SizedBox(width: cellSize, height: cellSize));
-      } else {
-        final dayNum = i - leadingPaddingDays + 1;
-        final cellDate = DateTime(year, month, dayNum);
-        final selected = _isDateSelected(cellDate);
-        final disabled = _isDateDisabled(cellDate);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final double effectiveCellDiameter = constraints.maxWidth.isFinite
+            ? math.min(cellSize, constraints.maxWidth / 7)
+            : cellSize;
 
-        final isToday = cellDate.year == today.year &&
-            cellDate.month == today.month &&
-            cellDate.day == today.day;
+        final List<Widget> dayWidgets = [];
+        final today = DateTime.now();
 
-        Color textColor;
-        if (selected) {
-          textColor = selectionTextColor;
-        } else if (disabled) {
-          textColor = CupertinoColors.tertiaryLabel.resolveFrom(context);
-        } else if (isToday) {
-          textColor = effectiveTint;
-        } else {
-          textColor = labelColor;
-        }
+        for (int i = 0; i < totalCells; i++) {
+          if (i < leadingPaddingDays || i >= leadingPaddingDays + daysInMonth) {
+            // Native iOS 26/27 MultiDatePicker leaves out-of-month cells blank.
+            dayWidgets.add(
+              Expanded(child: SizedBox(height: cellSize)),
+            );
+          } else {
+            final dayNum = i - leadingPaddingDays + 1;
+            final cellDate = DateTime(year, month, dayNum);
+            final selected = _isDateSelected(cellDate);
+            final disabled = _isDateDisabled(cellDate);
 
-        dayWidgets.add(
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: disabled ? null : () => _toggleDate(cellDate),
-            child: SizedBox(
-              width: cellSize,
-              height: cellSize,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  if (selected)
-                    Container(
-                      width: cellSize,
-                      height: cellSize,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: selectionCircleColor,
+            final isToday = cellDate.year == today.year &&
+                cellDate.month == today.month &&
+                cellDate.day == today.day;
+
+            Color textColor;
+            if (selected) {
+              textColor = selectionTextColor;
+            } else if (disabled) {
+              textColor = CupertinoColors.tertiaryLabel.resolveFrom(context);
+            } else if (isToday) {
+              textColor = effectiveTint;
+            } else {
+              textColor = labelColor;
+            }
+
+            dayWidgets.add(
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: disabled ? null : () => _toggleDate(cellDate),
+                  child: SizedBox(
+                    height: cellSize,
+                    child: Center(
+                      child: SizedBox(
+                        width: effectiveCellDiameter,
+                        height: effectiveCellDiameter,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            if (selected)
+                              Container(
+                                width: effectiveCellDiameter,
+                                height: effectiveCellDiameter,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: selectionCircleColor,
+                                ),
+                              ),
+                            Text(
+                              '$dayNum',
+                              style: TextStyle(
+                                fontSize: 20,
+                                letterSpacing: -0.45,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: textColor,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  Text(
-                    '$dayNum',
-                    style: TextStyle(
-                      fontSize: 20,
-                      letterSpacing: -0.45,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                      color: textColor,
-                    ),
                   ),
-                ],
+                ),
               ),
+            );
+          }
+        }
+
+        final List<Widget> rowWidgets = [];
+        for (int r = 0; r < dayWidgets.length; r += 7) {
+          rowWidgets.add(
+            Row(
+              children:
+                  dayWidgets.sublist(r, math.min(r + 7, dayWidgets.length)),
             ),
-          ),
-        );
-      }
-    }
+          );
+          if (r + 7 < dayWidgets.length) {
+            rowWidgets.add(SizedBox(height: rowGap));
+          }
+        }
 
-    final List<Widget> rowWidgets = [];
-    for (int r = 0; r < dayWidgets.length; r += 7) {
-      rowWidgets.add(
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: dayWidgets.sublist(r, math.min(r + 7, dayWidgets.length)),
-        ),
-      );
-      if (r + 7 < dayWidgets.length) {
-        rowWidgets.add(SizedBox(height: rowGap));
-      }
-    }
-
-    return Column(children: rowWidgets);
+        return Column(children: rowWidgets);
+      },
+    );
   }
 
   @override
@@ -1839,19 +1870,21 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
           else ...[
             const SizedBox(height: 12.5),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: weekdays.map((day) {
-                return SizedBox(
-                  width: 44,
-                  height: 16,
-                  child: Center(
-                    child: Text(
-                      day,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color:
-                            CupertinoColors.secondaryLabel.resolveFrom(context),
+                return Expanded(
+                  child: SizedBox(
+                    height: 16,
+                    child: Center(
+                      child: Text(
+                        day,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: CupertinoColors.secondaryLabel
+                              .resolveFrom(context),
+                        ),
                       ),
                     ),
                   ),
@@ -1973,94 +2006,99 @@ Future<DateTime?> showGlassDatePicker({
               ),
             ],
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    child: Text(
-                      'Cancel',
-                      style: actionColor != null
-                          ? TextStyle(color: actionColor)
-                          : null,
-                    ),
-                    onPressed: () => Navigator.of(themedContext).pop(null),
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
                       child: Text(
-                        title,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color:
-                              CupertinoColors.label.resolveFrom(themedContext),
+                        'Cancel',
+                        style: actionColor != null
+                            ? TextStyle(color: actionColor)
+                            : null,
+                      ),
+                      onPressed: () => Navigator.of(themedContext).pop(null),
+                    ),
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Text(
+                          title,
+                          textAlign: TextAlign.center,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: CupertinoColors.label
+                                .resolveFrom(themedContext),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  CupertinoButton(
-                    padding: EdgeInsets.zero,
-                    child: Text(
-                      'Done',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: actionColor,
+                    CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      child: Text(
+                        'Done',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: actionColor,
+                        ),
                       ),
+                      onPressed: () =>
+                          Navigator.of(themedContext).pop(selected),
                     ),
-                    onPressed: () => Navigator.of(themedContext).pop(selected),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              GlassDatePicker(
-                initialDateTime: selected,
-                mode: mode,
-                style: style,
-                minimumDate: minimumDate,
-                maximumDate: maximumDate,
-                minimumYear: minimumYear,
-                maximumYear: maximumYear,
-                minuteInterval: minuteInterval,
-                use24hFormat: use24hFormat,
-                dateOrder: dateOrder,
-                showDayOfWeek: showDayOfWeek,
-                showTimeSeparator: showTimeSeparator,
-                selectableDayPredicate: selectableDayPredicate,
-                changeReportingBehavior: changeReportingBehavior,
-                tintColor: tintColor,
-                timeLabel: timeLabel,
-                previousMonthLabel: previousMonthLabel,
-                nextMonthLabel: nextMonthLabel,
-                settings: settings,
-                quality: quality,
-                surfaceStyle: surfaceStyle,
-                onDateTimeChanged: (val) {
-                  selected = val;
-                },
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                GlassDatePicker(
+                  initialDateTime: selected,
+                  mode: mode,
+                  style: style,
+                  minimumDate: minimumDate,
+                  maximumDate: maximumDate,
+                  minimumYear: minimumYear,
+                  maximumYear: maximumYear,
+                  minuteInterval: minuteInterval,
+                  use24hFormat: use24hFormat,
+                  dateOrder: dateOrder,
+                  showDayOfWeek: showDayOfWeek,
+                  showTimeSeparator: showTimeSeparator,
+                  selectableDayPredicate: selectableDayPredicate,
+                  changeReportingBehavior: changeReportingBehavior,
+                  tintColor: tintColor,
+                  timeLabel: timeLabel,
+                  previousMonthLabel: previousMonthLabel,
+                  nextMonthLabel: nextMonthLabel,
+                  settings: settings,
+                  quality: quality,
+                  surfaceStyle: surfaceStyle,
+                  onDateTimeChanged: (val) {
+                    selected = val;
+                  },
+                ),
+              ],
+            ),
           ),
         );
 
-        return DefaultTextStyle(
-          style: CupertinoTheme.of(themedContext).textTheme.textStyle,
-          child: maxWidth != null
-              ? Center(
-                  heightFactor: 1.0,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxWidth),
-                    child: sheet,
-                  ),
-                )
-              : sheet,
+        return SafeArea(
+          child: DefaultTextStyle(
+            style: CupertinoTheme.of(themedContext).textTheme.textStyle,
+            child: maxWidth != null
+                ? Center(
+                    heightFactor: 1.0,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: maxWidth),
+                      child: sheet,
+                    ),
+                  )
+                : sheet,
+          ),
         );
       },
     ),
@@ -2520,34 +2558,34 @@ class _CompactCalendarPopoverState extends State<_CompactCalendarPopover> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 13, 8, 14),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CalendarHeader(
-            label:
-                '${widget.monthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
-            tint: widget.tintBuilder(context),
-            arrowColor: CupertinoColors.label.resolveFrom(context),
-            pickerOpen: _showMonthYear,
-            previousMonthLabel: widget.previousMonthLabel,
-            nextMonthLabel: widget.nextMonthLabel,
-            onToggle: () {
-              setState(() {
-                _showMonthYear = !_showMonthYear;
-                if (!_showMonthYear) {
-                  _syncPageController();
-                }
-              });
-              widget.onShowMonthYearChanged(_showMonthYear);
-            },
-            onPrevious: () => _stepMonth(-1),
-            onNext: () => _stepMonth(1),
-          ),
-          if (_showMonthYear)
-            Expanded(
-              child: _MonthYearWheel(
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(8, 13, 8, 14),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _CalendarHeader(
+              label:
+                  '${widget.monthNames[_displayedMonth.month - 1]} ${_displayedMonth.year}',
+              tint: widget.tintBuilder(context),
+              arrowColor: CupertinoColors.label.resolveFrom(context),
+              pickerOpen: _showMonthYear,
+              previousMonthLabel: widget.previousMonthLabel,
+              nextMonthLabel: widget.nextMonthLabel,
+              onToggle: () {
+                setState(() {
+                  _showMonthYear = !_showMonthYear;
+                  if (!_showMonthYear) {
+                    _syncPageController();
+                  }
+                });
+                widget.onShowMonthYearChanged(_showMonthYear);
+              },
+              onPrevious: () => _stepMonth(-1),
+              onNext: () => _stepMonth(1),
+            ),
+            if (_showMonthYear)
+              _MonthYearWheel(
                 displayedMonth: _displayedMonth,
                 monthNames: widget.monthNames,
                 minimumYear: widget.minimumYear,
@@ -2559,24 +2597,24 @@ class _CompactCalendarPopoverState extends State<_CompactCalendarPopover> {
                   setState(() => _displayedMonth = m);
                   widget.onDisplayedMonthChanged(m);
                 },
+              )
+            else ...[
+              const SizedBox(height: 8),
+              widget.weekdayRowBuilder(context),
+              const SizedBox(height: 2),
+              widget.calendarGridBuilder(
+                context,
+                _pageController,
+                _displayedMonth,
+                (m) => setState(() => _displayedMonth = m),
+                (d) {
+                  widget.onDayTapped(d);
+                  setState(() {});
+                },
               ),
-            )
-          else ...[
-            const SizedBox(height: 8),
-            widget.weekdayRowBuilder(context),
-            const SizedBox(height: 2),
-            widget.calendarGridBuilder(
-              context,
-              _pageController,
-              _displayedMonth,
-              (m) => setState(() => _displayedMonth = m),
-              (d) {
-                widget.onDayTapped(d);
-                setState(() {});
-              },
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

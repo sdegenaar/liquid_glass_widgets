@@ -114,6 +114,7 @@ class LiquidStretch extends StatelessWidget {
     this.anchorStretchSettings = const AnchorStretchSettings(),
     this.pressSpring,
     this.releaseSpring,
+    this.enabled = true,
     super.key,
   });
 
@@ -239,6 +240,14 @@ class LiquidStretch extends StatelessWidget {
   /// spring and release uses [releaseSpring] for both scale and offset.
   final SpringDescription? releaseSpring;
 
+  /// Whether pointer press and drag stretch interactions are enabled.
+  ///
+  /// When `false`, pointer events are ignored and any active stretch or press
+  /// scale springs back to rest without changing the widget tree structure.
+  ///
+  /// Defaults to `true`.
+  final bool enabled;
+
   @override
   Widget build(BuildContext context) {
     // NOTE: Do NOT add a fast-path that returns `child` directly when
@@ -255,6 +264,7 @@ class LiquidStretch extends StatelessWidget {
     return GlassDragBuilder(
       behavior: hitTestBehavior,
       suppressInteractionOnChildren: suppressInteractionOnChildren,
+      enabled: enabled,
       builder: (context, value, child) {
         final pressed = value != null;
         // With pressGrowth the spring drives a 0→1 progress and the render

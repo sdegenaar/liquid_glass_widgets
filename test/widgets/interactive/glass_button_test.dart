@@ -2206,6 +2206,93 @@ void main() {
       );
       expect(richText.text.style?.color, equals(customAccent));
     });
+
+    testWidgets(
+        'disabled button disables GlassGlow and LiquidStretch on pointer down',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: AdaptiveLiquidGlassLayer(
+            settings: defaultTestGlassSettings,
+            child: GlassButton(
+              icon: const Icon(CupertinoIcons.heart),
+              enabled: false,
+              onTap: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final glow = tester.widget<GlassGlow>(find.byType(GlassGlow));
+      expect(glow.enabled, isFalse);
+      expect(find.byType(GlassGlowLayer), findsNothing);
+
+      final stretch = tester.widget<LiquidStretch>(find.byType(LiquidStretch));
+      expect(stretch.enabled, isFalse);
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(GlassButton)));
+      await tester.pump(const Duration(milliseconds: 50));
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final rawStretch =
+          tester.widget<RawLiquidStretch>(find.byType(RawLiquidStretch));
+      expect(rawStretch.pressGrowthPixels, equals(0.0));
+      expect(rawStretch.stretchPixels, equals(Offset.zero));
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('disabling button mid-press resets stretch cleanly',
+        (tester) async {
+      final enabled = ValueNotifier<bool>(true);
+      addTearDown(enabled.dispose);
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: AdaptiveLiquidGlassLayer(
+            settings: defaultTestGlassSettings,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: enabled,
+              builder: (_, isEnabled, __) => GlassButton(
+                icon: const Icon(CupertinoIcons.heart),
+                enabled: isEnabled,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(GlassButton)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(
+        tester
+            .widget<RawLiquidStretch>(find.byType(RawLiquidStretch))
+            .pressGrowthPixels,
+        greaterThan(0.0),
+      );
+
+      enabled.value = false;
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<RawLiquidStretch>(find.byType(RawLiquidStretch))
+            .pressGrowthPixels,
+        closeTo(0.0, 0.01),
+      );
+      expect(find.byType(GlassGlowLayer), findsNothing);
+
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+    });
   });
 }
 

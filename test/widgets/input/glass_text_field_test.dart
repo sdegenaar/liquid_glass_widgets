@@ -1251,4 +1251,88 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('GlassTextField disabled guards and controller-less onLineCountChanged',
+      () {
+    testWidgets(
+      'disabled field ignores suffix tap, press scale, and glow',
+      (tester) async {
+        var suffixTapped = false;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: GlassTextField(
+                  enabled: false,
+                  pressScale: 1.05,
+                  suffixIcon: const Icon(CupertinoIcons.clear),
+                  suffixSemanticLabel: 'Clear',
+                  onSuffixTap: () => suffixTapped = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final glow = tester.widget<GlassGlow>(find.byType(GlassGlow));
+        expect(glow.enabled, isFalse);
+
+        final gesture = await tester
+            .startGesture(tester.getCenter(find.byType(GlassTextField)));
+        await tester.pump();
+        expect(
+          tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+          1.0,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(CupertinoIcons.clear),
+            warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(suffixTapped, isFalse);
+      },
+    );
+
+    testWidgets(
+      'onLineCountChanged reports line count changes when controller is null',
+      (tester) async {
+        final lineCounts = <int>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: GlassTextField(
+                  maxLines: null,
+                  minLines: 1,
+                  onLineCountChanged: lineCounts.add,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts, isNotEmpty);
+        expect(lineCounts.last, 1);
+
+        await tester.enterText(
+          find.byType(CupertinoTextField),
+          'line one\nline two\nline three',
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts.last, greaterThan(1));
+
+        await tester.enterText(find.byType(CupertinoTextField), 'single');
+        await tester.pumpAndSettle();
+        expect(lineCounts.last, 1);
+      },
+    );
+  });
 }

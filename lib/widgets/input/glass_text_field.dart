@@ -835,8 +835,10 @@ class _GlassTextFieldState extends State<GlassTextField> {
   /// test, including one that was disposed in between, so this is a no-op once
   /// the state is unmounted.
   void _setPressed(bool pressed) {
-    if (!mounted || _isPressed == pressed) return;
-    setState(() => _isPressed = pressed);
+    if (!mounted) return;
+    final effectivePressed = widget.enabled ? pressed : false;
+    if (_isPressed == effectivePressed) return;
+    setState(() => _isPressed = effectivePressed);
   }
 
   /// Wraps [child] in a [GlassGlow] sensor only when [interactionBehavior]
@@ -844,6 +846,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
   Widget _wrapWithGlow(Widget child, bool isDark) {
     if (!widget.interactionBehavior.hasGlow) return child;
     return GlassGlow(
+      enabled: widget.enabled,
       clipper: ShapeBorderClipper(shape: widget.shape),
       glowColor: widget.glowColor ??
           (isDark ? const Color(0x1FFFFFFF) : const Color(0x1F000000)),
@@ -916,6 +919,15 @@ class _GlassTextFieldState extends State<GlassTextField> {
     if (!identical(oldWidget.controller, widget.controller)) {
       _effectiveController?.removeListener(_onControllerChange);
       _initController();
+      if (widget.controller == null) {
+        _latestText = '';
+      }
+      if (widget.onLineCountChanged != null) {
+        _scheduleLineCountCheck();
+      }
+    } else if (oldWidget.onLineCountChanged == null &&
+        widget.onLineCountChanged != null) {
+      _scheduleLineCountCheck();
     }
     // If disabled, cancel any in-flight press so the spring always returns.
     if (!widget.enabled && _isPressed) {
@@ -944,6 +956,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
   // Tracking text + width is the minimal correct guard: size.width changing
   // means available wrapping space changed; text changing means content
   // changed. Either is enough to warrant a re-measurement.
+  String _latestText = '';
   String _lastMeasuredText = '';
   double _lastMeasuredWidth = 0.0;
   bool _lineCheckScheduled = false;
@@ -972,7 +985,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
     final size = renderBox.size;
     if (size.width <= 0) return;
 
-    final currentText = _effectiveController?.text ?? '';
+    final currentText = _effectiveController?.text ?? _latestText;
 
     // Guard: skip only when both text AND available width are unchanged.
     // We intentionally do NOT guard on size.height — a fixed outer height
@@ -1093,6 +1106,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
             showCursor: widget.showCursor,
             autofocus: widget.autofocus,
             onChanged: (value) {
+              _latestText = value;
               widget.onChanged?.call(value);
               _scheduleLineCountCheck();
             },
@@ -1157,11 +1171,12 @@ class _GlassTextFieldState extends State<GlassTextField> {
             Semantics(
               container: widget.onSuffixTap != null,
               button: widget.onSuffixTap != null ? true : null,
+              enabled: widget.onSuffixTap != null ? widget.enabled : null,
               label: widget.onSuffixTap != null
                   ? widget.suffixSemanticLabel
                   : null,
               child: GestureDetector(
-                onTap: widget.onSuffixTap,
+                onTap: widget.enabled ? widget.onSuffixTap : null,
                 child: widget.suffixIcon,
               ),
             ),
