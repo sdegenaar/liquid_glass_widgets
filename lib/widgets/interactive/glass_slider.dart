@@ -379,12 +379,48 @@ class _GlassSliderState extends State<GlassSlider>
 
   late final Listenable _thumbListenable;
 
+  static bool _isInteractive(GlassSlider slider) =>
+      slider.onChanged != null && slider.max > slider.min;
+
+  bool get _hasValidRange => widget.max > widget.min;
+
+  bool get _effectiveEnabled => _isInteractive(widget);
+
+  int? get _effectiveDivisions {
+    final divisions = widget.divisions;
+    return (divisions != null && divisions > 0) ? divisions : null;
+  }
+
+  double _sanitizeValue(double value) {
+    if (!_hasValidRange || value.isNaN) {
+      return widget.min;
+    }
+    return value.clamp(widget.min, widget.max);
+  }
+
+  double _normalizeValue(double value) {
+    if (!_hasValidRange || value.isNaN) {
+      return 0.0;
+    }
+    final normalized = (value - widget.min) / (widget.max - widget.min);
+    if (normalized.isNaN) {
+      return 0.0;
+    }
+    return normalized.clamp(0.0, 1.0);
+  }
+
   @override
   void didUpdateWidget(covariant GlassSlider oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.onChanged != null && widget.onChanged == null) {
-      // Disabled mid-drag: RawGestureDetector removes the drag recognizer
-      // without firing onCancel, so clear lifted state & GPU shader hold now.
+    final wasInteractive = _isInteractive(oldWidget);
+    final isInteractive = _isInteractive(widget);
+    if (wasInteractive && !isInteractive) {
+      // Disabled mid-drag (or range collapsed to max <= min):
+      // RawGestureDetector removes the drag recognizer without firing
+      // onCancel/onEnd, so clear lifted state & GPU shader hold now and
+      // deliver onChangeEnd after the frame so callers can safely setState.
+      final wasDragging = _isDragging;
+      final endValue = _dragValue ?? _sanitizeValue(widget.value);
       _isDragging = false;
       _dragValue = null;
       _scaleController.value = 0.0;
@@ -392,6 +428,13 @@ class _GlassSliderState extends State<GlassSlider>
       _jellyController.setValue(_jellyController.value);
       _isHovered.value = false;
       _isFocused.value = false;
+      if (wasDragging) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            widget.onChangeEnd?.call(endValue);
+          }
+        });
+      }
     }
   }
 
@@ -408,6 +451,7 @@ class _GlassSliderState extends State<GlassSlider>
   }
 
   double _normalizedToValue(double normalized) {
+    if (!_hasValidRange) return widget.min;
     return widget.min + (normalized * (widget.max - widget.min));
   }
 
@@ -419,7 +463,7 @@ class _GlassSliderState extends State<GlassSlider>
 
   void _handleDragDown(DragDownDetails details) {
     // Instant visual response on touch down (iOS 26)
-    if (_isDragging) return;
+    if (_isDragging || !_effectiveEnabled) return;
 
     setState(() {
       _isDragging = true;
@@ -431,17 +475,18 @@ class _GlassSliderState extends State<GlassSlider>
 
   void _handleDragStart(DragStartDetails details) {
     // Only call onChangeStart once per interaction
-    widget.onChangeStart?.call(widget.value);
+    widget.onChangeStart?.call(_sanitizeValue(widget.value));
   }
 
   void _handleDragUpdate(
       DragUpdateDetails details, BoxConstraints constraints) {
+    if (!_effectiveEnabled) return;
     final box = context.findRenderObject()! as RenderBox;
     final localPosition = box.globalToLocal(details.globalPosition);
 
     // Calculate normalized position (0-1)
     final trackWidth = constraints.maxWidth - (widget.thumbRadius * 2);
-    if (trackWidth <= 0) return;
+    if (trackWidth <= 0 || !trackWidth.isFinite) return;
     final isRtl = Directionality.of(context) == TextDirection.rtl;
     final rawNormalizedX =
         ((localPosition.dx - widget.thumbRadius) / trackWidth).clamp(0.0, 1.0);
@@ -455,16 +500,19 @@ class _GlassSliderState extends State<GlassSlider>
     // Convert to value
     var newValue = _normalizedToValue(normalizedX);
 
-    // Snap to divisions if provided
-    if (widget.divisions != null) {
-      final stepSize = (widget.max - widget.min) / widget.divisions!;
-      newValue =
-          ((newValue - widget.min) / stepSize).round() * stepSize + widget.min;
-      newValue = newValue.clamp(widget.min, widget.max);
+    // Snap to divisions if provided and positive
+    final divisions = _effectiveDivisions;
+    if (divisions != null) {
+      final stepSize = (widget.max - widget.min) / divisions;
+      if (stepSize > 0 && stepSize.isFinite) {
+        newValue = ((newValue - widget.min) / stepSize).round() * stepSize +
+            widget.min;
+        newValue = newValue.clamp(widget.min, widget.max);
 
-      // Haptic feedback on division change
-      if (_dragValue != null && newValue != _dragValue) {
-        unawaited(HapticFeedback.selectionClick());
+        // Haptic feedback on division change
+        if (_dragValue != null && newValue != _dragValue) {
+          unawaited(HapticFeedback.selectionClick());
+        }
       }
     }
 
@@ -476,9 +524,10 @@ class _GlassSliderState extends State<GlassSlider>
   }
 
   void _handleDragEnd(DragEndDetails details) {
+    if (!_isDragging) return;
     // The value the drag last reported, which the slider may not have been
     // rebuilt with yet: the last move and the lift can arrive in one frame.
-    final endValue = _dragValue ?? widget.value;
+    final endValue = _dragValue ?? _sanitizeValue(widget.value);
     _cleanupDrag();
     widget.onChangeEnd?.call(endValue);
   }
@@ -510,9 +559,11 @@ class _GlassSliderState extends State<GlassSlider>
   /// change and the end, as Flutter's Slider does for a screen-reader or
   /// keyboard adjustment.
   void _adjustTo(double newValue) {
-    widget.onChangeStart?.call(widget.value);
-    widget.onChanged?.call(newValue);
-    widget.onChangeEnd?.call(newValue);
+    if (!_effectiveEnabled) return;
+    final clamped = _sanitizeValue(newValue);
+    widget.onChangeStart?.call(_sanitizeValue(widget.value));
+    widget.onChanged?.call(clamped);
+    widget.onChangeEnd?.call(clamped);
   }
 
   // Cache effectiveQuality at state level to make it accessible in _buildThumbGlass
@@ -527,12 +578,12 @@ class _GlassSliderState extends State<GlassSlider>
       fallback: GlassThemeHelpers.nativeStyleQuality(context),
     );
 
-    final effectiveValue = _dragValue ?? widget.value;
-    final normalizedValue =
-        ((effectiveValue - widget.min) / (widget.max - widget.min))
-            .clamp(0.0, 1.0);
+    final hasValidRange = _hasValidRange;
+    final effectiveEnabled = _effectiveEnabled;
+    final isDisabled = !effectiveEnabled;
 
-    final isDisabled = widget.onChanged == null;
+    final effectiveValue = _sanitizeValue(_dragValue ?? widget.value);
+    final normalizedValue = _normalizeValue(effectiveValue);
 
     // Performance: Cache color calculations - these allocate on every build
     final brightness = GlassTheme.brightnessOf(context);
@@ -551,24 +602,23 @@ class _GlassSliderState extends State<GlassSlider>
         final thumbPosition = widget.thumbRadius +
             (trackWidth * (isRtl ? 1.0 - normalizedValue : normalizedValue));
 
-        final step = (widget.max - widget.min) / (widget.divisions ?? 10);
+        final baseValue = _sanitizeValue(widget.value);
+        final step = hasValidRange
+            ? (widget.max - widget.min) / (_effectiveDivisions ?? 10)
+            : 0.0;
         final increasedValue =
-            (widget.value + step).clamp(widget.min, widget.max);
+            hasValidRange ? _sanitizeValue(baseValue + step) : widget.min;
         final decreasedValue =
-            (widget.value - step).clamp(widget.min, widget.max);
+            hasValidRange ? _sanitizeValue(baseValue - step) : widget.min;
 
-        final normalizedIncreased =
-            ((increasedValue - widget.min) / (widget.max - widget.min))
-                .clamp(0.0, 1.0);
-        final normalizedDecreased =
-            ((decreasedValue - widget.min) / (widget.max - widget.min))
-                .clamp(0.0, 1.0);
+        final normalizedIncreased = _normalizeValue(increasedValue);
+        final normalizedDecreased = _normalizeValue(decreasedValue);
 
         final thumbHeight = widget.thumbRadius * 1.6;
         final thumbWidth = thumbHeight * (37.0 / 24.0);
 
         return GlassFocusRegion(
-          enabled: widget.onChanged != null,
+          enabled: effectiveEnabled,
           focusNode: widget.focusNode,
           autofocus: widget.autofocus,
           semanticLabel: widget.label,
@@ -579,9 +629,9 @@ class _GlassSliderState extends State<GlassSlider>
           semanticDecreasedValue:
               _semanticValue(decreasedValue, normalizedDecreased),
           semanticOnIncrease:
-              widget.onChanged != null ? () => _adjustTo(increasedValue) : null,
+              effectiveEnabled ? () => _adjustTo(increasedValue) : null,
           semanticOnDecrease:
-              widget.onChanged != null ? () => _adjustTo(decreasedValue) : null,
+              effectiveEnabled ? () => _adjustTo(decreasedValue) : null,
           shape: const StadiumBorder(),
           isFocusedNotifier: _isFocused,
           isHoveredNotifier: _isHovered,
@@ -589,9 +639,9 @@ class _GlassSliderState extends State<GlassSlider>
           onKeyboardActivate: null,
           // One step per arrow key, reported as one adjustment.
           onKeyboardIncrease:
-              widget.onChanged != null ? () => _adjustTo(increasedValue) : null,
+              effectiveEnabled ? () => _adjustTo(increasedValue) : null,
           onKeyboardDecrease:
-              widget.onChanged != null ? () => _adjustTo(decreasedValue) : null,
+              effectiveEnabled ? () => _adjustTo(decreasedValue) : null,
           child: RepaintBoundary(
             child: Opacity(
               opacity: isDisabled ? 0.5 : 1.0,

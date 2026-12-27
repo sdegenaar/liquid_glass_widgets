@@ -637,5 +637,326 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
     });
+
+    group('mid-drag disable & degenerate bounds guards', () {
+      testWidgets(
+          'disabling mid-drag emits onChangeEnd once with last dragged value',
+          (tester) async {
+        var value = 0.5;
+        var enabled = true;
+        double? lastChanged;
+        double? committedValue;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassSlider(
+                      value: value,
+                      onChanged: enabled
+                          ? (next) {
+                              lastChanged = next;
+                              setState(() => value = next);
+                            }
+                          : null,
+                      onChangeEnd: (endValue) {
+                        endValues.add(endValue);
+                        // Safe to call setState inside onChangeEnd even when
+                        // delivered from a mid-drag disable rebuild.
+                        setState(() => committedValue = endValue);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(GlassSlider)),
+        );
+        await gesture.moveBy(const Offset(60, 0));
+        await tester.pump();
+        expect(lastChanged, isNotNull);
+        expect(lastChanged!, greaterThan(0.5));
+        expect(endValues, isEmpty);
+
+        // Disable while pointer is still down.
+        updateHost(() => enabled = false);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(endValues, equals(<double>[lastChanged!]));
+        expect(committedValue, equals(lastChanged));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          'collapsing range (max <= min) mid-drag emits onChangeEnd once',
+          (tester) async {
+        var value = 0.5;
+        var max = 1.0;
+        double? lastChanged;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassSlider(
+                      value: value,
+                      min: 0.0,
+                      max: max,
+                      onChanged: (next) {
+                        lastChanged = next;
+                        setState(() => value = next);
+                      },
+                      onChangeEnd: endValues.add,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(GlassSlider)),
+        );
+        await gesture.moveBy(const Offset(60, 0));
+        await tester.pump();
+        expect(lastChanged, isNotNull);
+        expect(endValues, isEmpty);
+
+        // Collapse range to degenerate max == min while dragging.
+        updateHost(() => max = 0.0);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(endValues, equals(<double>[lastChanged!]));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          'min == max renders at 0% without NaN, disables interaction, and '
+          'passes min to semanticFormatterCallback', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final formattedInputs = <double>[];
+          var changedCount = 0;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSlider(
+                    value: 0.0,
+                    min: 0.0,
+                    max: 0.0,
+                    label: 'Zero Range',
+                    onChanged: (_) => changedCount++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final zeroNode = tester.getSemantics(find.byType(GlassFocusRegion));
+          expect(zeroNode.value, '0%');
+          expect(zeroNode.increasedValue, '0%');
+          expect(zeroNode.decreasedValue, '0%');
+          // ignore: deprecated_member_use
+          expect(zeroNode.hasFlag(SemanticsFlag.isEnabled), isFalse);
+
+          await tester.drag(find.byType(GlassSlider), const Offset(80, 0));
+          await tester.pumpAndSettle();
+          expect(changedCount, 0);
+
+          // Non-zero collapsed range (min == max == 5) with formatter.
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSlider(
+                    value: 8.0,
+                    min: 5.0,
+                    max: 5.0,
+                    label: 'Fixed Range',
+                    onChanged: (_) => changedCount++,
+                    semanticFormatterCallback: (v) {
+                      formattedInputs.add(v);
+                      return '${v.toStringAsFixed(1)}x';
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final fixedNode = tester.getSemantics(find.byType(GlassFocusRegion));
+          expect(fixedNode.value, '5.0x');
+          expect(fixedNode.increasedValue, '5.0x');
+          expect(fixedNode.decreasedValue, '5.0x');
+          expect(formattedInputs, everyElement(5.0));
+          // ignore: deprecated_member_use
+          expect(fixedNode.hasFlag(SemanticsFlag.isEnabled), isFalse);
+
+          // Inverted range (min > max) must not throw ArgumentError.
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSlider(
+                    value: 7.0,
+                    min: 10.0,
+                    max: 5.0,
+                    label: 'Inverted Range',
+                    onChanged: (_) => changedCount++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final invertedNode =
+              tester.getSemantics(find.byType(GlassFocusRegion));
+          expect(invertedNode.value, '0%');
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      });
+
+      testWidgets('NaN and out-of-range values are sanitized safely',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSlider(
+                    value: double.nan,
+                    min: 2.0,
+                    max: 10.0,
+                    label: 'NaN Slider',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final nanNode = tester.getSemantics(find.byType(GlassFocusRegion));
+          expect(nanNode.value, '0%');
+          expect(nanNode.increasedValue, '10%');
+          expect(nanNode.decreasedValue, '0%');
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSlider(
+                    value: 25.0,
+                    min: 0.0,
+                    max: 10.0,
+                    label: 'Clamped High',
+                    onChanged: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final highNode = tester.getSemantics(find.byType(GlassFocusRegion));
+          expect(highNode.value, '100%');
+          expect(tester.takeException(), isNull);
+        } finally {
+          handle.dispose();
+        }
+      });
+
+      testWidgets('divisions <= 0 behaves as continuous and never emits NaN',
+          (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          for (final invalidDivisions in [0, -4]) {
+            final reported = <double>[];
+            var value = 0.5;
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: Center(
+                  child: SizedBox(
+                    width: 300,
+                    child: StatefulBuilder(
+                      builder: (context, setState) {
+                        return GlassSlider(
+                          value: value,
+                          min: 0.0,
+                          max: 1.0,
+                          divisions: invalidDivisions,
+                          label: 'Divisions $invalidDivisions',
+                          onChanged: (next) {
+                            reported.add(next);
+                            setState(() => value = next);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            final node = tester.getSemantics(find.byType(GlassFocusRegion));
+            expect(node.value, '50%');
+            expect(node.increasedValue, '60%');
+            expect(node.decreasedValue, '40%');
+
+            await tester.drag(find.byType(GlassSlider), const Offset(60, 0));
+            await tester.pumpAndSettle();
+
+            expect(reported, isNotEmpty);
+            for (final v in reported) {
+              expect(v.isNaN, isFalse);
+              expect(v.isFinite, isTrue);
+              expect(v, inInclusiveRange(0.0, 1.0));
+            }
+            expect(reported.last, greaterThan(0.5));
+            expect(tester.takeException(), isNull);
+          }
+        } finally {
+          handle.dispose();
+        }
+      });
+    });
   });
 }
