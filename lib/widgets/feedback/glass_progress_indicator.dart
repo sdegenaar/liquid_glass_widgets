@@ -7,6 +7,7 @@ import '../../theme/glass_theme_data.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
+import '../shared/glass_accessibility_scope.dart';
 
 /// A glass morphism progress indicator following Apple's iOS 26 Liquid Glass
 /// design patterns.
@@ -232,6 +233,35 @@ class GlassProgressIndicator extends StatefulWidget {
 class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
     with SingleTickerProviderStateMixin {
   late AnimationController _controller;
+  bool _reduceMotion = false;
+  bool _dependenciesInitialized = false;
+
+  double? get _normalizedValue {
+    final value = widget.value;
+    if (value == null) return null;
+    if (value.isNaN) return 0.0;
+    return value.clamp(0.0, 1.0);
+  }
+
+  void _syncAnimation() {
+    if (widget.value == null && !_reduceMotion) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+      return;
+    }
+
+    if (_controller.isAnimating) {
+      _controller.stop();
+    }
+    if (widget.value != null) {
+      _controller.value = 0.0;
+    } else if (_reduceMotion) {
+      // Hold indeterminate indicator at a visible resting position (midpoint
+      // centers the linear bar inside the track and shows the circular arc).
+      _controller.value = 0.5;
+    }
+  }
 
   @override
   void initState() {
@@ -240,10 +270,17 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
       duration: const Duration(milliseconds: 1000), // iOS 26: 1.0s rotation
       vsync: this,
     );
+  }
 
-    // Start animation only if indeterminate
-    if (widget.value == null) {
-      _controller.repeat();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion ||
+        MediaQuery.disableAnimationsOf(context);
+    if (!_dependenciesInitialized || reduceMotion != _reduceMotion) {
+      _dependenciesInitialized = true;
+      _reduceMotion = reduceMotion;
+      _syncAnimation();
     }
   }
 
@@ -252,13 +289,8 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
     super.didUpdateWidget(oldWidget);
 
     // Handle indeterminate ↔ determinate transitions
-    if (widget.value == null && oldWidget.value != null) {
-      // Switched to indeterminate
-      _controller.repeat();
-    } else if (widget.value != null && oldWidget.value == null) {
-      // Switched to determinate
-      _controller.stop();
-      _controller.value = 0.0;
+    if ((widget.value == null) != (oldWidget.value == null)) {
+      _syncAnimation();
     }
   }
 
@@ -270,29 +302,40 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
 
   @override
   Widget build(BuildContext context) {
-    // Resolve colors from theme if not explicitly provided
+    // Resolve colors from theme if not explicitly provided, resolving any
+    // CupertinoDynamicColor against the active brightness/contrast.
     final themeData = GlassThemeData.of(context);
-    final effectiveColor = widget.color ??
+    final rawColor = widget.color ??
         themeData.glowColorsFor(context).primary ??
-        CupertinoColors.activeBlue.resolveFrom(
-            context); // iOS system blue (adaptive: 007AFF light / 0A84FF dark)
-    final effectiveBackgroundColor =
-        widget.backgroundColor ?? const Color(0x26FFFFFF); // 15% white
+        CupertinoColors.activeBlue;
+    final effectiveColor = CupertinoDynamicColor.resolve(rawColor, context);
+    final effectiveBackgroundColor = CupertinoDynamicColor.resolve(
+      widget.backgroundColor ?? const Color(0x26FFFFFF),
+      context,
+    );
+    final normalizedValue = _normalizedValue;
 
     final indicator = widget._type == _ProgressIndicatorType.circular
-        ? _buildCircular(effectiveColor, effectiveBackgroundColor)
-        : _buildLinear(effectiveColor, effectiveBackgroundColor);
+        ? _buildCircular(
+            normalizedValue,
+            effectiveColor,
+            effectiveBackgroundColor,
+          )
+        : _buildLinear(
+            normalizedValue,
+            effectiveColor,
+            effectiveBackgroundColor,
+          );
 
-    // Semantics: determinate → percentage value; indeterminate → "Loading"
+    // Semantics: determinate → percentage value; indeterminate → null
     // Matches iOS ProgressView VoiceOver behaviour.
-    final valueStr = widget.value != null
-        ? '${(widget.value!.clamp(0.0, 1.0) * 100).round()}%'
-        : null;
+    final valueStr =
+        normalizedValue != null ? '${(normalizedValue * 100).round()}%' : null;
     final semanticWidget = Semantics(
       label: widget.semanticLabel ?? 'Progress',
       value: valueStr,
       // liveRegion so dynamic changes are announced without needing focus
-      liveRegion: widget.value != null,
+      liveRegion: normalizedValue != null,
       child: indicator,
     );
 
@@ -316,7 +359,7 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
     return semanticWidget;
   }
 
-  Widget _buildCircular(Color color, Color backgroundColor) {
+  Widget _buildCircular(double? value, Color color, Color backgroundColor) {
     final size = widget.size ?? 20.0;
     final strokeWidth = widget.strokeWidth ?? 2.5;
 
@@ -328,7 +371,7 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
         builder: (context, child) {
           return CustomPaint(
             painter: _CircularProgressPainter(
-              value: widget.value,
+              value: value,
               color: color,
               backgroundColor: backgroundColor,
               strokeWidth: strokeWidth,
@@ -340,7 +383,7 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
     );
   }
 
-  Widget _buildLinear(Color color, Color backgroundColor) {
+  Widget _buildLinear(double? value, Color color, Color backgroundColor) {
     final height = widget.height ?? 4.0;
     final minWidth = widget.minWidth ?? 200.0;
 
@@ -355,7 +398,7 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
         builder: (context, child) {
           return CustomPaint(
             painter: _LinearProgressPainter(
-              value: widget.value,
+              value: value,
               color: color,
               backgroundColor: backgroundColor,
               animation: _controller.value,
@@ -433,7 +476,8 @@ class _CircularProgressPainter extends CustomPainter {
     } else {
       // Determinate: progress ring
       final startAngle = -math.pi / 2; // Start at top
-      final sweepAngle = 2 * math.pi * value!.clamp(0.0, 1.0);
+      final clamped = value!.isNaN ? 0.0 : value!.clamp(0.0, 1.0);
+      final sweepAngle = 2 * math.pi * clamped;
 
       if (sweepAngle > 0) {
         canvas.drawArc(rect, startAngle, sweepAngle, false, glowPaint);
@@ -505,7 +549,8 @@ class _LinearProgressPainter extends CustomPainter {
           : position;
     } else {
       // Determinate: fill from left (or right in RTL)
-      progressWidth = width * value!.clamp(0.0, 1.0);
+      final clamped = value!.isNaN ? 0.0 : value!.clamp(0.0, 1.0);
+      progressWidth = width * clamped;
       progressX =
           textDirection == TextDirection.rtl ? width - progressWidth : 0;
     }

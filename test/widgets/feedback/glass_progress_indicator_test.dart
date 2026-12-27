@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -553,5 +554,181 @@ void main() {
         reason: 'semanticLabel must work for circular variant too',
       );
     });
+  });
+
+  group('GlassProgressIndicator NaN, dynamic color, and Reduce Motion guards',
+      () {
+    testWidgets(
+      'value: double.nan announces 0% and paints 0 for circular and linear',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          await tester.pumpWidget(
+            const MaterialApp(
+              home: Scaffold(
+                body: AdaptiveLiquidGlassLayer(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GlassProgressIndicator.circular(
+                        value: double.nan,
+                        semanticLabel: 'Circular NaN',
+                      ),
+                      GlassProgressIndicator.linear(
+                        value: double.nan,
+                        semanticLabel: 'Linear NaN',
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+
+          expect(
+            tester.getSemantics(find.bySemanticsLabel('Circular NaN')).value,
+            equals('0%'),
+          );
+          expect(
+            tester.getSemantics(find.bySemanticsLabel('Linear NaN')).value,
+            equals('0%'),
+          );
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'resolves CupertinoDynamicColor differently in light vs dark mode',
+      (tester) async {
+        const dynamicColor = CupertinoDynamicColor.withBrightness(
+          color: Color(0xFF112233),
+          darkColor: Color(0xFFAABBCC),
+        );
+        const dynamicTrack = CupertinoDynamicColor.withBrightness(
+          color: Color(0xFF445566),
+          darkColor: Color(0xFFDDEEFF),
+        );
+
+        Future<void> pumpWithBrightness(Brightness brightness) async {
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: CupertinoThemeData(brightness: brightness),
+              home: const CupertinoPageScaffold(
+                child: Center(
+                  child: AdaptiveLiquidGlassLayer(
+                    child: GlassProgressIndicator.linear(
+                      value: 0.5,
+                      color: dynamicColor,
+                      backgroundColor: dynamicTrack,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+        }
+
+        await pumpWithBrightness(Brightness.light);
+        final lightPaint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(GlassProgressIndicator),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        final dynamic lightPainter = lightPaint.painter;
+        expect((lightPainter.color as Color).toARGB32(), equals(0xFF112233));
+        expect(
+          (lightPainter.backgroundColor as Color).toARGB32(),
+          equals(0xFF445566),
+        );
+
+        await pumpWithBrightness(Brightness.dark);
+        final darkPaint = tester.widget<CustomPaint>(
+          find.descendant(
+            of: find.byType(GlassProgressIndicator),
+            matching: find.byType(CustomPaint),
+          ),
+        );
+        final dynamic darkPainter = darkPaint.painter;
+        expect((darkPainter.color as Color).toARGB32(), equals(0xFFAABBCC));
+        expect(
+          (darkPainter.backgroundColor as Color).toARGB32(),
+          equals(0xFFDDEEFF),
+        );
+      },
+    );
+
+    testWidgets(
+      'indeterminate indicators stop animating under Reduce Motion and settle',
+      (tester) async {
+        final reduceMotion = ValueNotifier<bool>(true);
+        addTearDown(reduceMotion.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: reduceMotion,
+                builder: (_, reduced, __) => GlassAccessibilityScope(
+                  reduceMotion: reduced,
+                  child: const AdaptiveLiquidGlassLayer(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        GlassProgressIndicator.circular(),
+                        SizedBox(height: 12),
+                        GlassProgressIndicator.linear(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Must settle cleanly (not time out on an infinite repeat controller).
+        await tester.pumpAndSettle();
+        expect(find.byType(GlassProgressIndicator), findsNWidgets(2));
+
+        // Turning Reduce Motion off resumes indeterminate animation.
+        reduceMotion.value = false;
+        await tester.pump();
+        final dynamic beforePainter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(GlassProgressIndicator),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter;
+        final double rotationBefore = beforePainter.rotation as double;
+
+        await tester.pump(const Duration(milliseconds: 250));
+        final dynamic afterPainter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(GlassProgressIndicator),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter;
+        final double rotationAfter = afterPainter.rotation as double;
+        expect(rotationAfter, isNot(equals(rotationBefore)));
+
+        // Turning Reduce Motion back on stops animation and settles again.
+        reduceMotion.value = true;
+        await tester.pumpAndSettle();
+      },
+    );
   });
 }

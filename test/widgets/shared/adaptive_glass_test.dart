@@ -605,5 +605,42 @@ void main() {
 
       expect(retrievedStyle, GlassSurfaceStyle.solid);
     });
+
+    testWidgets(
+      'AdaptiveGlass.grouped inside GlassIsolationScope preserves inherited settings',
+      (tester) async {
+        const customSettings = LiquidGlassSettings(
+          thickness: 42,
+          blur: 9,
+          glassColor: Color(0x44FF00AA),
+          lightIntensity: 0.75,
+        );
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: InheritedLiquidGlass(
+              settings: customSettings,
+              quality: GlassQuality.premium,
+              child: GlassIsolationScope(
+                isolated: true,
+                child: AdaptiveGlass.grouped(
+                  shape: _shape,
+                  quality: GlassQuality.premium,
+                  child: const SizedBox(
+                    width: 80,
+                    height: 40,
+                    child: Text('isolated_grouped'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('isolated_grouped'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

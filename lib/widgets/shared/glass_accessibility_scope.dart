@@ -156,11 +156,12 @@ class GlassAccessibilityData {
 /// glass widgets below it in the widget tree.
 ///
 /// See the file-level documentation for full usage details.
-class GlassAccessibilityScope extends StatelessWidget {
+class GlassAccessibilityScope extends StatefulWidget {
   /// Creates a [GlassAccessibilityScope].
   ///
   /// [reduceMotion] and [reduceTransparency] are optional overrides.
-  /// When null (the default), the scope reads the values from [MediaQuery].
+  /// When null (the default), the scope reads the values from [MediaQuery] and
+  /// platform [AccessibilityFeatures].
   const GlassAccessibilityScope({
     required this.child,
     this.reduceMotion,
@@ -170,7 +171,8 @@ class GlassAccessibilityScope extends StatelessWidget {
 
   /// Override for the reduce-motion preference.
   ///
-  /// When null, the value is sourced from [MediaQuery.disableAnimationsOf].
+  /// When null, the value is sourced from [MediaQuery.disableAnimationsOf] and
+  /// `platformDispatcher.accessibilityFeatures.reduceMotion`.
   final bool? reduceMotion;
 
   /// Override for the reduce-transparency preference.
@@ -182,16 +184,42 @@ class GlassAccessibilityScope extends StatelessWidget {
   final Widget child;
 
   @override
+  State<GlassAccessibilityScope> createState() =>
+      _GlassAccessibilityScopeState();
+}
+
+class _GlassAccessibilityScopeState extends State<GlassAccessibilityScope>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAccessibilityFeatures() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final data = GlassAccessibilityData(
-      reduceMotion: reduceMotion ?? _systemReduceMotion(context),
+      reduceMotion: widget.reduceMotion ?? _systemReduceMotion(context),
       reduceTransparency:
-          reduceTransparency ?? MediaQuery.highContrastOf(context),
+          widget.reduceTransparency ?? MediaQuery.highContrastOf(context),
     );
 
     return _InheritedGlassAccessibility(
       data: data,
-      child: child,
+      child: widget.child,
     );
   }
 }

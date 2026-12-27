@@ -122,5 +122,34 @@ void main() {
           GlassThemeSettings.lerp(a, const GlassThemeSettings(), 0.7)!;
       expect(stepped.shadow, isNull);
     });
+
+    test(
+        'applyTo preserves bodyMode, platformViewMode, and internal base fields',
+        () {
+      const base = LiquidGlassSettings(
+        thickness: 24.0,
+        blur: 6.0,
+        bodyMode: GlassBodyMode.clear,
+        platformViewMode: PlatformViewGlassMode.passthrough,
+        backerColor: Color(0x59000000),
+        platformViewFallbackColor: Color(0xFF111111),
+      );
+
+      const override = GlassThemeSettings(thickness: 36.0);
+      final merged = override.applyTo(base);
+
+      expect(merged.thickness, equals(36.0));
+      expect(merged.blur, equals(6.0));
+      expect(merged.bodyMode, equals(GlassBodyMode.clear));
+      expect(
+        merged.platformViewMode,
+        equals(PlatformViewGlassMode.passthrough),
+      );
+      expect(merged.backerColor, equals(const Color(0x59000000)));
+      expect(
+        merged.platformViewFallbackColor,
+        equals(const Color(0xFF111111)),
+      );
+    });
   });
 }

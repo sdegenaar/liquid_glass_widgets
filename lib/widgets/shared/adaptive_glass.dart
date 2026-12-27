@@ -230,11 +230,12 @@ class AdaptiveGlass extends StatelessWidget {
     final bool hasExplicitTint = settings.glassColor.a > 0;
     final bool useExplicitSettings =
         useOwnLayer || hasExplicitBodyMode || hasExplicitTint;
+    final resolvedSettings = (!useExplicitSettings && inherited != null)
+        ? inherited.settings
+        : settings;
     final baseSettings = GlassMaterializeScope.resolveSettings(
       context,
-      (!useExplicitSettings && inherited != null)
-          ? inherited.settings
-          : settings,
+      resolvedSettings,
     );
 
     // The content channel fades and blurs the child on the tiers that render
@@ -494,7 +495,7 @@ class AdaptiveGlass extends StatelessWidget {
 
       Widget premium = LiquidGlass.withOwnLayer(
         shape: shape,
-        settings: settings,
+        settings: resolvedSettings,
         shadows: shadows,
         clipBehavior: clipBehavior,
         clipExpansion: clipExpansion,
