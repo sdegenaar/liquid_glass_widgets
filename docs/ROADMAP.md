@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-24 (v1.33.0)
+> Last updated: 2026-12-27 (v1.34.0)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -9,7 +9,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 
 ---
 
-## Current Status (1.33.0)
+## Current Status (1.34.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
@@ -59,6 +59,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | `AdaptiveGlass.cutout`, `GlassAppBar.scrollController`, half-res & clipped `ProgressiveBlur`, leak fixes & flagship README overhaul | ✅ Done (1.32.0) | GPU SDF smooth boolean `AdaptiveGlass.cutout` + blended silhouette frost/blur clipping (`#681`, `#683`), `GlassAppBar.scrollController` & overlay scroll isolation (`#676`, `#682`), adaptive minimal-quality blur degradation (`#674`, `#675`), half-resolution & off-strip `ProgressiveBlur` (`#678`–`#680`, `#688`), pinned cluster & sheet slide-curve leak fixes (`#689`, `#690`), `GlassMorphTrigger` grouped-glass hiding (`#686`), first-tap keyboard focus fix (`#684`, `#687`), Android GLES upright lifted tabs (`#677`), `GlassTabBarTrailingButton` semantics (`#685`), and unified Wanderlust / Alabaster Dunes / Retina README refresh (`#691`) |
 | iOS 26/27 optics calibration, Dark frost pass removal, refresh-rate recovery & fork compatibility | ✅ Done (1.32.1) | Live UIKit calibration for iOS 26 clarity/dome (`#698`), iOS 27 regular & clear rim refraction (`#694`, `#695`), single-pass iOS 27 Dark frost (`#696`), `GlassAdaptiveScope` refresh-rate state preservation (`#700`, `#701`), and `TargetPlatform`-fork-safe `GlassTextMagnifier` (`#697`, `#699`) |
 | Custom `GlassBarItem.menu(child:)`, adaptive scroll-edge blur shedding & full-package zero-leak audit | ✅ Done (1.33.0) | `GlassBarItem.menu(child:)` intrinsic custom triggers (`#709`, `#710`), `GlassAdaptiveScope` `.blur` → `.soft` priority shedding (`#702`, `#703`), 4-batch full-library memory/GPU/lifecycle leak fixes (`#704`–`#707`), global opt-out `LeakTesting`, zero-warning `dart doc` + format CI gates, stress/accessibility matrices, `GlassDatePicker.compact` AX5 Dynamic Type fix & Impeller memory soak test (`#708`) |
+| Full control pass-through parity, Takt Braun showcase & Dark/Light macro README visuals | ✅ Done (1.34.0) | All Flutter 3.41+ non-decoration `CupertinoTextField` parameters across `GlassTextField` / `.search` / `GlassTextArea` / `GlassPasswordField` / `GlassSearchBar` / `GlassTabBar.searchable` (`#714`, `#715`), full `CustomScrollView` / `SliverReorderableList` & `CupertinoDatePicker` pass-through + year-bounded `_MonthYearWheel` and pre-1900 paging fix (`#716`), `GlassTabBar.minimizable` pre-layout `ScrollController` swap fix, standalone Takt Braun Timer & Routines showcase app, and refreshed hero & Dark/Light macro tab bar reels (`#713`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
