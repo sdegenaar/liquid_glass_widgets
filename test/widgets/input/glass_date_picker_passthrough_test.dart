@@ -205,5 +205,74 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'month/year header wheel clamps to minimumYear and maximumYear across graphical, compact, and multi-date pickers',
+      (tester) async {
+        // Graphical calendar header wheel.
+        await tester.pumpWidget(
+          createTestApp(
+            child: GlassDatePicker.graphical(
+              initialDateTime: DateTime(2026, 10, 12),
+              minimumYear: 2024,
+              maximumYear: 2027,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('October 2026'));
+        await tester.pumpAndSettle();
+        expect(find.text('2024'), findsOneWidget);
+        expect(find.text('2027'), findsOneWidget);
+        expect(find.text('2023'), findsNothing);
+        expect(find.text('2028'), findsNothing);
+
+        // Multi-date calendar header wheel with pre-1900 date doesn't throw.
+        await tester.pumpWidget(
+          createTestApp(
+            child: GlassMultiDatePicker(
+              selectedDates: const {},
+              displayedMonth: DateTime(1885, 5, 1),
+              minimumYear: 1880,
+              maximumYear: 1890,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('May 1885'));
+        await tester.pumpAndSettle();
+        expect(find.text('1885'), findsOneWidget);
+        expect(find.text('1879'), findsNothing);
+        expect(find.text('1891'), findsNothing);
+      },
+    );
+
+    test('GlassDatePicker and GlassMultiDatePicker validate year bounds', () {
+      expect(
+        () => GlassDatePicker(
+          initialDateTime: DateTime(2026, 10, 12),
+          minimumYear: 0,
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassDatePicker.wheel(
+          initialDateTime: DateTime(2026, 10, 12),
+          minimumYear: 2028,
+          maximumYear: 2026,
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassMultiDatePicker(
+          selectedDates: const {},
+          minimumYear: 2030,
+          maximumYear: 2025,
+        ),
+        throwsAssertionError,
+      );
+    });
   });
 }

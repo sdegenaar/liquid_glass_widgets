@@ -83,7 +83,12 @@ class GlassDatePicker extends StatefulWidget {
     this.quality,
     this.surfaceStyle = GlassSurfaceStyle.glass,
   })  : assert(monthNames == null || monthNames.length == 12),
-        assert(weekdayNames == null || weekdayNames.length == 7);
+        assert(weekdayNames == null || weekdayNames.length == 7),
+        assert(minimumYear >= 1, 'minimumYear must be >= 1.'),
+        assert(
+          maximumYear == null || maximumYear >= minimumYear,
+          'maximumYear must be >= minimumYear.',
+        );
 
   /// Creates a compact pill-styled [GlassDatePicker].
   const GlassDatePicker.compact({
@@ -116,7 +121,12 @@ class GlassDatePicker extends StatefulWidget {
     this.surfaceStyle = GlassSurfaceStyle.glass,
   })  : style = GlassDatePickerStyle.compact,
         assert(monthNames == null || monthNames.length == 12),
-        assert(weekdayNames == null || weekdayNames.length == 7);
+        assert(weekdayNames == null || weekdayNames.length == 7),
+        assert(minimumYear >= 1, 'minimumYear must be >= 1.'),
+        assert(
+          maximumYear == null || maximumYear >= minimumYear,
+          'maximumYear must be >= minimumYear.',
+        );
 
   /// Creates an inline graphical calendar-styled [GlassDatePicker].
   const GlassDatePicker.graphical({
@@ -149,7 +159,12 @@ class GlassDatePicker extends StatefulWidget {
     this.surfaceStyle = GlassSurfaceStyle.glass,
   })  : style = GlassDatePickerStyle.graphical,
         assert(monthNames == null || monthNames.length == 12),
-        assert(weekdayNames == null || weekdayNames.length == 7);
+        assert(weekdayNames == null || weekdayNames.length == 7),
+        assert(minimumYear >= 1, 'minimumYear must be >= 1.'),
+        assert(
+          maximumYear == null || maximumYear >= minimumYear,
+          'maximumYear must be >= minimumYear.',
+        );
 
   /// Creates a wheel-styled [GlassDatePicker] using Cupertino wheels in liquid glass.
   const GlassDatePicker.wheel({
@@ -182,7 +197,12 @@ class GlassDatePicker extends StatefulWidget {
     this.surfaceStyle = GlassSurfaceStyle.glass,
   })  : style = GlassDatePickerStyle.wheel,
         assert(monthNames == null || monthNames.length == 12),
-        assert(weekdayNames == null || weekdayNames.length == 7);
+        assert(weekdayNames == null || weekdayNames.length == 7),
+        assert(minimumYear >= 1, 'minimumYear must be >= 1.'),
+        assert(
+          maximumYear == null || maximumYear >= minimumYear,
+          'maximumYear must be >= minimumYear.',
+        );
 
   /// The initially selected date and time.
   final DateTime initialDateTime;
@@ -314,8 +334,8 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   bool? _activeCompactIsTime;
   final GlobalKey _compactRowKey = GlobalKey();
 
-  static int _monthToPage(DateTime m) => (m.year - 1900) * 12 + (m.month - 1);
-  static DateTime _pageToMonth(int page) => DateTime(1900, page + 1, 1);
+  static int _monthToPage(DateTime m) => (m.year - 1) * 12 + (m.month - 1);
+  static DateTime _pageToMonth(int page) => DateTime(1, page + 1, 1);
 
   static const CupertinoDynamicColor _kNativeCalendarBlue =
       CupertinoDynamicColor.withBrightness(
@@ -764,6 +784,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
                                 initialDisplayedMonth: initialDisplayed,
                                 initialShowMonthYear: _showMonthYear,
                                 monthNames: _effectiveMonthNames,
+                                minimumYear: widget.minimumYear,
+                                maximumYear: widget.maximumYear,
+                                minimumDate: widget.minimumDate,
+                                maximumDate: widget.maximumDate,
                                 monthToPage: _monthToPage,
                                 previousMonthLabel: widget.previousMonthLabel,
                                 nextMonthLabel: widget.nextMonthLabel,
@@ -911,6 +935,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
               _MonthYearWheel(
                 displayedMonth: _displayedMonth,
                 monthNames: _effectiveMonthNames,
+                minimumYear: widget.minimumYear,
+                maximumYear: widget.maximumYear,
+                minimumDate: widget.minimumDate,
+                maximumDate: widget.maximumDate,
                 onChanged: (m) => setState(() => _displayedMonth = m),
               )
             else ...[
@@ -1408,7 +1436,12 @@ class GlassMultiDatePicker extends StatefulWidget {
     this.quality,
     this.surfaceStyle = GlassSurfaceStyle.glass,
   })  : assert(monthNames == null || monthNames.length == 12),
-        assert(weekdayNames == null || weekdayNames.length == 7);
+        assert(weekdayNames == null || weekdayNames.length == 7),
+        assert(minimumYear >= 1, 'minimumYear must be >= 1.'),
+        assert(
+          maximumYear == null || maximumYear >= minimumYear,
+          'maximumYear must be >= minimumYear.',
+        );
 
   /// The set of currently selected dates.
   final Set<DateTime> selectedDates;
@@ -1487,8 +1520,8 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
   bool _showMonthYear = false;
   late Set<DateTime> _selectedDates;
 
-  static int _monthToPage(DateTime m) => (m.year - 1900) * 12 + (m.month - 1);
-  static DateTime _pageToMonth(int page) => DateTime(1900, page + 1, 1);
+  static int _monthToPage(DateTime m) => (m.year - 1) * 12 + (m.month - 1);
+  static DateTime _pageToMonth(int page) => DateTime(1, page + 1, 1);
 
   static const CupertinoDynamicColor _kNativeCalendarBlue =
       CupertinoDynamicColor.withBrightness(
@@ -1797,6 +1830,10 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
             _MonthYearWheel(
               displayedMonth: _displayedMonth,
               monthNames: effectiveMonthNames,
+              minimumYear: widget.minimumYear,
+              maximumYear: widget.maximumYear,
+              minimumDate: widget.minimumDate,
+              maximumDate: widget.maximumDate,
               onChanged: (m) => setState(() => _displayedMonth = m),
             )
           else ...[
@@ -2211,12 +2248,20 @@ class _MonthYearWheel extends StatefulWidget {
     required this.displayedMonth,
     required this.monthNames,
     required this.onChanged,
+    this.minimumYear = 1,
+    this.maximumYear,
+    this.minimumDate,
+    this.maximumDate,
     this.compact = false,
   });
 
   final DateTime displayedMonth;
   final List<String> monthNames;
   final ValueChanged<DateTime> onChanged;
+  final int minimumYear;
+  final int? maximumYear;
+  final DateTime? minimumDate;
+  final DateTime? maximumDate;
   final bool compact;
 
   @override
@@ -2224,9 +2269,11 @@ class _MonthYearWheel extends StatefulWidget {
 }
 
 class _MonthYearWheelState extends State<_MonthYearWheel> {
-  static const int _firstYear = 1900;
-  static const int _yearCount = 300;
+  static const int _defaultFirstYear = 1900;
+  static const int _defaultLastYear = 2199;
 
+  late final int _firstYear;
+  late final int _yearCount;
   late final FixedExtentScrollController _monthController;
   late final FixedExtentScrollController _yearController;
   late int _month;
@@ -2237,9 +2284,28 @@ class _MonthYearWheelState extends State<_MonthYearWheel> {
     super.initState();
     _month = widget.displayedMonth.month;
     _year = widget.displayedMonth.year;
+
+    final minDateYear = widget.minimumDate?.year;
+    final int? explicitMin = minDateYear != null
+        ? math.max(widget.minimumYear, minDateYear)
+        : (widget.minimumYear > 1 ? widget.minimumYear : null);
+    _firstYear = explicitMin != null
+        ? math.min(explicitMin, _year)
+        : math.min(_defaultFirstYear, _year);
+
+    final maxDateYear = widget.maximumDate?.year;
+    final int? explicitMax = widget.maximumYear != null && maxDateYear != null
+        ? math.min(widget.maximumYear!, maxDateYear)
+        : (widget.maximumYear ?? maxDateYear);
+    final lastYear = explicitMax != null
+        ? math.max(_firstYear, math.max(explicitMax, _year))
+        : math.max(_firstYear + 299, math.max(_defaultLastYear, _year));
+    _yearCount = lastYear - _firstYear + 1;
+
     _monthController = FixedExtentScrollController(initialItem: _month - 1);
-    _yearController =
-        FixedExtentScrollController(initialItem: _year - _firstYear);
+    _yearController = FixedExtentScrollController(
+      initialItem: (_year - _firstYear).clamp(0, _yearCount - 1),
+    );
   }
 
   @override
@@ -2361,6 +2427,10 @@ class _CompactCalendarPopover extends StatefulWidget {
     required this.initialDisplayedMonth,
     required this.initialShowMonthYear,
     required this.monthNames,
+    required this.minimumYear,
+    required this.maximumYear,
+    required this.minimumDate,
+    required this.maximumDate,
     required this.monthToPage,
     required this.previousMonthLabel,
     required this.nextMonthLabel,
@@ -2375,6 +2445,10 @@ class _CompactCalendarPopover extends StatefulWidget {
   final DateTime initialDisplayedMonth;
   final bool initialShowMonthYear;
   final List<String> monthNames;
+  final int minimumYear;
+  final int? maximumYear;
+  final DateTime? minimumDate;
+  final DateTime? maximumDate;
   final int Function(DateTime) monthToPage;
   final String? previousMonthLabel;
   final String? nextMonthLabel;
@@ -2476,6 +2550,10 @@ class _CompactCalendarPopoverState extends State<_CompactCalendarPopover> {
               child: _MonthYearWheel(
                 displayedMonth: _displayedMonth,
                 monthNames: widget.monthNames,
+                minimumYear: widget.minimumYear,
+                maximumYear: widget.maximumYear,
+                minimumDate: widget.minimumDate,
+                maximumDate: widget.maximumDate,
                 compact: true,
                 onChanged: (m) {
                   setState(() => _displayedMonth = m);
