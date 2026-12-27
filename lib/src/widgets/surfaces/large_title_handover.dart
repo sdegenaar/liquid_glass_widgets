@@ -95,3 +95,12 @@ bool isLargeTitleInlineVisible(Object controller, double progress) {
   return _inlineVisibleState[controller] ??
       (progress >= largeTitleHandoverRevealProgress);
 }
+
+/// Resets the hysteresis state for [controller] to match [progress] directly,
+/// used when a fresh [ScrollPosition] attaches (e.g. remounting a
+/// `CustomScrollView` at offset `0.0`).
+bool resetLargeTitleInlineVisible(Object controller, double progress) {
+  final next = progress >= largeTitleHandoverRevealProgress;
+  _inlineVisibleState[controller] = next;
+  return next;
+}

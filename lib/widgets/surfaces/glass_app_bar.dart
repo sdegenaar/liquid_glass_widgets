@@ -3,6 +3,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -913,7 +914,7 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
   @override
   Widget build(BuildContext context) {
     final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
-    return ExcludeSemantics(
+    final reveal = ExcludeSemantics(
       excluding: !_visible,
       child: AnimatedBuilder(
         animation: _anim,
@@ -950,6 +951,120 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
         },
       ),
     );
+    if (!widget.controller.showInlineTitleWhenDetached) return reveal;
+    return _DetachedInlineTitleGate(
+      controller: widget.controller,
+      attachedChild: reveal,
+      detachedChild: widget.child,
+    );
+  }
+}
+
+/// Switches synchronously at the render-object layer between [attachedChild]
+/// (driven by scroll handover) and [detachedChild] (fully visible with heading
+/// semantics) whenever [GlassLargeTitle] mounts or unmounts for [controller],
+/// preventing any 1-frame duplicate-title or blank-bar flash without calling
+/// `setState` during the build phase.
+class _DetachedInlineTitleGate extends MultiChildRenderObjectWidget {
+  _DetachedInlineTitleGate({
+    required this.controller,
+    required Widget attachedChild,
+    required Widget detachedChild,
+  }) : super(children: [attachedChild, detachedChild]);
+
+  final GlassLargeTitleController controller;
+
+  @override
+  _RenderDetachedInlineTitleGate createRenderObject(BuildContext context) =>
+      _RenderDetachedInlineTitleGate(controller);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderDetachedInlineTitleGate renderObject,
+  ) {
+    renderObject.controller = controller;
+  }
+}
+
+class _DetachedInlineTitleGateParentData
+    extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderDetachedInlineTitleGate extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox,
+            _DetachedInlineTitleGateParentData>,
+        RenderBoxContainerDefaultsMixin<RenderBox,
+            _DetachedInlineTitleGateParentData> {
+  _RenderDetachedInlineTitleGate(this._controller);
+
+  GlassLargeTitleController _controller;
+
+  set controller(GlassLargeTitleController value) {
+    if (identical(_controller, value)) return;
+    if (attached) _controller.removeAttachmentListener(_onAttachmentChanged);
+    _controller = value;
+    if (attached) _controller.addAttachmentListener(_onAttachmentChanged);
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _DetachedInlineTitleGateParentData) {
+      child.parentData = _DetachedInlineTitleGateParentData();
+    }
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _controller.addAttachmentListener(_onAttachmentChanged);
+  }
+
+  @override
+  void detach() {
+    _controller.removeAttachmentListener(_onAttachmentChanged);
+    super.detach();
+  }
+
+  void _onAttachmentChanged() {
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  RenderBox? get _activeChild =>
+      _controller.hasAttachedTitle ? firstChild : lastChild;
+
+  @override
+  void performLayout() {
+    var child = firstChild;
+    Size activeSize = Size.zero;
+    while (child != null) {
+      child.layout(constraints, parentUsesSize: true);
+      if (identical(child, _activeChild)) activeSize = child.size;
+      child = childAfter(child);
+    }
+    size = constraints.constrain(activeSize);
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final active = _activeChild;
+    if (active != null) context.paintChild(active, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final active = _activeChild;
+    if (active == null) return false;
+    return active.hitTest(result, position: position);
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    final active = _activeChild;
+    if (active != null) visitor(active);
   }
 }
 

@@ -1063,5 +1063,177 @@ void main() {
       },
       variant: apple,
     );
+
+    testWidgets(
+      'respects horizontal MediaQuery.padding in landscape',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(844, 390),
+              padding: EdgeInsets.fromLTRB(59, 0, 59, 21),
+            ),
+            child: CupertinoApp(
+              home: Scaffold(
+                body: CustomScrollView(
+                  controller: ctrl.scrollController,
+                  slivers: [
+                    GlassLargeTitle(
+                      text: 'Landscape',
+                      controller: ctrl,
+                      padding: const EdgeInsetsDirectional.fromSTEB(
+                        16,
+                        16,
+                        16,
+                        8,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Landscape')).dx, 75.0);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'remounting CustomScrollView at offset 0 resets collapseProgress to 0',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+        var showList = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('Inbox'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showList
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            GlassLargeTitle(
+                              text: 'Inbox',
+                              controller: ctrl,
+                            ),
+                            SliverList.builder(
+                              itemCount: 40,
+                              itemBuilder: (_, i) => SizedBox(
+                                height: 50,
+                                child: Text('Row $i'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Loading')),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        ctrl.scrollController.jumpTo(200);
+        await tester.pumpAndSettle();
+        expect(ctrl.collapseProgress, 1.0);
+
+        setState(() => showList = false);
+        await tester.pumpAndSettle();
+        setState(() => showList = true);
+        await tester.pumpAndSettle();
+
+        expect(ctrl.scrollController.offset, 0.0);
+        expect(ctrl.collapseProgress, 0.0);
+        expect(isLargeTitleInlineVisible(ctrl, ctrl.collapseProgress), isFalse);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'showInlineTitleWhenDetached shows inline heading on frame 1 when '
+      'unmounted and hides it on frame 1 when mounted',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('Projects'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showLarge
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            GlassLargeTitle(
+                              text: 'Projects',
+                              controller: ctrl,
+                            ),
+                            SliverList.builder(
+                              itemCount: 20,
+                              itemBuilder: (_, i) => SizedBox(
+                                height: 50,
+                                child: Text('Item $i'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Empty')),
+                );
+              },
+            ),
+          ),
+        );
+        // Frame 1 with GlassLargeTitle mounted: exactly one heading (no flash).
+        expect(ctrl.hasAttachedTitle, isTrue);
+        final mountedHeadings =
+            find.semantics.byLabel('Projects').evaluate().toList();
+        expect(mountedHeadings, hasLength(1));
+        expectLevel1Heading(mountedHeadings.single.getSemanticsData());
+
+        // Frame 1 after unmounting GlassLargeTitle: inline title takes over immediately.
+        setState(() => showLarge = false);
+        await tester.pump();
+        expect(ctrl.hasAttachedTitle, isFalse);
+        final detachedHeadings =
+            find.semantics.byLabel('Projects').evaluate().toList();
+        expect(detachedHeadings, hasLength(1));
+        expectLevel1Heading(detachedHeadings.single.getSemanticsData());
+
+        // Frame 1 after remounting GlassLargeTitle: hands back immediately.
+        setState(() => showLarge = true);
+        await tester.pump();
+        expect(ctrl.hasAttachedTitle, isTrue);
+        final remountedHeadings =
+            find.semantics.byLabel('Projects').evaluate().toList();
+        expect(remountedHeadings, hasLength(1));
+        expectLevel1Heading(remountedHeadings.single.getSemanticsData());
+        handle.dispose();
+      },
+      variant: apple,
+    );
   });
 }
