@@ -85,14 +85,42 @@ class GlassContextMenuAction extends StatefulWidget {
   State<GlassContextMenuAction> createState() => _GlassContextMenuActionState();
 }
 
+class _GlassContextMenuScope extends InheritedWidget {
+  const _GlassContextMenuScope({
+    required this.selectAction,
+    required this.isInteractive,
+    required super.child,
+  });
+
+  final void Function(VoidCallback? action, {bool triggerHaptic}) selectAction;
+  final bool isInteractive;
+
+  static _GlassContextMenuScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_GlassContextMenuScope>();
+
+  @override
+  bool updateShouldNotify(covariant _GlassContextMenuScope oldWidget) =>
+      isInteractive != oldWidget.isInteractive;
+}
+
 class _GlassContextMenuActionState extends State<GlassContextMenuAction>
     with GlassInteractionStateMixin {
   void _handleTap(BuildContext context) {
     if (!widget.enabled) return;
+    final scope = _GlassContextMenuScope.maybeOf(context);
+    if (scope != null) {
+      if (!scope.isInteractive) return;
+      scope.selectAction(widget.onPressed, triggerHaptic: true);
+      return;
+    }
+    final route = ModalRoute.of(context);
+    if (route != null && (!route.isCurrent || !route.isActive)) return;
     HapticFeedback.selectionClick();
-    final navigator = Navigator.maybeOf(context, rootNavigator: true);
-    if (navigator != null && navigator.canPop()) {
-      navigator.pop();
+    if (route != null && route.isCurrent && route.isActive) {
+      final navigator = route.navigator;
+      if (navigator != null && navigator.canPop()) {
+        navigator.pop();
+      }
     }
     widget.onPressed?.call();
   }
@@ -101,6 +129,21 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
   Widget build(BuildContext context) {
     final theme = CupertinoTheme.of(context);
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
+    final themeTextStyle = theme.textTheme.textStyle;
+    final ambientTextStyle = DefaultTextStyle.of(context).style;
+    final List<String>? fontFamilyFallback = switch ((
+      themeTextStyle.fontFamilyFallback,
+      ambientTextStyle.fontFamilyFallback,
+    )) {
+      (final t?, final a?) => <String>[
+          ...t,
+          for (final f in a)
+            if (!t.contains(f)) f,
+        ],
+      (final t?, null) => t,
+      (null, final a?) => a,
+      (null, null) => null,
+    };
 
     final baseTextColor = widget.isDestructive
         ? CupertinoColors.destructiveRed
@@ -172,7 +215,10 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
                         fontSize: 17,
                         fontWeight: FontWeight.w400,
                         letterSpacing: -0.3,
-                        fontFamily: theme.textTheme.textStyle.fontFamily,
+                        decoration: TextDecoration.none,
+                        fontFamily: themeTextStyle.fontFamily ??
+                            ambientTextStyle.fontFamily,
+                        fontFamilyFallback: fontFamilyFallback,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -267,6 +313,7 @@ class GlassContextMenu extends StatefulWidget {
     this.onOpened,
     this.onDismissed,
     this.longPressDuration = const Duration(milliseconds: 700),
+    this.waitForLongPress = false,
   });
 
   /// The widget that triggers the context menu.
@@ -345,6 +392,17 @@ class GlassContextMenu extends StatefulWidget {
   /// 27 context menu (the row lifts after ~200ms and the menu commits at ~700ms).
   final Duration longPressDuration;
 
+  /// Whether to wait the full [longPressDuration] before claiming the gesture
+  /// arena and lifting the menu.
+  ///
+  /// When `false` (default), the long-press recognizer activates after ~180ms
+  /// to play an interactive row-lift dwell before committing at
+  /// [longPressDuration]. When `true`, the recognizer waits the full
+  /// [longPressDuration] (e.g. [kLongPressTimeout]) so slower taps on the
+  /// wrapped [child] are not cancelled; once recognized, the menu commits
+  /// immediately while still supporting continuous glide-to-select.
+  final bool waitForLongPress;
+
   @override
   State<GlassContextMenu> createState() => _GlassContextMenuState();
 }
@@ -381,6 +439,12 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
     super.dispose();
   }
 
+  Duration get _recognizerDuration => widget.waitForLongPress
+      ? widget.longPressDuration
+      : (widget.longPressDuration < const Duration(milliseconds: 200)
+          ? widget.longPressDuration
+          : const Duration(milliseconds: 180));
+
   void _openContextMenu({bool isInteractive = false}) {
     if (!widget.enabled || widget.actions.isEmpty || _isRouteOpen) return;
 
@@ -397,13 +461,12 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
     final staticKey = GlobalKey<_GlassContextMenuRouteStaticState>();
     _routeStaticKey = staticKey;
 
-    final recognizerDuration =
-        widget.longPressDuration < const Duration(milliseconds: 200)
-            ? widget.longPressDuration
-            : const Duration(milliseconds: 180);
-    final commitDuration = widget.longPressDuration > recognizerDuration
-        ? widget.longPressDuration - recognizerDuration
-        : Duration.zero;
+    final recognizerDuration = _recognizerDuration;
+    final commitDuration = widget.waitForLongPress
+        ? Duration.zero
+        : (widget.longPressDuration > recognizerDuration
+            ? widget.longPressDuration - recognizerDuration
+            : Duration.zero);
 
     showGlassContextMenu<void>(
       context: context,
@@ -445,13 +508,11 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
       return widget.child;
     }
 
-    final recognizerDuration =
-        widget.longPressDuration < const Duration(milliseconds: 200)
-            ? widget.longPressDuration
-            : const Duration(milliseconds: 180);
+    final recognizerDuration = _recognizerDuration;
 
     return RawGestureDetector(
       behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
       gestures: {
         _ContextMenuLongPressRecognizer: GestureRecognizerFactoryWithHandlers<
             _ContextMenuLongPressRecognizer>(
@@ -529,6 +590,7 @@ Future<T?> showGlassContextMenu<T>({
     from: context,
     to: navigator.context,
   );
+  final capturedDefaultTextStyle = DefaultTextStyle.of(context).style;
   final capturedReduceMotion = GlassAccessibilityData.of(context).reduceMotion;
   return navigator.push<T>(
     _GlassContextMenuRoute<T>(
@@ -552,6 +614,7 @@ Future<T?> showGlassContextMenu<T>({
       isInteractive: isInteractive,
       commitDuration: commitDuration,
       capturedThemes: capturedThemes,
+      capturedDefaultTextStyle: capturedDefaultTextStyle,
       capturedReduceMotion: capturedReduceMotion,
     ),
   );
@@ -628,6 +691,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     this.isInteractive = false,
     this.commitDuration = const Duration(milliseconds: 520),
     this.capturedThemes = const CapturedModalThemes(),
+    this.capturedDefaultTextStyle,
     this.capturedReduceMotion = false,
   });
 
@@ -645,6 +709,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   final GlassQuality? quality;
   final double backdropBlur;
   final CapturedModalThemes capturedThemes;
+  final TextStyle? capturedDefaultTextStyle;
   final bool capturedReduceMotion;
 
   /// Optional override for the dimming scrim. When null the scrim adapts to
@@ -681,15 +746,20 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
 
   Timer? _commitTimer;
   bool _isCommitted = false;
+  bool _hasDismissed = false;
   double _dismissStartValue = 1.0;
 
   bool get isCommitted => _isCommitted;
+  bool get hasDismissed => _hasDismissed;
   double get dismissStartValue => _dismissStartValue;
 
   @override
   TickerFuture didPush() {
     super.didPush();
     if (isInteractive) {
+      if (commitDuration <= Duration.zero) {
+        return _commitMenu(requireCurrent: false);
+      }
       final TickerFuture ticker;
       if (capturedReduceMotion) {
         controller!.value = _kLiftSplit;
@@ -701,11 +771,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
           curve: Curves.easeOutCubic,
         );
       }
-      if (commitDuration > Duration.zero) {
-        _commitTimer = Timer(commitDuration, commitMenu);
-      } else {
-        commitMenu();
-      }
+      _commitTimer = Timer(commitDuration, commitMenu);
       return ticker;
     } else {
       _isCommitted = true;
@@ -718,7 +784,17 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   }
 
   void commitMenu() {
-    if (_isCommitted || !isActive || controller == null) return;
+    _commitMenu(requireCurrent: true);
+  }
+
+  TickerFuture _commitMenu({required bool requireCurrent}) {
+    if (_isCommitted ||
+        _hasDismissed ||
+        !isActive ||
+        (requireCurrent && !isCurrent) ||
+        controller == null) {
+      return TickerFuture.complete();
+    }
     _isCommitted = true;
     _commitTimer?.cancel();
     _commitTimer = null;
@@ -727,26 +803,36 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     }
     if (capturedReduceMotion) {
       controller!.value = 1.0;
-      return;
+      return TickerFuture.complete();
     }
-    controller!.animateTo(
+    return controller!.animateTo(
       1.0,
       duration: Duration(milliseconds: _kOpenSpringDurationMs.round()),
       curve: Curves.linear,
     );
   }
 
+  bool dismissSelf() {
+    if (_hasDismissed || !isActive || !isCurrent) return false;
+    final nav = navigator;
+    if (nav == null || !nav.canPop()) return false;
+    _hasDismissed = true;
+    _commitTimer?.cancel();
+    _commitTimer = null;
+    nav.pop();
+    return true;
+  }
+
   void cancelInteractive() {
     if (_isCommitted) return;
     _commitTimer?.cancel();
     _commitTimer = null;
-    if (isActive && navigator?.canPop() == true) {
-      navigator?.pop();
-    }
+    dismissSelf();
   }
 
   @override
   bool didPop(T? result) {
+    _hasDismissed = true;
     _commitTimer?.cancel();
     _commitTimer = null;
     _dismissStartValue = controller?.value ?? 1.0;
@@ -787,6 +873,12 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
       enableHaptics: enableHaptics,
       animation: animation,
     );
+    if (capturedDefaultTextStyle != null) {
+      page = DefaultTextStyle(
+        style: capturedDefaultTextStyle!,
+        child: page,
+      );
+    }
     return capturedThemes.wrap(page);
   }
 }
@@ -857,7 +949,103 @@ class _GlassContextMenuRouteStaticState
   Size? _measuredPreviewSize;
   Size? _measuredPlatterSize;
   int? _hoveredIndex;
+  bool _hasTriggered = false;
+  bool _hasDismissed = false;
   final GlassMenuGlideRegistry _glideRegistry = GlassMenuGlideRegistry();
+
+  bool get _canInteract {
+    if (!mounted || _hasTriggered || _hasDismissed) return false;
+    final route = widget.route;
+    if (route != null &&
+        (!route.isCurrent || !route.isActive || route.hasDismissed)) {
+      return false;
+    }
+    return true;
+  }
+
+  void _clearHoverState() {
+    _glideRegistry.clearGlide();
+    if (_hoveredIndex != null) {
+      if (mounted) {
+        setState(() => _hoveredIndex = null);
+      } else {
+        _hoveredIndex = null;
+      }
+    }
+  }
+
+  void _dismissMenu() {
+    if (_hasDismissed) return;
+    final route = widget.route;
+    if (route != null) {
+      if (route.dismissSelf()) {
+        _hasDismissed = true;
+        _clearHoverState();
+      }
+      return;
+    }
+    final modalRoute = ModalRoute.of(context);
+    if (modalRoute != null && (!modalRoute.isCurrent || !modalRoute.isActive)) {
+      return;
+    }
+    final navigator = Navigator.maybeOf(context, rootNavigator: true);
+    if (navigator != null && navigator.canPop()) {
+      _hasDismissed = true;
+      _clearHoverState();
+      navigator.pop();
+    }
+  }
+
+  void _selectAction(VoidCallback? action, {bool triggerHaptic = false}) {
+    if (!_canInteract) return;
+    final route = widget.route;
+    if (route != null && !route.isCommitted) return;
+    _hasTriggered = true;
+    _clearHoverState();
+    if (triggerHaptic && widget.enableHaptics) {
+      HapticFeedback.selectionClick();
+    }
+    _dismissMenu();
+    action?.call();
+  }
+
+  bool _isActionEnabled(Widget action) {
+    if (action is GlassContextMenuAction) return action.enabled;
+    if (action is GlassMenuItem) return action.enabled;
+    return false;
+  }
+
+  Widget _buildActionChild(Widget action, {required bool isMeasurement}) {
+    if (action is GlassMenuItem) {
+      return GlassMenuItem(
+        key: isMeasurement ? null : action.key,
+        title: action.title,
+        semanticLabel: action.semanticLabel,
+        subtitle: action.subtitle,
+        icon: action.icon,
+        isDestructive: action.isDestructive,
+        trailing: action.trailing,
+        height: action.height,
+        isPressed: action.isPressed,
+        isSelected: action.isSelected,
+        semanticsSelected: action.semanticsSelected,
+        enabled: action.enabled,
+        titleStyle: action.titleStyle,
+        subtitleStyle: action.subtitleStyle,
+        iconColor: action.iconColor,
+        iconSize: action.iconSize,
+        semanticsChecked: action.semanticsChecked,
+        maxLines: action.maxLines,
+        enablePressScale: action.enablePressScale,
+        closeDelay: action.closeDelay,
+        submenu: action.submenu,
+        onTap: isMeasurement || !action.enabled
+            ? () {}
+            : () => _selectAction(action.onTap, triggerHaptic: true),
+      );
+    }
+    return action;
+  }
 
   @override
   void initState() {
@@ -899,37 +1087,45 @@ class _GlassContextMenuRouteStaticState
   }
 
   void _handleGlobalPointer(PointerEvent event) {
-    if (!mounted) return;
+    if (!_canInteract) {
+      _clearHoverState();
+      return;
+    }
+    final route = widget.route;
     if (event is PointerMoveEvent) {
-      if (widget.route != null && !widget.route!.isCommitted) {
+      if (route != null && !route.isCommitted) {
         final distance = (event.position - widget.targetRect.center).distance;
         if (distance > widget.targetRect.width * 0.6) {
-          widget.route!.cancelInteractive();
+          route.cancelInteractive();
           return;
         }
+        return;
       }
       updateGlidePosition(event.position);
     } else if (event is PointerUpEvent) {
-      if (widget.route != null && !widget.route!.isCommitted) {
-        widget.route!.cancelInteractive();
+      if (route != null && !route.isCommitted) {
+        route.cancelInteractive();
         return;
       }
       updateGlidePosition(event.position);
       endGlide();
     } else if (event is PointerCancelEvent) {
-      if (widget.route != null && !widget.route!.isCommitted) {
-        widget.route!.cancelInteractive();
+      if (route != null && !route.isCommitted) {
+        route.cancelInteractive();
         return;
       }
-      _glideRegistry.clearGlide();
-      if (_hoveredIndex != null) {
-        setState(() => _hoveredIndex = null);
-      }
+      _clearHoverState();
     }
   }
 
   /// Updates hovered action index when gliding with finger.
   void updateGlidePosition(Offset globalPosition) {
+    if (!_canInteract) {
+      _clearHoverState();
+      return;
+    }
+    if (widget.route != null && !widget.route!.isCommitted) return;
+
     if (_glideRegistry.hasTargets &&
         _glideRegistry.updateGlide(globalPosition)) {
       if (_hoveredIndex != null) {
@@ -941,6 +1137,7 @@ class _GlassContextMenuRouteStaticState
     int? foundIndex;
 
     for (int i = 0; i < _actionKeys.length; i++) {
+      if (!_isActionEnabled(widget.actions[i])) continue;
       final key = _actionKeys[i];
       final currentContext = key.currentContext;
       if (currentContext != null) {
@@ -967,29 +1164,27 @@ class _GlassContextMenuRouteStaticState
 
   /// Concludes glide gesture, executing the selected action if one is hovered.
   void endGlide() {
+    if (!_canInteract) {
+      _clearHoverState();
+      return;
+    }
+    if (widget.route != null && !widget.route!.isCommitted) return;
+
     if (_glideRegistry.commitGlide()) {
-      _hoveredIndex = null;
+      _clearHoverState();
       return;
     }
     if (_hoveredIndex != null && _hoveredIndex! < widget.actions.length) {
       final index = _hoveredIndex!;
-      _hoveredIndex = null;
+      _clearHoverState();
       final action = widget.actions[index];
       if (action is GlassContextMenuAction && action.enabled) {
-        final navigator = Navigator.maybeOf(context, rootNavigator: true);
-        if (navigator != null && navigator.canPop()) {
-          navigator.pop();
-        }
-        action.onPressed?.call();
+        _selectAction(action.onPressed);
       } else if (action is GlassMenuItem && action.enabled) {
-        final navigator = Navigator.maybeOf(context, rootNavigator: true);
-        if (navigator != null && navigator.canPop()) {
-          navigator.pop();
-        }
-        action.onTap();
+        _selectAction(action.onTap);
       }
     } else {
-      _hoveredIndex = null;
+      _clearHoverState();
     }
   }
 
@@ -1086,46 +1281,47 @@ class _GlassContextMenuRouteStaticState
             ),
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: _kPlatterInset),
-              child: GlassMenuScope(
-                closeMenu: () {
-                  final navigator =
-                      Navigator.maybeOf(context, rootNavigator: true);
-                  if (navigator != null && navigator.canPop()) {
-                    navigator.pop();
-                  }
-                },
+              child: _GlassContextMenuScope(
+                selectAction: _selectAction,
                 isInteractive: !isMeasurement,
-                glideRegistry: isMeasurement ? null : _glideRegistry,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (int i = 0; i < widget.actions.length; i++)
-                      Padding(
-                        key: isMeasurement ? null : _actionKeys[i],
-                        padding: const EdgeInsets.symmetric(horizontal: 12.0),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(21.0),
-                            color: !isMeasurement && _hoveredIndex == i
-                                ? (widget.actions[i]
-                                            is GlassContextMenuAction &&
-                                        (widget.actions[i]
-                                                as GlassContextMenuAction)
-                                            .isDestructive
-                                    ? CupertinoColors.destructiveRed
-                                        .withValues(alpha: 0.16)
-                                    : (isDark
-                                            ? CupertinoColors.white
-                                            : CupertinoColors.black)
-                                        .withValues(
-                                            alpha: isDark ? 0.12 : 0.08))
-                                : const Color(0x00000000),
+                child: GlassMenuScope(
+                  closeMenu: _dismissMenu,
+                  isInteractive: !isMeasurement,
+                  glideRegistry: isMeasurement ? null : _glideRegistry,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (int i = 0; i < widget.actions.length; i++)
+                        Padding(
+                          key: isMeasurement ? null : _actionKeys[i],
+                          padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(21.0),
+                              color: !isMeasurement && _hoveredIndex == i
+                                  ? (widget.actions[i]
+                                              is GlassContextMenuAction &&
+                                          (widget.actions[i]
+                                                  as GlassContextMenuAction)
+                                              .isDestructive
+                                      ? CupertinoColors.destructiveRed
+                                          .withValues(alpha: 0.16)
+                                      : (isDark
+                                              ? CupertinoColors.white
+                                              : CupertinoColors.black)
+                                          .withValues(
+                                              alpha: isDark ? 0.12 : 0.08))
+                                  : const Color(0x00000000),
+                            ),
+                            child: _buildActionChild(
+                              widget.actions[i],
+                              isMeasurement: isMeasurement,
+                            ),
                           ),
-                          child: widget.actions[i],
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1413,7 +1609,7 @@ class _GlassContextMenuRouteStaticState
         }
 
         final Widget scrimLayer = GestureDetector(
-          onTap: () => Navigator.of(context, rootNavigator: true).pop(),
+          onTap: _dismissMenu,
           behavior: HitTestBehavior.opaque,
           child: widget.backdropBlur > 0.0 && scrimAmount > 0.001
               ? BackdropFilter(
@@ -1449,127 +1645,135 @@ class _GlassContextMenuRouteStaticState
                 ),
               ];
 
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. Origin slot: the page background showing where the row was
-            // (native leaves the slot empty rather than white).
-            if (widget.originSlotColor != null)
-              Positioned.fromRect(
-                rect: widget.targetRect,
-                child: ColoredBox(color: widget.originSlotColor!),
-              ),
+        final bool blockInteraction = dismissing ||
+            _hasDismissed ||
+            _hasTriggered ||
+            (widget.route?.hasDismissed ?? false);
 
-            // 2. Backdrop scrim (dims the page, including the origin slot).
-            Positioned.fill(child: scrimLayer),
+        return IgnorePointer(
+          ignoring: blockInteraction,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // 1. Origin slot: the page background showing where the row was
+              // (native leaves the slot empty rather than white).
+              if (widget.originSlotColor != null)
+                Positioned.fromRect(
+                  rect: widget.targetRect,
+                  child: ColoredBox(color: widget.originSlotColor!),
+                ),
 
-            // 3. Hidden measurement pass (offstage) — unmounted immediately
-            // once frame 1 records preview and platter dimensions so we don't
-            // keep a duplicate GlassContainer.card(useOwnLayer: true) alive
-            // across the entire context menu animation.
-            if (_measuredPreviewSize == null || _measuredPlatterSize == null)
-              Offstage(
-                offstage: true,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    KeyedSubtree(
-                      key: _previewMeasureKey,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: screenSize.width - 32.0,
+              // 2. Backdrop scrim (dims the page, including the origin slot).
+              Positioned.fill(child: scrimLayer),
+
+              // 3. Hidden measurement pass (offstage) — unmounted immediately
+              // once frame 1 records preview and platter dimensions so we don't
+              // keep a duplicate GlassContainer.card(useOwnLayer: true) alive
+              // across the entire context menu animation.
+              if (_measuredPreviewSize == null || _measuredPlatterSize == null)
+                Offstage(
+                  offstage: true,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      KeyedSubtree(
+                        key: _previewMeasureKey,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: screenSize.width - 32.0,
+                          ),
+                          child: previewWidget,
                         ),
-                        child: previewWidget,
                       ),
-                    ),
-                    KeyedSubtree(
-                      key: _platterMeasureKey,
-                      child: SizedBox(
-                        width: widget.menuWidth,
-                        child: buildPlatter(isMeasurement: true),
+                      KeyedSubtree(
+                        key: _platterMeasureKey,
+                        child: SizedBox(
+                          width: widget.menuWidth,
+                          child: buildPlatter(isMeasurement: true),
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-            // 4. Hero morphing card: the row layer fades out while the preview
-            // layer fades in, each carrying its own opaque background.
-            Positioned.fromRect(
-              rect: cardRect,
-              child: GestureDetector(
-                onTap: () => Navigator.of(context, rootNavigator: true).pop(),
-                behavior: HitTestBehavior.opaque,
-                child: DecoratedBox(
-                  decoration: ShapeDecoration(
-                    shape: RoundedSuperellipseBorder(borderRadius: cardRadii),
-                    shadows: cardShadows,
-                  ),
-                  child: ClipRSuperellipse(
-                    borderRadius: cardRadii,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        if (widget.previewChild != null && rowAlpha > 0.0)
-                          Opacity(
-                            opacity: rowAlpha,
-                            child: ColoredBox(
-                              color: cardColor,
-                              child: Transform.scale(
-                                scale: rowScale,
-                                child: OverflowBox(
-                                  alignment: Alignment.center,
-                                  minWidth: widget.targetRect.width,
-                                  maxWidth: widget.targetRect.width,
-                                  minHeight: widget.targetRect.height,
-                                  maxHeight: widget.targetRect.height,
-                                  child: widget.previewChild!,
-                                ),
-                              ),
-                            ),
-                          ),
-                        if (previewAlpha > 0.0)
-                          Opacity(
-                            opacity: previewAlpha,
-                            child: ColoredBox(
-                              color: cardColor,
-                              child: Transform.scale(
-                                scale: previewScale,
-                                child: OverflowBox(
-                                  alignment: Alignment.center,
-                                  minWidth: restingPreviewRect.width,
-                                  maxWidth: restingPreviewRect.width,
-                                  minHeight: restingPreviewRect.height,
-                                  maxHeight: restingPreviewRect.height,
-                                  child: previewWidget,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-              ),
-            ),
 
-            // 5. Action platter — scales from/into the preview/trigger center
-            // and fades through GlassMaterializeScope (no ancestor Opacity
-            // saveLayer over useOwnLayer glass).
-            if (platterGlassProgress > 0.0)
+              // 4. Hero morphing card: the row layer fades out while the preview
+              // layer fades in, each carrying its own opaque background.
               Positioned.fromRect(
-                rect: restingPlatterRect,
-                child: Transform.scale(
-                  scale: platterScale,
-                  alignment: Alignment.center,
-                  origin: cardRect.center - restingPlatterRect.center,
-                  child: buildPlatter(
-                    glassProgress: platterGlassProgress,
-                    contentOpacity: platterContentOpacity,
+                rect: cardRect,
+                child: GestureDetector(
+                  onTap: _dismissMenu,
+                  behavior: HitTestBehavior.opaque,
+                  child: DecoratedBox(
+                    decoration: ShapeDecoration(
+                      shape: RoundedSuperellipseBorder(borderRadius: cardRadii),
+                      shadows: cardShadows,
+                    ),
+                    child: ClipRSuperellipse(
+                      borderRadius: cardRadii,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          if (widget.previewChild != null && rowAlpha > 0.0)
+                            Opacity(
+                              opacity: rowAlpha,
+                              child: ColoredBox(
+                                color: cardColor,
+                                child: Transform.scale(
+                                  scale: rowScale,
+                                  child: OverflowBox(
+                                    alignment: Alignment.center,
+                                    minWidth: widget.targetRect.width,
+                                    maxWidth: widget.targetRect.width,
+                                    minHeight: widget.targetRect.height,
+                                    maxHeight: widget.targetRect.height,
+                                    child: widget.previewChild!,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          if (previewAlpha > 0.0)
+                            Opacity(
+                              opacity: previewAlpha,
+                              child: ColoredBox(
+                                color: cardColor,
+                                child: Transform.scale(
+                                  scale: previewScale,
+                                  child: OverflowBox(
+                                    alignment: Alignment.center,
+                                    minWidth: restingPreviewRect.width,
+                                    maxWidth: restingPreviewRect.width,
+                                    minHeight: restingPreviewRect.height,
+                                    maxHeight: restingPreviewRect.height,
+                                    child: previewWidget,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-          ],
+
+              // 5. Action platter — scales from/into the preview/trigger center
+              // and fades through GlassMaterializeScope (no ancestor Opacity
+              // saveLayer over useOwnLayer glass).
+              if (platterGlassProgress > 0.0)
+                Positioned.fromRect(
+                  rect: restingPlatterRect,
+                  child: Transform.scale(
+                    scale: platterScale,
+                    alignment: Alignment.center,
+                    origin: cardRect.center - restingPlatterRect.center,
+                    child: buildPlatter(
+                      glassProgress: platterGlassProgress,
+                      contentOpacity: platterContentOpacity,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -1599,6 +1803,7 @@ extension GlassContextMenuExtension on Widget {
     VoidCallback? onOpened,
     VoidCallback? onDismissed,
     Duration longPressDuration = const Duration(milliseconds: 700),
+    bool waitForLongPress = false,
   }) {
     return GlassContextMenu(
       key: key,
@@ -1620,6 +1825,7 @@ extension GlassContextMenuExtension on Widget {
       onOpened: onOpened,
       onDismissed: onDismissed,
       longPressDuration: longPressDuration,
+      waitForLongPress: waitForLongPress,
       child: this,
     );
   }
