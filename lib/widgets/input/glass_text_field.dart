@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/types/glass_interaction_behavior.dart';
@@ -72,32 +75,69 @@ class GlassTextField extends StatefulWidget {
   /// Creates a glass text field.
   const GlassTextField({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
+    this.undoController,
     this.placeholder,
     this.prefixIcon,
     this.suffixIcon,
     this.onSuffixTap,
     this.suffixSemanticLabel,
     this.obscureText = false,
+    this.obscuringCharacter = '•',
     this.keyboardType,
     this.textInputAction,
     this.maxLines = 1,
     this.minLines,
+    this.expands = false,
     this.maxLength,
+    this.maxLengthEnforcement,
     this.enabled = true,
     this.readOnly = false,
+    this.showCursor,
     this.autofocus = false,
     this.onChanged,
+    this.onEditingComplete,
     this.onSubmitted,
+    this.onTap,
+    this.onTapOutside,
+    this.onTapUpOutside,
     this.onLineCountChanged,
     this.inputFormatters,
     this.textCapitalization = TextCapitalization.none,
     this.autofillHints = const <String>[],
     this.autocorrect = true,
+    this.smartDashesType,
+    this.smartQuotesType,
     this.enableSuggestions = true,
+    this.strutStyle,
+    this.textAlign = TextAlign.start,
+    this.textAlignVertical,
+    this.textDirection,
+    this.cursorWidth = 2.0,
+    this.cursorHeight,
+    this.cursorRadius = const Radius.circular(2.0),
+    this.cursorOpacityAnimates = true,
+    this.cursorColor,
+    this.selectionHeightStyle,
+    this.selectionWidthStyle,
+    this.keyboardAppearance,
+    this.scrollPadding = const EdgeInsets.all(20.0),
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.enableInteractiveSelection,
+    this.selectAllOnFocus,
     this.selectionControls,
+    this.scrollController,
+    this.scrollPhysics,
+    this.contentInsertionConfiguration,
+    this.clipBehavior = Clip.hardEdge,
+    this.restorationId,
+    this.stylusHandwritingEnabled =
+        EditableText.defaultStylusHandwritingEnabled,
+    this.enableIMEPersonalizedLearning = true,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.spellCheckConfiguration,
     this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
@@ -119,37 +159,88 @@ class GlassTextField extends StatefulWidget {
     this.pressScale = 1.03,
     this.glowColor,
     this.glowRadius = 1.5,
-    this.onTapOutside,
-  }) : assert(
+  })  : assert(
           height == null || (minHeight == null && maxHeight == null),
           'height is mutually exclusive with minHeight / maxHeight. '
           'Use either height for a fixed size, or minHeight/maxHeight for '
           'a constrained range.',
-        );
+        ),
+        assert(obscuringCharacter.length == 1),
+        assert(maxLines == null || maxLines > 0),
+        assert(minLines == null || minLines > 0),
+        assert(
+          maxLines == null || minLines == null || maxLines >= minLines,
+          "minLines can't be greater than maxLines",
+        ),
+        assert(
+          !expands || (maxLines == null && minLines == null),
+          'minLines and maxLines must be null when expands is true.',
+        ),
+        assert(
+          !obscureText || maxLines == 1,
+          'Obscured fields cannot be multiline.',
+        ),
+        assert(maxLength == null || maxLength > 0);
 
   /// Creates a glass text field styled specifically for search, matching
   /// the compact layout and visuals of [GlassSearchBar].
   const GlassTextField.search({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
+    this.undoController,
     this.placeholder,
     this.prefixIcon,
     this.suffixIcon,
     this.onSuffixTap,
     this.suffixSemanticLabel,
+    this.keyboardType = TextInputType.text,
+    this.textInputAction = TextInputAction.search,
     this.enabled = true,
     this.readOnly = false,
+    this.showCursor,
     this.autofocus = false,
     this.onChanged,
+    this.onEditingComplete,
     this.onSubmitted,
+    this.onTap,
+    this.onTapOutside,
+    this.onTapUpOutside,
     this.inputFormatters,
     this.textCapitalization = TextCapitalization.none,
     this.autofillHints = const <String>[],
     this.autocorrect = true,
+    this.smartDashesType,
+    this.smartQuotesType,
     this.enableSuggestions = true,
+    this.strutStyle,
+    this.textAlign = TextAlign.start,
+    this.textAlignVertical,
+    this.textDirection,
+    this.cursorWidth = 2.0,
+    this.cursorHeight,
+    this.cursorRadius = const Radius.circular(2.0),
+    this.cursorOpacityAnimates = true,
+    this.cursorColor,
+    this.selectionHeightStyle,
+    this.selectionWidthStyle,
+    this.keyboardAppearance,
+    this.scrollPadding = const EdgeInsets.all(20.0),
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.enableInteractiveSelection,
+    this.selectAllOnFocus,
     this.selectionControls,
+    this.scrollController,
+    this.scrollPhysics,
+    this.contentInsertionConfiguration,
+    this.clipBehavior = Clip.hardEdge,
+    this.restorationId,
+    this.stylusHandwritingEnabled =
+        EditableText.defaultStylusHandwritingEnabled,
+    this.enableIMEPersonalizedLearning = true,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.spellCheckConfiguration,
     this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
@@ -166,13 +257,13 @@ class GlassTextField extends StatefulWidget {
     this.pressScale = 1.03,
     this.glowColor,
     this.glowRadius = 1.5,
-    this.onTapOutside,
   })  : obscureText = false,
-        keyboardType = TextInputType.text,
-        textInputAction = TextInputAction.search,
+        obscuringCharacter = '•',
         maxLines = 1,
         minLines = 1,
+        expands = false,
         maxLength = null,
+        maxLengthEnforcement = null,
         onLineCountChanged = null,
         iconAlignment = CrossAxisAlignment.center,
         minHeight = null,
@@ -183,6 +274,11 @@ class GlassTextField extends StatefulWidget {
   // Text Field Properties
   // ===========================================================================
 
+  /// The group identifier for the [TapRegion] wrapping the text field.
+  ///
+  /// Forwarded to [CupertinoTextField.groupId]. Defaults to [EditableText].
+  final Object groupId;
+
   /// Controls the text being edited.
   ///
   /// If null, a controller will be created internally.
@@ -192,6 +288,11 @@ class GlassTextField extends StatefulWidget {
   ///
   /// If null, a focus node will be created internally.
   final FocusNode? focusNode;
+
+  /// Controls the undo/redo history of the text field.
+  ///
+  /// Forwarded to [CupertinoTextField.undoController].
+  final UndoHistoryController? undoController;
 
   /// Placeholder text shown when the field is empty.
   final String? placeholder;
@@ -216,6 +317,12 @@ class GlassTextField extends StatefulWidget {
   /// Whether to obscure the text (for passwords).
   final bool obscureText;
 
+  /// Character used for obscuring text if [obscureText] is `true`.
+  ///
+  /// Forwarded to [CupertinoTextField.obscuringCharacter]. Must be a single
+  /// character; defaults to `'•'`.
+  final String obscuringCharacter;
+
   /// The type of keyboard to display.
   final TextInputType? keyboardType;
 
@@ -224,14 +331,26 @@ class GlassTextField extends StatefulWidget {
 
   /// Maximum number of lines for the text field.
   ///
-  /// Defaults to 1 for single-line input.
-  final int maxLines;
+  /// Defaults to `1` for single-line input. Pass `null` to allow the field to
+  /// grow without an upper line limit (required when [expands] is `true`).
+  final int? maxLines;
 
   /// Minimum number of lines for the text field.
   final int? minLines;
 
+  /// Whether this field expands to fill its parent's height.
+  ///
+  /// Forwarded to [CupertinoTextField.expands]. When `true`, [minLines] and
+  /// [maxLines] must both be `null`. Defaults to `false`.
+  final bool expands;
+
   /// Maximum number of characters allowed.
   final int? maxLength;
+
+  /// Determines how the [maxLength] limit should be enforced.
+  ///
+  /// Forwarded to [CupertinoTextField.maxLengthEnforcement].
+  final MaxLengthEnforcement? maxLengthEnforcement;
 
   /// Whether the text field is enabled.
   final bool enabled;
@@ -239,14 +358,30 @@ class GlassTextField extends StatefulWidget {
   /// Whether the text field is read-only.
   final bool readOnly;
 
+  /// Whether to show the cursor.
+  ///
+  /// Forwarded to [CupertinoTextField.showCursor]. Defaults to `!readOnly`.
+  final bool? showCursor;
+
   /// Whether the text field should auto-focus.
   final bool autofocus;
 
   /// Called when the text changes.
   final ValueChanged<String>? onChanged;
 
+  /// Called when the user submits editable content (e.g. pressing the keyboard
+  /// "done" action).
+  ///
+  /// Forwarded to [CupertinoTextField.onEditingComplete].
+  final VoidCallback? onEditingComplete;
+
   /// Called when the user submits the text.
   final ValueChanged<String>? onSubmitted;
+
+  /// Called for the first tap in a series of taps on the text field.
+  ///
+  /// Forwarded to [CupertinoTextField.onTap].
+  final GestureTapCallback? onTap;
 
   /// Input formatters for the text field.
   final List<TextInputFormatter>? inputFormatters;
@@ -270,10 +405,111 @@ class GlassTextField extends StatefulWidget {
   /// Forwarded to [CupertinoTextField.autocorrect]. Defaults to `true`.
   final bool autocorrect;
 
+  /// Whether to allow the platform to automatically format dashes.
+  ///
+  /// Forwarded to [CupertinoTextField.smartDashesType]. Defaults to
+  /// [SmartDashesType.disabled] when [obscureText] is `true`, and
+  /// [SmartDashesType.enabled] otherwise.
+  final SmartDashesType? smartDashesType;
+
+  /// Whether to allow the platform to automatically format quotes.
+  ///
+  /// Forwarded to [CupertinoTextField.smartQuotesType]. Defaults to
+  /// [SmartQuotesType.disabled] when [obscureText] is `true`, and
+  /// [SmartQuotesType.enabled] otherwise.
+  final SmartQuotesType? smartQuotesType;
+
   /// Whether to show input suggestions as the user types.
   ///
   /// Forwarded to [CupertinoTextField.enableSuggestions]. Defaults to `true`.
   final bool enableSuggestions;
+
+  /// Strut style used for the vertical layout of the text.
+  ///
+  /// Forwarded to [CupertinoTextField.strutStyle].
+  final StrutStyle? strutStyle;
+
+  /// How the text should be aligned horizontally.
+  ///
+  /// Forwarded to [CupertinoTextField.textAlign]. Defaults to [TextAlign.start].
+  final TextAlign textAlign;
+
+  /// How the text should be aligned vertically.
+  ///
+  /// Forwarded to [CupertinoTextField.textAlignVertical].
+  final TextAlignVertical? textAlignVertical;
+
+  /// The directionality of the text.
+  ///
+  /// Forwarded to [CupertinoTextField.textDirection].
+  final TextDirection? textDirection;
+
+  /// How thick the cursor will be.
+  ///
+  /// Forwarded to [CupertinoTextField.cursorWidth]. Defaults to `2.0`.
+  final double cursorWidth;
+
+  /// How tall the cursor will be.
+  ///
+  /// Forwarded to [CupertinoTextField.cursorHeight].
+  final double? cursorHeight;
+
+  /// How rounded the corners of the cursor should be.
+  ///
+  /// Forwarded to [CupertinoTextField.cursorRadius]. Defaults to
+  /// `Radius.circular(2.0)`.
+  final Radius cursorRadius;
+
+  /// Whether the cursor will animate from fully transparent to fully opaque
+  /// during each cursor blink.
+  ///
+  /// Forwarded to [CupertinoTextField.cursorOpacityAnimates]. Defaults to `true`.
+  final bool cursorOpacityAnimates;
+
+  /// The color of the cursor.
+  ///
+  /// Forwarded to [CupertinoTextField.cursorColor].
+  final Color? cursorColor;
+
+  /// Controls how tall the selection highlight boxes are computed to be.
+  ///
+  /// Forwarded to [CupertinoTextField.selectionHeightStyle].
+  final ui.BoxHeightStyle? selectionHeightStyle;
+
+  /// Controls how wide the selection highlight boxes are computed to be.
+  ///
+  /// Forwarded to [CupertinoTextField.selectionWidthStyle].
+  final ui.BoxWidthStyle? selectionWidthStyle;
+
+  /// The appearance of the keyboard (iOS only).
+  ///
+  /// Forwarded to [CupertinoTextField.keyboardAppearance].
+  final Brightness? keyboardAppearance;
+
+  /// Configures padding to edges surrounding a [Scrollable] when the field
+  /// scrolls into view.
+  ///
+  /// Forwarded to [CupertinoTextField.scrollPadding]. Defaults to
+  /// `EdgeInsets.all(20.0)`.
+  final EdgeInsets scrollPadding;
+
+  /// Determines the way that drag start behavior is handled.
+  ///
+  /// Forwarded to [CupertinoTextField.dragStartBehavior]. Defaults to
+  /// [DragStartBehavior.start].
+  final DragStartBehavior dragStartBehavior;
+
+  /// Whether to enable user interface affordances for changing the text
+  /// selection.
+  ///
+  /// Forwarded to [CupertinoTextField.enableInteractiveSelection]. Defaults to
+  /// `!readOnly || !obscureText`.
+  final bool? enableInteractiveSelection;
+
+  /// Whether this field selects all text when it receives focus.
+  ///
+  /// Forwarded to [CupertinoTextField.selectAllOnFocus].
+  final bool? selectAllOnFocus;
 
   /// Optional custom text selection handle and toolbar controls.
   ///
@@ -282,6 +518,47 @@ class GlassTextField extends StatefulWidget {
   /// Android inside a Material app, pass `materialTextSelectionHandleControls`
   /// (from `package:flutter/material.dart`) for native Material handles.
   final TextSelectionControls? selectionControls;
+
+  /// The [ScrollController] used when vertically scrolling the input.
+  ///
+  /// Forwarded to [CupertinoTextField.scrollController].
+  final ScrollController? scrollController;
+
+  /// The [ScrollPhysics] used when vertically scrolling the input.
+  ///
+  /// Forwarded to [CupertinoTextField.scrollPhysics].
+  final ScrollPhysics? scrollPhysics;
+
+  /// Configuration of handler for media content inserted via the system input
+  /// method.
+  ///
+  /// Forwarded to [CupertinoTextField.contentInsertionConfiguration].
+  final ContentInsertionConfiguration? contentInsertionConfiguration;
+
+  /// The content will be clipped (or not) according to this option.
+  ///
+  /// Forwarded to [CupertinoTextField.clipBehavior]. Defaults to
+  /// [Clip.hardEdge].
+  final Clip clipBehavior;
+
+  /// Restoration ID to save and restore the state of the text field.
+  ///
+  /// Forwarded to [CupertinoTextField.restorationId].
+  final String? restorationId;
+
+  /// Whether this field supports stylus handwriting input (Apple Pencil
+  /// Scribble on iPadOS / Android stylus handwriting).
+  ///
+  /// Forwarded to [CupertinoTextField.stylusHandwritingEnabled]. Defaults to
+  /// [EditableText.defaultStylusHandwritingEnabled].
+  final bool stylusHandwritingEnabled;
+
+  /// Whether to enable the IME to update personalized data such as typing
+  /// history and user dictionary data.
+  ///
+  /// Forwarded to [CupertinoTextField.enableIMEPersonalizedLearning]. Defaults
+  /// to `true`.
+  final bool enableIMEPersonalizedLearning;
 
   /// Builds the text selection / edit context menu for this field.
   ///
@@ -293,6 +570,11 @@ class GlassTextField extends StatefulWidget {
   /// Pass [GlassEditMenu.builder] to force the Flutter Liquid Glass edit menu
   /// on every platform, or `null` to disable the context menu entirely.
   final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Configuration that details how spell check should be performed.
+  ///
+  /// Forwarded to [CupertinoTextField.spellCheckConfiguration].
+  final SpellCheckConfiguration? spellCheckConfiguration;
 
   /// Configuration for the text selection magnifier loupe shown while dragging
   /// the caret or selection handles on mobile touch platforms.
@@ -308,6 +590,11 @@ class GlassTextField extends StatefulWidget {
   ///
   /// Defaults to unfocusing the field, which dismisses the keyboard.
   final TapRegionCallback? onTapOutside;
+
+  /// Called when a tap up is detected outside the text field's [TapRegion].
+  ///
+  /// Forwarded to [CupertinoTextField.onTapUpOutside].
+  final TapRegionCallback? onTapUpOutside;
 
   /// Called when the number of rendered text lines changes.
   ///
@@ -753,15 +1040,26 @@ class _GlassTextFieldState extends State<GlassTextField> {
       fontSize: 16,
     );
 
-    // In fixed-height mode, force CrossAxisAlignment.center so that icon
-    // position is immune to system text scaling. With .center inside
-    // Align(center), the icon position simplifies to (container − icon) / 2
-    // which is independent of the Row's intrinsic height. The .end/.start
-    // alignments depend on Row height and therefore drift when text scales.
+    // In expanding mode, stretch the Row so CupertinoTextField(expands: true)
+    // receives tight height constraints while prefix/suffix icons stay aligned
+    // at their intrinsic size. In fixed-height mode (non-expanding), force
+    // CrossAxisAlignment.center so icon position is immune to text scaling.
     // In dynamic-height mode, respect the caller's iconAlignment as-is.
-    final effectiveIconAlignment = widget.height != null
-        ? CrossAxisAlignment.center
-        : widget.iconAlignment;
+    final effectiveIconAlignment = widget.expands
+        ? CrossAxisAlignment.stretch
+        : (widget.height != null
+            ? CrossAxisAlignment.center
+            : widget.iconAlignment);
+
+    Widget alignAccessory(Widget child) {
+      if (!widget.expands) return child;
+      final alignment = switch (widget.iconAlignment) {
+        CrossAxisAlignment.start => Alignment.topCenter,
+        CrossAxisAlignment.end => Alignment.bottomCenter,
+        _ => Alignment.center,
+      };
+      return Align(alignment: alignment, child: child);
+    }
 
     // Build the icon + text row.
     final rowContent = Row(
@@ -769,7 +1067,7 @@ class _GlassTextFieldState extends State<GlassTextField> {
       children: [
         // Prefix icon
         if (widget.prefixIcon != null) ...[
-          widget.prefixIcon!,
+          alignAccessory(widget.prefixIcon!),
           SizedBox(width: widget.iconSpacing),
         ],
 
@@ -777,31 +1075,66 @@ class _GlassTextFieldState extends State<GlassTextField> {
         Expanded(
           child: CupertinoTextField(
             key: _textFieldKey,
+            groupId: widget.groupId,
             controller: widget.controller,
             focusNode: _focusNode,
+            undoController: widget.undoController,
             obscureText: widget.obscureText,
+            obscuringCharacter: widget.obscuringCharacter,
             keyboardType: widget.keyboardType,
             textInputAction: widget.textInputAction,
             maxLines: widget.maxLines,
             minLines: widget.minLines,
+            expands: widget.expands,
             maxLength: widget.maxLength,
+            maxLengthEnforcement: widget.maxLengthEnforcement,
             enabled: widget.enabled,
             readOnly: widget.readOnly,
+            showCursor: widget.showCursor,
             autofocus: widget.autofocus,
             onChanged: (value) {
               widget.onChanged?.call(value);
               _scheduleLineCountCheck();
             },
+            onEditingComplete: widget.onEditingComplete,
             onSubmitted: widget.onSubmitted,
+            onTap: widget.onTap,
             onTapOutside: widget.onTapOutside ??
                 (event) => FocusManager.instance.primaryFocus?.unfocus(),
+            onTapUpOutside: widget.onTapUpOutside,
             inputFormatters: widget.inputFormatters,
             textCapitalization: widget.textCapitalization,
             autofillHints: widget.autofillHints,
             autocorrect: widget.autocorrect,
+            smartDashesType: widget.smartDashesType,
+            smartQuotesType: widget.smartQuotesType,
             enableSuggestions: widget.enableSuggestions,
+            strutStyle: widget.strutStyle,
+            textAlign: widget.textAlign,
+            textAlignVertical: widget.textAlignVertical,
+            textDirection: widget.textDirection,
+            cursorWidth: widget.cursorWidth,
+            cursorHeight: widget.cursorHeight,
+            cursorRadius: widget.cursorRadius,
+            cursorOpacityAnimates: widget.cursorOpacityAnimates,
+            cursorColor: widget.cursorColor,
+            selectionHeightStyle: widget.selectionHeightStyle,
+            selectionWidthStyle: widget.selectionWidthStyle,
+            keyboardAppearance: widget.keyboardAppearance,
+            scrollPadding: widget.scrollPadding,
+            dragStartBehavior: widget.dragStartBehavior,
+            enableInteractiveSelection: widget.enableInteractiveSelection,
+            selectAllOnFocus: widget.selectAllOnFocus,
             selectionControls: widget.selectionControls,
+            scrollController: widget.scrollController,
+            scrollPhysics: widget.scrollPhysics,
+            contentInsertionConfiguration: widget.contentInsertionConfiguration,
+            clipBehavior: widget.clipBehavior,
+            restorationId: widget.restorationId,
+            stylusHandwritingEnabled: widget.stylusHandwritingEnabled,
+            enableIMEPersonalizedLearning: widget.enableIMEPersonalizedLearning,
             contextMenuBuilder: widget.contextMenuBuilder,
+            spellCheckConfiguration: widget.spellCheckConfiguration,
             magnifierConfiguration: widget.magnifierConfiguration,
             style: defaultTextStyle.merge(widget.textStyle),
             placeholder: widget.placeholder,
@@ -820,25 +1153,30 @@ class _GlassTextFieldState extends State<GlassTextField> {
           // inside the icon (as GlassPasswordField sets) merges into it. The
           // wrapper stays in the tree when the tap goes away so a suffix that
           // animates (GlassSearchBar's clear button) is not remounted.
-          Semantics(
-            container: widget.onSuffixTap != null,
-            button: widget.onSuffixTap != null ? true : null,
-            label:
-                widget.onSuffixTap != null ? widget.suffixSemanticLabel : null,
-            child: GestureDetector(
-              onTap: widget.onSuffixTap,
-              child: widget.suffixIcon,
+          alignAccessory(
+            Semantics(
+              container: widget.onSuffixTap != null,
+              button: widget.onSuffixTap != null ? true : null,
+              label: widget.onSuffixTap != null
+                  ? widget.suffixSemanticLabel
+                  : null,
+              child: GestureDetector(
+                onTap: widget.onSuffixTap,
+                child: widget.suffixIcon,
+              ),
             ),
           ),
         ],
       ],
     );
 
-    // Fixed-height mode: strip vertical padding and center the row so that
-    // placeholder text stays vertically centred regardless of system font
-    // scale. Dynamic/constrained-height modes use the full padding as before.
+    // Fixed-height mode (non-expanding): strip vertical padding and center the
+    // row so that placeholder text stays vertically centred regardless of
+    // system font scale. Expanding and dynamic/constrained-height modes use
+    // full padding without Align so tight height constraints propagate to
+    // CupertinoTextField(expands: true).
     final resolvedPadding = widget.padding.resolve(Directionality.of(context));
-    Widget textFieldContent = widget.height != null
+    Widget textFieldContent = widget.height != null && !widget.expands
         ? Padding(
             padding: EdgeInsets.only(
               left: resolvedPadding.left,
@@ -851,16 +1189,17 @@ class _GlassTextFieldState extends State<GlassTextField> {
     // Bottom panel: wrap in a Column when caller provides an action bar,
     // attachment strip, etc. — all sharing the same glass surface.
     //
-    // The text area is Flexible so the bottom panel always gets its natural
-    // height first. The text area takes whatever space remains within the
-    // height / maxHeight constraint. Without Flexible the Column has no flex
-    // children and overflows when (text area + bottom) > maxHeight.
+    // The text area is Flexible (Expanded when expands: true) so the bottom
+    // panel always gets its natural height first and the text area takes
+    // whatever space remains within the height / maxHeight constraint.
     if (widget.bottom != null) {
       textFieldContent = Column(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.expands ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Flexible(child: textFieldContent),
+          widget.expands
+              ? Expanded(child: textFieldContent)
+              : Flexible(child: textFieldContent),
           widget.bottom!,
         ],
       );

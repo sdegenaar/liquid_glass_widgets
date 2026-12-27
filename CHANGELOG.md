@@ -1,5 +1,9 @@
 # Unreleased
 
+## Features
+
+- **Full non-decoration `CupertinoTextField` pass-through in text inputs (#714):** `GlassTextField`, `GlassTextField.search`, `GlassTextArea`, `GlassPasswordField`, `GlassSearchBar`, and `GlassTabBar.searchable` (`GlassSearchBarConfig`) now forward all Flutter 3.41+ non-decoration `CupertinoTextField` parameters — including `cursorOpacityAnimates`, `cursorColor`, `cursorWidth`, `cursorHeight`, `cursorRadius`, `showCursor`, `textAlign`, `textAlignVertical`, `textDirection`, `strutStyle`, `expands`, nullable `maxLines`, `obscuringCharacter`, `maxLengthEnforcement`, `smartDashesType`, `smartQuotesType`, `onEditingComplete`, `onTap`, `onTapUpOutside`, `keyboardAppearance`, `scrollPadding`, `scrollController`, `scrollPhysics`, `dragStartBehavior`, `enableInteractiveSelection`, `selectAllOnFocus`, `selectionHeightStyle`, `selectionWidthStyle`, `contentInsertionConfiguration`, `enableIMEPersonalizedLearning`, `spellCheckConfiguration`, `clipBehavior`, `restorationId`, `groupId`, `undoController`, and `stylusHandwritingEnabled` — while keeping glass-owned decoration, padding, and prefix/suffix layout intact.
+
 ## Bug Fixes
 
 - **`GlassTabBar.minimizable` per-tab `ScrollController` switching:** Guarded bottom-whitening and scroll-minimization listeners against pre-layout `ScrollPosition`s when swapping per-tab `ScrollController`s inside an `AnimatedSwitcher`, preventing null `maxScrollExtent` errors during tab transitions.
