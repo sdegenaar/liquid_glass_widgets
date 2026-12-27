@@ -263,22 +263,31 @@ Widget wrapGlassAlertSyncedBrightness(
 }
 
 /// Handles hardware-keyboard Return/Enter activation for a dialog's primary
-/// action, mirroring UIKit's `UIAlertController.preferredAction` and SwiftUI's
-/// `.keyboardShortcut(.defaultAction)`.
+/// action and Escape dismissal for its cancel action, mirroring UIKit's
+/// `UIAlertController.preferredAction` / `UIAlertAction.Style.cancel` and
+/// SwiftUI's `.keyboardShortcut(.defaultAction)` / `.cancelAction`.
 ///
-/// Only activates when a single `isPrimary` action is present and enabled,
-/// plain Enter / Numpad Enter is pressed without modifiers, and no descendant
-/// focused button or [EditableText] handles the key first.
+/// - Return / Numpad Enter activates [onActivatePrimary] only when a single
+///   `isPrimary` action is present and enabled, no modifier keys are held, and
+///   no descendant focused button or [EditableText] handles the key first.
+/// - Escape activates [onCancel] via [DismissIntent] when [onCancel] is
+///   non-null, no modifier keys are held, no closer inner overlay (such as a
+///   popover or menu) handles [DismissIntent] first, and no focused
+///   [EditableText] is currently composing IME text.
 class GlassDialogDefaultActionScope extends StatefulWidget {
   const GlassDialogDefaultActionScope({
     required this.hasPrimaryAction,
     required this.onActivatePrimary,
     required this.child,
+    this.hasCancelAction = false,
+    this.onCancel,
     super.key,
   });
 
   final bool hasPrimaryAction;
   final VoidCallback? onActivatePrimary;
+  final bool hasCancelAction;
+  final VoidCallback? onCancel;
   final Widget child;
 
   @override
@@ -298,6 +307,25 @@ class _GlassDialogDefaultActionScopeState
     super.dispose();
   }
 
+  static bool _hasModifiersPressed() {
+    final keyboard = HardwareKeyboard.instance;
+    return keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed;
+  }
+
+  static bool _isComposingImeText(FocusNode? focus) {
+    final context = focus?.context;
+    if (context == null || !context.mounted) return false;
+    final EditableTextState? editable = context.widget is EditableText
+        ? (context as StatefulElement).state as EditableTextState
+        : context.findAncestorStateOfType<EditableTextState>();
+    if (editable == null) return false;
+    final composing = editable.textEditingValue.composing;
+    return composing.isValid && !composing.isCollapsed;
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -305,11 +333,7 @@ class _GlassDialogDefaultActionScopeState
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
-    final keyboard = HardwareKeyboard.instance;
-    if (keyboard.isShiftPressed ||
-        keyboard.isControlPressed ||
-        keyboard.isAltPressed ||
-        keyboard.isMetaPressed) {
+    if (_hasModifiersPressed()) {
       return KeyEventResult.ignored;
     }
     // Only act as the dialog's fallback Return-key handler when no descendant
@@ -327,13 +351,59 @@ class _GlassDialogDefaultActionScopeState
 
   @override
   Widget build(BuildContext context) {
-    return FocusScope(
-      node: _scopeNode,
-      autofocus: widget.hasPrimaryAction,
-      onKeyEvent: _handleKeyEvent,
-      child: widget.child,
+    final onCancel = widget.onCancel;
+    return Actions(
+      actions: onCancel == null
+          ? const <Type, Action<Intent>>{}
+          : <Type, Action<Intent>>{
+              DismissIntent: CallbackAction<DismissIntent>(
+                onInvoke: (_) {
+                  if (_hasModifiersPressed() ||
+                      _isComposingImeText(FocusManager.instance.primaryFocus)) {
+                    return null;
+                  }
+                  onCancel();
+                  return null;
+                },
+              ),
+            },
+      child: FocusScope(
+        node: _scopeNode,
+        autofocus: widget.hasPrimaryAction ||
+            widget.hasCancelAction ||
+            onCancel != null,
+        onKeyEvent: _handleKeyEvent,
+        child: widget.child,
+      ),
     );
   }
+}
+
+/// Orders dialog actions for horizontal (side-by-side) or vertical (stacked)
+/// layout according to UIKit HIG when any action is marked as cancel.
+///
+/// - If no action satisfies [isCancel], returns [actions] in the caller's
+///   exact order.
+/// - When [stacked] is `false` (side-by-side `Row`), cancel actions are placed
+///   leading (first), preserving relative order within each group.
+/// - When [stacked] is `true` (vertical `Column`), cancel actions are placed
+///   last (at the bottom), preserving relative order within each group.
+List<T> orderGlassAlertActions<T>(
+  List<T> actions, {
+  required bool Function(T action) isCancel,
+  required bool stacked,
+}) {
+  if (!actions.any(isCancel)) return actions;
+  final cancel = <T>[];
+  final others = <T>[];
+  for (final action in actions) {
+    if (isCancel(action)) {
+      cancel.add(action);
+    } else {
+      others.add(action);
+    }
+  }
+  return stacked ? [...others, ...cancel] : [...cancel, ...others];
 }
 
 /// One action row of a [GlassAlertPlatter].
@@ -343,6 +413,7 @@ class GlassAlertPlatterAction {
     required this.onPressed,
     this.isPrimary = false,
     this.isDestructive = false,
+    this.isCancel = false,
     this.tintColor,
     this.foregroundColor,
     this.icon,
@@ -354,6 +425,7 @@ class GlassAlertPlatterAction {
   final VoidCallback? onPressed;
   final bool isPrimary;
   final bool isDestructive;
+  final bool isCancel;
   final Color? tintColor;
   final Color? foregroundColor;
   final Widget? icon;
@@ -558,14 +630,20 @@ class GlassAlertPlatterCard extends StatelessWidget {
   }
 
   Widget _buildActions(BuildContext context, double width) {
-    if (!forceStacked &&
-        actions.length <= 2 &&
-        _labelsFitSideBySide(context, width)) {
+    final stacked = forceStacked ||
+        actions.length > 2 ||
+        !_labelsFitSideBySide(context, width);
+    final ordered = orderGlassAlertActions(
+      actions,
+      isCancel: (a) => a.isCancel,
+      stacked: stacked,
+    );
+    if (!stacked) {
       return Row(
         children: [
-          for (var i = 0; i < actions.length; i++) ...[
+          for (var i = 0; i < ordered.length; i++) ...[
             if (i > 0) const SizedBox(width: 8),
-            Expanded(child: _button(actions[i])),
+            Expanded(child: _button(ordered[i])),
           ],
         ],
       );
@@ -574,10 +652,10 @@ class GlassAlertPlatterCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var i = 0; i < actions.length; i++)
+        for (var i = 0; i < ordered.length; i++)
           Padding(
             padding: EdgeInsets.only(top: i > 0 ? 8 : 0),
-            child: _button(actions[i]),
+            child: _button(ordered[i]),
           ),
       ],
     );
@@ -677,6 +755,13 @@ class GlassAlertPlatter extends StatelessWidget {
     final hasSinglePrimary = primaryActions.length == 1;
     final primaryCallback =
         hasSinglePrimary ? primaryActions.single.onPressed : null;
+    final cancelActions = [
+      for (final action in actions)
+        if (action.isCancel) action,
+    ];
+    final hasSingleCancel = cancelActions.length == 1;
+    final cancelCallback =
+        hasSingleCancel ? cancelActions.single.onPressed : null;
 
     // Native centres the platter in the safe area (its centre sits at
     // (safeTop + height - safeBottom) / 2, i.e. y = 451 on a 874 pt iPhone),
@@ -684,6 +769,8 @@ class GlassAlertPlatter extends StatelessWidget {
     return GlassDialogDefaultActionScope(
       hasPrimaryAction: hasSinglePrimary,
       onActivatePrimary: primaryCallback,
+      hasCancelAction: hasSingleCancel,
+      onCancel: cancelCallback,
       child: AnimatedPadding(
         padding: MediaQuery.viewInsetsOf(context),
         duration: const Duration(milliseconds: 100),

@@ -1520,5 +1520,427 @@ void main() {
         expect(confirms, 0);
       });
     });
+
+    group('isCancel action ordering & Escape key', () {
+      for (final style in GlassStyle.values) {
+        testWidgets(
+            '2 actions [Cancel(isCancel), Delete(isDestructive)] put Cancel on the left when side-by-side and on the bottom when stacked ($style)',
+            (tester) async {
+          // Side-by-side (short labels fit in a Row): Cancel is leading (left).
+          await tester.pumpWidget(app(
+            style,
+            GlassDialog(
+              title: 'Delete?',
+              actions: [
+                GlassDialogAction(
+                  label: 'No',
+                  isCancel: true,
+                  onPressed: () {},
+                ),
+                GlassDialogAction(
+                  label: 'Del',
+                  isDestructive: true,
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ));
+
+          final noPos = tester.getTopLeft(find.text('No'));
+          final delPos = tester.getTopLeft(find.text('Del'));
+          expect(noPos.dy, delPos.dy);
+          expect(noPos.dx, lessThan(delPos.dx));
+
+          // Even when passed trailing in the list, isCancel leads in a Row.
+          await tester.pumpWidget(app(
+            style,
+            GlassDialog(
+              title: 'Delete?',
+              actions: [
+                GlassDialogAction(
+                  label: 'Del',
+                  isDestructive: true,
+                  onPressed: () {},
+                ),
+                GlassDialogAction(
+                  label: 'No',
+                  isCancel: true,
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ));
+
+          expect(
+            tester.getTopLeft(find.text('No')).dx,
+            lessThan(tester.getTopLeft(find.text('Del')).dx),
+          );
+
+          // Stacked (long label wraps into a Column): Cancel moves to bottom.
+          await tester.pumpWidget(app(
+            style,
+            GlassDialog(
+              title: 'Delete?',
+              actions: [
+                GlassDialogAction(
+                  label: 'Cancel',
+                  isCancel: true,
+                  onPressed: () {},
+                ),
+                GlassDialogAction(
+                  label: 'Delete Everything Permanently',
+                  isDestructive: true,
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ));
+
+          final cancelPos = tester.getTopLeft(find.text('Cancel'));
+          final deletePos =
+              tester.getTopLeft(find.text('Delete Everything Permanently'));
+          expect(cancelPos.dy, greaterThan(deletePos.dy));
+        });
+
+        testWidgets('3 actions place isCancel last at the bottom ($style)',
+            (tester) async {
+          await tester.pumpWidget(app(
+            style,
+            GlassDialog(
+              title: 'Unsaved Changes',
+              actions: [
+                GlassDialogAction(
+                  label: 'Cancel',
+                  isCancel: true,
+                  onPressed: () {},
+                ),
+                GlassDialogAction(
+                  label: 'Save',
+                  isPrimary: true,
+                  onPressed: () {},
+                ),
+                GlassDialogAction(
+                  label: 'Discard',
+                  isDestructive: true,
+                  onPressed: () {},
+                ),
+              ],
+            ),
+          ));
+
+          final saveY = tester.getTopLeft(find.text('Save')).dy;
+          final discardY = tester.getTopLeft(find.text('Discard')).dy;
+          final cancelY = tester.getTopLeft(find.text('Cancel')).dy;
+          expect(saveY, lessThan(discardY));
+          expect(discardY, lessThan(cancelY));
+        });
+
+        testWidgets('Escape activates single enabled isCancel action ($style)',
+            (tester) async {
+          var cancels = 0;
+          var deletes = 0;
+          await tester.pumpWidget(app(
+            style,
+            GlassDialog(
+              title: 'Delete?',
+              actions: [
+                GlassDialogAction(
+                  label: 'Cancel',
+                  isCancel: true,
+                  onPressed: () => cancels++,
+                ),
+                GlassDialogAction(
+                  label: 'Delete',
+                  isDestructive: true,
+                  onPressed: () => deletes++,
+                ),
+              ],
+            ),
+          ));
+          await tester.pump();
+
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await tester.pump();
+          expect(cancels, 1);
+          expect(deletes, 0);
+        });
+      }
+
+      testWidgets('forceStacked places isCancel action last at the bottom',
+          (tester) async {
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassAlertPlatter(
+            title: 'Options',
+            forceStacked: true,
+            actions: [
+              GlassAlertPlatterAction(
+                label: 'No',
+                isCancel: true,
+                onPressed: () {},
+              ),
+              GlassAlertPlatterAction(
+                label: 'Del',
+                isDestructive: true,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ));
+
+        expect(
+          tester.getTopLeft(find.text('No')).dy,
+          greaterThan(tester.getTopLeft(find.text('Del')).dy),
+        );
+      });
+
+      testWidgets(
+          'Tabbing focus to Cancel and pressing Return activates Cancel (not primary) in side-by-side and stacked layouts',
+          (tester) async {
+        // Side-by-side: Cancel is first in focus order (1 Tab).
+        var cancels = 0;
+        var confirms = 0;
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Confirm',
+            actions: [
+              GlassDialogAction(
+                label: 'No',
+                isCancel: true,
+                onPressed: () => cancels++,
+              ),
+              GlassDialogAction(
+                label: 'OK',
+                isPrimary: true,
+                onPressed: () => confirms++,
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(cancels, 1);
+        expect(confirms, 0);
+
+        // Stacked: Primary is on top, Cancel is at bottom (2 Tabs to reach Cancel).
+        cancels = 0;
+        confirms = 0;
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Confirm',
+            actions: [
+              GlassDialogAction(
+                label: 'Cancel',
+                isCancel: true,
+                onPressed: () => cancels++,
+              ),
+              GlassDialogAction(
+                label: 'Continue without saving changes',
+                isPrimary: true,
+                onPressed: () => confirms++,
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        expect(cancels, 1);
+        expect(confirms, 0);
+      });
+
+      testWidgets(
+          'Escape dismisses GlassDialog.show with barrierDismissible: false via isCancel callback',
+          (tester) async {
+        bool? result;
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          Builder(
+            builder: (context) => CupertinoButton(
+              onPressed: () async {
+                result = await GlassDialog.show<bool>(
+                  context: context,
+                  title: 'Delete Item?',
+                  actions: [
+                    GlassDialogAction(
+                      label: 'Cancel',
+                      isCancel: true,
+                      onPressed: () => Navigator.of(context).pop(false),
+                    ),
+                    GlassDialogAction(
+                      label: 'Delete',
+                      isDestructive: true,
+                      onPressed: () => Navigator.of(context).pop(true),
+                    ),
+                  ],
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ));
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Item?'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Delete Item?'), findsNothing);
+        expect(result, isFalse);
+      });
+
+      testWidgets(
+          'Escape ignores modified keys, disabled cancel, and active IME composition',
+          (tester) async {
+        var cancels = 0;
+        final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
+
+        // Disabled cancel action: Escape does nothing.
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Rename',
+            actions: [
+              const GlassDialogAction(
+                label: 'Cancel',
+                isCancel: true,
+                onPressed: null,
+              ),
+              GlassDialogAction(
+                label: 'Save',
+                isPrimary: true,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancels, 0);
+
+        // Enabled cancel with autofocused CupertinoTextField.
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Rename',
+            content: CupertinoTextField(
+              focusNode: focusNode,
+              autofocus: true,
+            ),
+            actions: [
+              GlassDialogAction(
+                label: 'Cancel',
+                isCancel: true,
+                onPressed: () => cancels++,
+              ),
+              GlassDialogAction(
+                label: 'Save',
+                isPrimary: true,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+        await tester.pump();
+        expect(focusNode.hasFocus, isTrue);
+
+        // Shift+Escape is ignored.
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pump();
+        expect(cancels, 0);
+
+        // Active IME composition ignores Escape.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: 'nihon',
+            selection: TextSelection.collapsed(offset: 5),
+            composing: TextRange(start: 0, end: 5),
+          ),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancels, 0);
+
+        // Once composition finishes, Escape triggers cancel.
+        tester.testTextInput.updateEditingValue(
+          const TextEditingValue(
+            text: '日本',
+            selection: TextSelection.collapsed(offset: 2),
+          ),
+        );
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancels, 1);
+      });
+
+      testWidgets(
+          'Escape closes an open GlassPopover inside content before invoking dialog onCancel',
+          (tester) async {
+        var cancels = 0;
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'With Popover',
+            content: GlassPopover(
+              popoverWidth: 160,
+              popoverHeight: 80,
+              trigger: const SizedBox(
+                width: 80,
+                height: 36,
+                child: Center(child: Text('More')),
+              ),
+              contentBuilder: (_, __) => const Center(child: Text('Details')),
+            ),
+            actions: [
+              GlassDialogAction(
+                label: 'Cancel',
+                isCancel: true,
+                onPressed: () => cancels++,
+              ),
+              GlassDialogAction(
+                label: 'OK',
+                isPrimary: true,
+                onPressed: () {},
+              ),
+            ],
+          ),
+        ));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('More'));
+        await tester.pumpAndSettle();
+        expect(find.text('Details'), findsOneWidget);
+
+        // First Escape closes the popover, not the dialog.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.text('Details'), findsNothing);
+        expect(cancels, 0);
+
+        // Second Escape activates the dialog's cancel action.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancels, 1);
+      });
+    });
   });
 }
