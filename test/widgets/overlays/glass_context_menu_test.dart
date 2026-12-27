@@ -1763,4 +1763,130 @@ void main() {
       expect(find.text('Ext Glide Action'), findsNothing);
     });
   });
+
+  group('Custom preview viewport clamping', () {
+    testWidgets(
+        'landscape phone with bottom trigger, custom preview, and 4 actions '
+        'opens without ArgumentError', (tester) async {
+      tester.view.physicalSize = const Size(852, 393);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: GlassContextMenu(
+                  actions: [
+                    GlassContextMenuAction(
+                      child: const Text('Copy'),
+                      onPressed: () {},
+                    ),
+                    GlassContextMenuAction(
+                      child: const Text('Share'),
+                      onPressed: () {},
+                    ),
+                    GlassContextMenuAction(
+                      child: const Text('Pin'),
+                      onPressed: () {},
+                    ),
+                    GlassContextMenuAction(
+                      isDestructive: true,
+                      child: const Text('Delete'),
+                      onPressed: () {},
+                    ),
+                  ],
+                  previewBuilder: (_) => const SizedBox(
+                    width: 240,
+                    height: 201,
+                    child: Center(child: Text('Landscape Preview')),
+                  ),
+                  child: const SizedBox(
+                    width: 200,
+                    height: 44,
+                    child: Center(child: Text('Bottom Landscape Trigger')),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Bottom Landscape Trigger')),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Landscape Preview'), findsOneWidget);
+      expect(find.text('Copy'), findsOneWidget);
+      expect(find.text('Delete'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Landscape Preview'), findsNothing);
+    });
+
+    testWidgets(
+        'wide previewBuilder on narrow 320x600 viewport opens without '
+        'ArgumentError', (tester) async {
+      tester.view.physicalSize = const Size(320, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: GlassContextMenu(
+                actions: [
+                  GlassContextMenuAction(
+                    child: const Text('Open'),
+                    onPressed: () {},
+                  ),
+                  GlassContextMenuAction(
+                    child: const Text('Archive'),
+                    onPressed: () {},
+                  ),
+                ],
+                previewBuilder: (_) => const SizedBox(
+                  width: 420,
+                  height: 180,
+                  child: Center(child: Text('Wide Preview')),
+                ),
+                child: const SizedBox(
+                  width: 200,
+                  height: 48,
+                  child: Center(child: Text('Narrow Viewport Trigger')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Narrow Viewport Trigger')),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Wide Preview'), findsOneWidget);
+      expect(find.text('Open'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Wide Preview'), findsNothing);
+    });
+  });
 }

@@ -1368,11 +1368,13 @@ class _GlassContextMenuRouteStaticState
     final Size effectivePlatterSize =
         _measuredPlatterSize ?? Size(widget.menuWidth, estimatedPlatterHeight);
 
+    final double maxContentWidth = math.max(0.0, screenSize.width - 32.0);
+    final double minContentWidth = math.min(100.0, maxContentWidth);
     final double previewWidth =
-        effectivePreviewSize.width.clamp(100.0, screenSize.width - 32.0);
+        effectivePreviewSize.width.clamp(minContentWidth, maxContentWidth);
     final double previewHeight = effectivePreviewSize.height;
     final double platterWidth =
-        effectivePlatterSize.width.clamp(100.0, screenSize.width - 32.0);
+        effectivePlatterSize.width.clamp(minContentWidth, maxContentWidth);
     final double platterHeight = effectivePlatterSize.height;
 
     final double totalHeight = previewHeight + gap + platterHeight;
@@ -1395,17 +1397,19 @@ class _GlassContextMenuRouteStaticState
       } else if (placeBelow) {
         restingPreviewTop = topSafe;
       } else {
-        final double minTop = topSafe + platterHeight + gap;
+        final double maxPreviewTop =
+            math.max(topSafe, bottomSafe - previewHeight);
         restingPreviewTop = (widget.targetRect.bottom - previewHeight)
-            .clamp(minTop, bottomSafe - previewHeight);
+            .clamp(topSafe, maxPreviewTop);
       }
     } else {
       restingPreviewTop = widget.targetRect.top;
     }
 
+    final double maxPreviewLeft =
+        math.max(16.0, screenSize.width - previewWidth - 16.0);
     final double restingPreviewLeft = hasCustomPreview
-        ? ((screenSize.width - previewWidth) / 2.0)
-            .clamp(16.0, screenSize.width - previewWidth - 16.0)
+        ? ((screenSize.width - previewWidth) / 2.0).clamp(16.0, maxPreviewLeft)
         : widget.targetRect.left;
 
     final Rect restingPreviewRect = Rect.fromLTWH(
@@ -1420,10 +1424,11 @@ class _GlassContextMenuRouteStaticState
         : restingPreviewTop - gap - platterHeight;
     final double idealPlatterLeft =
         widget.targetRect.center.dx - (platterWidth / 2.0);
+    final double maxPlatterLeft =
+        math.max(16.0, screenSize.width - platterWidth - 16.0);
     final double restingPlatterLeft = hasCustomPreview
-        ? ((screenSize.width - platterWidth) / 2.0)
-            .clamp(16.0, screenSize.width - platterWidth - 16.0)
-        : idealPlatterLeft.clamp(16.0, screenSize.width - platterWidth - 16.0);
+        ? ((screenSize.width - platterWidth) / 2.0).clamp(16.0, maxPlatterLeft)
+        : idealPlatterLeft.clamp(16.0, maxPlatterLeft);
 
     final Rect restingPlatterRect = Rect.fromLTWH(
       restingPlatterLeft,
@@ -1680,7 +1685,7 @@ class _GlassContextMenuRouteStaticState
                         key: _previewMeasureKey,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxWidth: screenSize.width - 32.0,
+                            maxWidth: maxContentWidth,
                           ),
                           child: previewWidget,
                         ),
