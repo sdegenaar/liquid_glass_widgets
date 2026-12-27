@@ -757,13 +757,42 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
+    final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
+        _gestureArena.phase == GesturePhase.handleDrag;
     _fitted.pointer = null;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
     _saturationController.reverse();
     _gestureArena.reset();
     _frozenState = null;
-    _finishFittedSlide();
+
+    if (_geometry.fitsContent) {
+      // Never dismiss on cancel — restore the settled detent before letting
+      // the fitted slide settle back to rest.
+      if (wasDragging || _currentState != _settledState) {
+        _currentState = _settledState;
+      }
+      _finishFittedSlide();
+      if (_fitted.heldGeometry == null &&
+          !_animationController.isAnimating &&
+          (_animationController.value -
+                      _geometry.positionForState(
+                          _settledState, _layoutSize.height))
+                  .abs() >
+              0.002) {
+        _snapToState(_settledState);
+      }
+      return;
+    }
+
+    final settledPos =
+        _geometry.positionForState(_settledState, _layoutSize.height);
+    if ((wasDragging || !_animationController.isAnimating) &&
+        ((_animationController.value - settledPos).abs() > 0.002 ||
+            _currentState != _settledState)) {
+      _currentState = _settledState;
+      _snapToState(_settledState);
+    }
   }
 
   /// The geometry of the frame the sheet shows now, as a detent of its own.

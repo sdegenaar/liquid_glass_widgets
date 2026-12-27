@@ -1851,6 +1851,126 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'non-fitted sheet snaps back to settled detent on pointer cancel mid-drag '
+      'and allows subsequent upward drag',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final reportedStates = <GlassSheetState>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  detents: const {
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  initialState: GlassSheetState.half,
+                  halfSize: 0.5,
+                  fullSize: 0.9,
+                  onStateChanged: reportedStates.add,
+                  child: const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.half);
+        expect(controller.value, closeTo(0.5, 0.02));
+
+        // Drag upward past the snap threshold into mid-air, then cancel the
+        // pointer before release.
+        final gesture = await tester.startGesture(const Offset(400, 450));
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await gesture.moveBy(const Offset(0, -30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(controller.value, greaterThan(0.65));
+
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+
+        // Must spring back to the settled `half` detent — never stay frozen
+        // mid-air or dismiss on cancel.
+        expect(controller.currentState, GlassSheetState.half);
+        expect(controller.value, closeTo(0.5, 0.02));
+        expect(reportedStates, isEmpty);
+
+        // Subsequent upward drag must still expand cleanly to `full` (proving
+        // `_currentState` was not left desynced from `_settledState`).
+        final expand = await tester.startGesture(const Offset(400, 450));
+        await tester.pump();
+        for (var i = 0; i < 8; i++) {
+          await expand.moveBy(const Offset(0, -30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await expand.up();
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.full);
+        expect(controller.value, closeTo(0.9, 0.02));
+      },
+    );
+
+    testWidgets(
+      'GlassModalSheet.show hides only its own route when a child route covers it',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        late BuildContext sheetContext;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    GlassModalSheet.show<void>(
+                      context: context,
+                      controller: controller,
+                      builder: (ctx) {
+                        sheetContext = ctx;
+                        return const Center(child: Text('Sheet Content'));
+                      },
+                    );
+                  },
+                  child: const Text('Open Sheet'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sheet Content'), findsOneWidget);
+
+        // Push another route on top of the modal sheet route.
+        Navigator.of(sheetContext).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(
+              body: Center(child: Text('Covering Child Route')),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Covering Child Route'), findsOneWidget);
+
+        // Dismissing the sheet programmatically must remove ONLY the sheet
+        // route, leaving the covering child route visible and intact.
+        controller.snapToState(GlassSheetState.hidden);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Covering Child Route'), findsOneWidget);
+        expect(find.byType(GlassModalSheet), findsNothing);
+      },
+    );
   });
 }
 

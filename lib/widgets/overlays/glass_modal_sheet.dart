@@ -763,9 +763,7 @@ class GlassModalSheet extends StatefulWidget {
           // goes, as Navigator.maybePop does: a PopScope that cannot pop
           // keeps it, and its onPopInvokedWithResult hears of the attempt.
           canDismiss: () {
-            final route = ModalRoute.of(context);
-            if (route == null ||
-                route.popDisposition != RoutePopDisposition.doNotPop) {
+            if (route.popDisposition != RoutePopDisposition.doNotPop) {
               return true;
             }
             route.onPopInvokedWithResult(false, null);
@@ -781,8 +779,13 @@ class GlassModalSheet extends StatefulWidget {
           onStateChanged: (state) {
             onStateChanged?.call(state);
             if (state == GlassSheetState.hidden && !isClosing) {
+              if (!route.isActive) return;
               isClosing = true;
-              Navigator.of(context).pop();
+              if (route.isCurrent) {
+                route.navigator?.pop();
+              } else {
+                route.navigator?.removeRoute(route);
+              }
             }
           },
           body: const SizedBox.shrink(),
