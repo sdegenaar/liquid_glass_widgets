@@ -1,4 +1,8 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 
 import '../../overlays/glass_edit_menu.dart';
 import '../../overlays/glass_text_magnifier.dart';
@@ -36,19 +40,55 @@ class GlassSearchBarConfig {
     this.hintStyle,
     this.controller,
     this.focusNode,
+    this.undoController,
+    this.groupId = EditableText,
     this.onChanged,
+    this.onEditingComplete,
     this.onSubmitted,
     this.onMicTap,
     this.textColor,
     this.cursorColor,
+    this.cursorWidth = 2.0,
+    this.cursorHeight,
+    this.cursorRadius = const Radius.circular(2.0),
+    this.cursorOpacityAnimates = true,
+    this.showCursor,
     this.trailingBuilder,
     this.textInputAction,
     this.keyboardType,
+    this.textCapitalization = TextCapitalization.none,
+    this.inputFormatters,
+    this.autofillHints = const <String>[],
+    this.readOnly = false,
     this.autocorrect = true,
+    this.smartDashesType,
+    this.smartQuotesType,
     this.enableSuggestions = true,
+    this.strutStyle,
+    this.textAlign = TextAlign.start,
+    this.textAlignVertical,
+    this.textDirection,
+    this.selectionHeightStyle,
+    this.selectionWidthStyle,
+    this.keyboardAppearance,
+    this.scrollPadding = const EdgeInsets.all(20.0),
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.enableInteractiveSelection,
+    this.selectAllOnFocus,
+    this.selectionControls,
+    this.scrollController,
+    this.scrollPhysics,
+    this.contentInsertionConfiguration,
+    this.clipBehavior = Clip.hardEdge,
+    this.restorationId,
+    this.stylusHandwritingEnabled =
+        EditableText.defaultStylusHandwritingEnabled,
+    this.enableIMEPersonalizedLearning = true,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.spellCheckConfiguration,
     this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.onTapOutside,
+    this.onTapUpOutside,
     this.autoFocusOnExpand = false,
     this.expandWhenActive = true,
     this.showPill = true,
@@ -392,4 +432,138 @@ class GlassSearchBarConfig {
   /// Defaults to [GlassTextMagnifier.adaptiveConfiguration]. Pass
   /// [TextMagnifierConfiguration.disabled] to disable magnification.
   final TextMagnifierConfiguration? magnifierConfiguration;
+
+  // ── CupertinoTextField pass-through options ─────────────────────────────────
+
+  /// Controls undo/redo history. Forwarded to [CupertinoTextField.undoController].
+  final UndoHistoryController? undoController;
+
+  /// Tap region group identifier. Forwarded to [CupertinoTextField.groupId].
+  final Object groupId;
+
+  /// Called when the user submits editable content.
+  /// Forwarded to [CupertinoTextField.onEditingComplete].
+  final VoidCallback? onEditingComplete;
+
+  /// Called on tap up outside the search field's [TapRegion].
+  /// Forwarded to [CupertinoTextField.onTapUpOutside].
+  final TapRegionCallback? onTapUpOutside;
+
+  /// Cursor thickness in logical pixels. Defaults to `2.0`.
+  /// Forwarded to [CupertinoTextField.cursorWidth].
+  final double cursorWidth;
+
+  /// Cursor height in logical pixels. Forwarded to [CupertinoTextField.cursorHeight].
+  final double? cursorHeight;
+
+  /// Cursor corner radius. Defaults to `Radius.circular(2.0)`.
+  /// Forwarded to [CupertinoTextField.cursorRadius].
+  final Radius cursorRadius;
+
+  /// Whether the cursor fades smoothly during blinks. Defaults to `true`.
+  /// Forwarded to [CupertinoTextField.cursorOpacityAnimates].
+  final bool cursorOpacityAnimates;
+
+  /// Whether to show the cursor. Forwarded to [CupertinoTextField.showCursor].
+  final bool? showCursor;
+
+  /// Keyboard capitalization mode. Defaults to [TextCapitalization.none].
+  /// Forwarded to [CupertinoTextField.textCapitalization].
+  final TextCapitalization textCapitalization;
+
+  /// Input formatters applied to the search text.
+  /// Forwarded to [CupertinoTextField.inputFormatters].
+  final List<TextInputFormatter>? inputFormatters;
+
+  /// Autofill hints forwarded to [CupertinoTextField.autofillHints].
+  final Iterable<String>? autofillHints;
+
+  /// Whether the search text field is read-only. Defaults to `false`.
+  /// Forwarded to [CupertinoTextField.readOnly].
+  final bool readOnly;
+
+  /// Automatic dash formatting behavior.
+  /// Forwarded to [CupertinoTextField.smartDashesType].
+  final SmartDashesType? smartDashesType;
+
+  /// Automatic quote formatting behavior.
+  /// Forwarded to [CupertinoTextField.smartQuotesType].
+  final SmartQuotesType? smartQuotesType;
+
+  /// Strut style for vertical text metrics.
+  /// Forwarded to [CupertinoTextField.strutStyle].
+  final StrutStyle? strutStyle;
+
+  /// Horizontal text alignment. Defaults to [TextAlign.start].
+  /// Forwarded to [CupertinoTextField.textAlign].
+  final TextAlign textAlign;
+
+  /// Vertical text alignment. Forwarded to [CupertinoTextField.textAlignVertical].
+  final TextAlignVertical? textAlignVertical;
+
+  /// Explicit text directionality. Forwarded to [CupertinoTextField.textDirection].
+  final TextDirection? textDirection;
+
+  /// Selection highlight box height style.
+  /// Forwarded to [CupertinoTextField.selectionHeightStyle].
+  final ui.BoxHeightStyle? selectionHeightStyle;
+
+  /// Selection highlight box width style.
+  /// Forwarded to [CupertinoTextField.selectionWidthStyle].
+  final ui.BoxWidthStyle? selectionWidthStyle;
+
+  /// Keyboard brightness on iOS. Forwarded to [CupertinoTextField.keyboardAppearance].
+  final Brightness? keyboardAppearance;
+
+  /// Scroll padding when scrolling the field into view.
+  /// Forwarded to [CupertinoTextField.scrollPadding].
+  final EdgeInsets scrollPadding;
+
+  /// Drag start behavior for text field scrolling.
+  /// Forwarded to [CupertinoTextField.dragStartBehavior].
+  final DragStartBehavior dragStartBehavior;
+
+  /// Whether interactive text selection is enabled.
+  /// Forwarded to [CupertinoTextField.enableInteractiveSelection].
+  final bool? enableInteractiveSelection;
+
+  /// Whether all text is selected when the field receives focus.
+  /// Forwarded to [CupertinoTextField.selectAllOnFocus].
+  final bool? selectAllOnFocus;
+
+  /// Optional custom text selection handle controls.
+  /// Forwarded to [CupertinoTextField.selectionControls].
+  final TextSelectionControls? selectionControls;
+
+  /// Scroll controller for the internal text input.
+  /// Forwarded to [CupertinoTextField.scrollController].
+  final ScrollController? scrollController;
+
+  /// Scroll physics for the internal text input.
+  /// Forwarded to [CupertinoTextField.scrollPhysics].
+  final ScrollPhysics? scrollPhysics;
+
+  /// Handler for IME media content insertion.
+  /// Forwarded to [CupertinoTextField.contentInsertionConfiguration].
+  final ContentInsertionConfiguration? contentInsertionConfiguration;
+
+  /// Clip behavior for the text field. Defaults to [Clip.hardEdge].
+  /// Forwarded to [CupertinoTextField.clipBehavior].
+  final Clip clipBehavior;
+
+  /// Restoration ID for saving and restoring field state.
+  /// Forwarded to [CupertinoTextField.restorationId].
+  final String? restorationId;
+
+  /// Whether stylus handwriting input is enabled.
+  /// Forwarded to [CupertinoTextField.stylusHandwritingEnabled].
+  final bool stylusHandwritingEnabled;
+
+  /// Whether the IME may update personalized learning data. Defaults to `true`.
+  /// Forwarded to [CupertinoTextField.enableIMEPersonalizedLearning].
+  final bool enableIMEPersonalizedLearning;
+
+  /// Spell check configuration.
+  /// Forwarded to [CupertinoTextField.spellCheckConfiguration].
+  final SpellCheckConfiguration? spellCheckConfiguration;
 }

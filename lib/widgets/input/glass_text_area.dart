@@ -1,4 +1,7 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/types/glass_interaction_behavior.dart';
@@ -16,25 +19,61 @@ class GlassTextArea extends StatelessWidget {
   /// Creates a glass text area.
   const GlassTextArea({
     super.key,
+    this.groupId = EditableText,
     this.controller,
     this.focusNode,
+    this.undoController,
     this.placeholder,
     this.minLines = 3,
     this.maxLines = 5,
+    this.expands = false,
+    this.maxLength,
+    this.maxLengthEnforcement,
+    this.keyboardType = TextInputType.multiline,
     this.onChanged,
+    this.onEditingComplete,
     this.onSubmitted,
+    this.onTap,
     this.onLineCountChanged,
     this.enabled = true,
     this.readOnly = false,
+    this.showCursor,
     this.autofocus = false,
     this.textInputAction = TextInputAction.newline,
     this.inputFormatters,
     this.textCapitalization = TextCapitalization.none,
     this.autofillHints = const <String>[],
     this.autocorrect = true,
+    this.smartDashesType,
+    this.smartQuotesType,
     this.enableSuggestions = true,
+    this.strutStyle,
+    this.textAlign = TextAlign.start,
+    this.textAlignVertical,
+    this.textDirection,
+    this.cursorWidth = 2.0,
+    this.cursorHeight,
+    this.cursorRadius = const Radius.circular(2.0),
+    this.cursorOpacityAnimates = true,
+    this.cursorColor,
+    this.selectionHeightStyle,
+    this.selectionWidthStyle,
+    this.keyboardAppearance,
+    this.scrollPadding = const EdgeInsets.all(20.0),
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.enableInteractiveSelection,
+    this.selectAllOnFocus,
     this.selectionControls,
+    this.scrollController,
+    this.scrollPhysics,
+    this.contentInsertionConfiguration,
+    this.clipBehavior = Clip.hardEdge,
+    this.restorationId,
+    this.stylusHandwritingEnabled =
+        EditableText.defaultStylusHandwritingEnabled,
+    this.enableIMEPersonalizedLearning = true,
     this.contextMenuBuilder = GlassEditMenu.adaptiveBuilder,
+    this.spellCheckConfiguration,
     this.magnifierConfiguration = GlassTextMagnifier.adaptiveConfiguration,
     this.textStyle,
     this.placeholderStyle,
@@ -57,7 +96,11 @@ class GlassTextArea extends StatelessWidget {
     this.glowColor,
     this.glowRadius = 1.5,
     this.onTapOutside,
+    this.onTapUpOutside,
   });
+
+  /// Mirrors [GlassTextField.groupId].
+  final Object groupId;
 
   /// Controls the text.
   final TextEditingController? controller;
@@ -65,26 +108,50 @@ class GlassTextArea extends StatelessWidget {
   /// Controls focus.
   final FocusNode? focusNode;
 
+  /// Mirrors [GlassTextField.undoController].
+  final UndoHistoryController? undoController;
+
   /// Placeholder text.
   final String? placeholder;
 
-  /// Minimum lines.
-  final int minLines;
+  /// Minimum lines. Pass `null` alongside [maxLines] when [expands] is `true`.
+  final int? minLines;
 
-  /// Maximum lines.
-  final int maxLines;
+  /// Maximum lines. Pass `null` for unbounded growth or when [expands] is `true`.
+  final int? maxLines;
+
+  /// Mirrors [GlassTextField.expands].
+  final bool expands;
+
+  /// Mirrors [GlassTextField.maxLength].
+  final int? maxLength;
+
+  /// Mirrors [GlassTextField.maxLengthEnforcement].
+  final MaxLengthEnforcement? maxLengthEnforcement;
+
+  /// Mirrors [GlassTextField.keyboardType]. Defaults to [TextInputType.multiline].
+  final TextInputType? keyboardType;
 
   /// Text change callback.
   final ValueChanged<String>? onChanged;
 
+  /// Mirrors [GlassTextField.onEditingComplete].
+  final VoidCallback? onEditingComplete;
+
   /// Submit callback.
   final ValueChanged<String>? onSubmitted;
+
+  /// Mirrors [GlassTextField.onTap].
+  final GestureTapCallback? onTap;
 
   /// Enabled state.
   final bool enabled;
 
   /// Read-only state.
   final bool readOnly;
+
+  /// Mirrors [GlassTextField.showCursor].
+  final bool? showCursor;
 
   /// Autofocus state.
   final bool autofocus;
@@ -107,16 +174,94 @@ class GlassTextArea extends StatelessWidget {
   /// Whether to enable automatic text correction. Defaults to `true`.
   final bool autocorrect;
 
+  /// Mirrors [GlassTextField.smartDashesType].
+  final SmartDashesType? smartDashesType;
+
+  /// Mirrors [GlassTextField.smartQuotesType].
+  final SmartQuotesType? smartQuotesType;
+
   /// Whether to show input suggestions. Defaults to `true`.
   final bool enableSuggestions;
+
+  /// Mirrors [GlassTextField.strutStyle].
+  final StrutStyle? strutStyle;
+
+  /// Mirrors [GlassTextField.textAlign].
+  final TextAlign textAlign;
+
+  /// Mirrors [GlassTextField.textAlignVertical].
+  final TextAlignVertical? textAlignVertical;
+
+  /// Mirrors [GlassTextField.textDirection].
+  final TextDirection? textDirection;
+
+  /// Mirrors [GlassTextField.cursorWidth].
+  final double cursorWidth;
+
+  /// Mirrors [GlassTextField.cursorHeight].
+  final double? cursorHeight;
+
+  /// Mirrors [GlassTextField.cursorRadius].
+  final Radius cursorRadius;
+
+  /// Mirrors [GlassTextField.cursorOpacityAnimates].
+  final bool cursorOpacityAnimates;
+
+  /// Mirrors [GlassTextField.cursorColor].
+  final Color? cursorColor;
+
+  /// Mirrors [GlassTextField.selectionHeightStyle].
+  final ui.BoxHeightStyle? selectionHeightStyle;
+
+  /// Mirrors [GlassTextField.selectionWidthStyle].
+  final ui.BoxWidthStyle? selectionWidthStyle;
+
+  /// Mirrors [GlassTextField.keyboardAppearance].
+  final Brightness? keyboardAppearance;
+
+  /// Mirrors [GlassTextField.scrollPadding].
+  final EdgeInsets scrollPadding;
+
+  /// Mirrors [GlassTextField.dragStartBehavior].
+  final DragStartBehavior dragStartBehavior;
+
+  /// Mirrors [GlassTextField.enableInteractiveSelection].
+  final bool? enableInteractiveSelection;
+
+  /// Mirrors [GlassTextField.selectAllOnFocus].
+  final bool? selectAllOnFocus;
 
   /// Optional custom text selection handle and toolbar controls.
   /// Mirrors [GlassTextField.selectionControls].
   final TextSelectionControls? selectionControls;
 
+  /// Mirrors [GlassTextField.scrollController].
+  final ScrollController? scrollController;
+
+  /// Mirrors [GlassTextField.scrollPhysics].
+  final ScrollPhysics? scrollPhysics;
+
+  /// Mirrors [GlassTextField.contentInsertionConfiguration].
+  final ContentInsertionConfiguration? contentInsertionConfiguration;
+
+  /// Mirrors [GlassTextField.clipBehavior].
+  final Clip clipBehavior;
+
+  /// Mirrors [GlassTextField.restorationId].
+  final String? restorationId;
+
+  /// Mirrors [GlassTextField.stylusHandwritingEnabled].
+  final bool stylusHandwritingEnabled;
+
+  /// Mirrors [GlassTextField.enableIMEPersonalizedLearning].
+  final bool enableIMEPersonalizedLearning;
+
   /// Optional custom text selection / edit menu builder.
   /// Mirrors [GlassTextField.contextMenuBuilder].
   final EditableTextContextMenuBuilder? contextMenuBuilder;
+
+  /// Mirrors [GlassTextField.spellCheckConfiguration].
+  final SpellCheckConfiguration? spellCheckConfiguration;
 
   /// Optional custom text selection magnifier configuration.
   /// Mirrors [GlassTextField.magnifierConfiguration].
@@ -170,6 +315,10 @@ class GlassTextArea extends StatelessWidget {
   /// Called when user taps outside. Mirrors [GlassTextField.onTapOutside].
   final TapRegionCallback? onTapOutside;
 
+  /// Called when a tap up is detected outside. Mirrors
+  /// [GlassTextField.onTapUpOutside].
+  final TapRegionCallback? onTapUpOutside;
+
   /// Called when rendered line count changes. Mirrors [GlassTextField.onLineCountChanged].
   final ValueChanged<int>? onLineCountChanged;
 
@@ -191,25 +340,59 @@ class GlassTextArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GlassTextField(
+      groupId: groupId,
       controller: controller,
       focusNode: focusNode,
+      undoController: undoController,
       placeholder: placeholder,
       minLines: minLines,
       maxLines: maxLines,
-      keyboardType: TextInputType.multiline,
+      expands: expands,
+      maxLength: maxLength,
+      maxLengthEnforcement: maxLengthEnforcement,
+      keyboardType: keyboardType,
       textInputAction: textInputAction,
       onChanged: onChanged,
+      onEditingComplete: onEditingComplete,
       onSubmitted: onSubmitted,
+      onTap: onTap,
       enabled: enabled,
       readOnly: readOnly,
+      showCursor: showCursor,
       autofocus: autofocus,
       inputFormatters: inputFormatters,
       textCapitalization: textCapitalization,
       autofillHints: autofillHints,
       autocorrect: autocorrect,
+      smartDashesType: smartDashesType,
+      smartQuotesType: smartQuotesType,
       enableSuggestions: enableSuggestions,
+      strutStyle: strutStyle,
+      textAlign: textAlign,
+      textAlignVertical: textAlignVertical,
+      textDirection: textDirection,
+      cursorWidth: cursorWidth,
+      cursorHeight: cursorHeight,
+      cursorRadius: cursorRadius,
+      cursorOpacityAnimates: cursorOpacityAnimates,
+      cursorColor: cursorColor,
+      selectionHeightStyle: selectionHeightStyle,
+      selectionWidthStyle: selectionWidthStyle,
+      keyboardAppearance: keyboardAppearance,
+      scrollPadding: scrollPadding,
+      dragStartBehavior: dragStartBehavior,
+      enableInteractiveSelection: enableInteractiveSelection,
+      selectAllOnFocus: selectAllOnFocus,
       selectionControls: selectionControls,
+      scrollController: scrollController,
+      scrollPhysics: scrollPhysics,
+      contentInsertionConfiguration: contentInsertionConfiguration,
+      clipBehavior: clipBehavior,
+      restorationId: restorationId,
+      stylusHandwritingEnabled: stylusHandwritingEnabled,
+      enableIMEPersonalizedLearning: enableIMEPersonalizedLearning,
       contextMenuBuilder: contextMenuBuilder,
+      spellCheckConfiguration: spellCheckConfiguration,
       magnifierConfiguration: magnifierConfiguration,
       textStyle: textStyle,
       placeholderStyle: placeholderStyle,
@@ -231,6 +414,7 @@ class GlassTextArea extends StatelessWidget {
       glowColor: glowColor,
       glowRadius: glowRadius,
       onTapOutside: onTapOutside,
+      onTapUpOutside: onTapUpOutside,
     );
   }
 }
