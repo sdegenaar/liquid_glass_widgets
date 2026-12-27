@@ -1,8 +1,11 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+import '../src/renderer/liquid_glass_renderer.dart';
+import '../types/glass_quality.dart';
 import '../utils/glass_brightness.dart';
 import 'glass_theme_data.dart';
+import 'glass_theme_helpers.dart';
 
 /// Provides glass theme configuration to descendant widgets.
 ///
@@ -119,6 +122,36 @@ class GlassTheme extends InheritedTheme {
     // Levels 2-4: framework cascade (Cupertino pin → Material → system).
     return resolveGlassBrightness(context);
   }
+
+  /// Resolves the effective [LiquidGlassSettings] for a surface in [context].
+  ///
+  /// Follows the library's full priority chain (highest first):
+  ///
+  /// 1. [explicit] — widget-level override, returned unchanged when non-null.
+  /// 2. Nearest `AdaptiveLiquidGlassLayer` (`InheritedLiquidGlass`) ancestor.
+  /// 3. `LiquidGlassWidgets.globalSettings` app-level override.
+  /// 4. Brightness-aware [GlassThemeData] variant settings from [GlassTheme].
+  /// 5. [fallback] — defaults to `const LiquidGlassSettings()`.
+  ///
+  /// When [isOverlayPlatter] is `true`, floating overlay surfaces (such as
+  /// menus, popovers, and sheets) also receive full frosted cloud opacity on
+  /// iOS 26 / iOS 27 styles and the [GlassQuality.minimal] contrast and blur
+  /// floor when resolved at [GlassQuality.minimal] (using [quality] if
+  /// provided, otherwise the enclosing adaptive scope or theme quality).
+  static LiquidGlassSettings resolveSettings(
+    BuildContext context, {
+    LiquidGlassSettings? explicit,
+    LiquidGlassSettings fallback = const LiquidGlassSettings(),
+    bool isOverlayPlatter = false,
+    GlassQuality? quality,
+  }) =>
+      GlassThemeHelpers.resolveSettings(
+        context,
+        explicit: explicit,
+        fallback: fallback,
+        isOverlayPlatter: isOverlayPlatter,
+        quality: quality,
+      );
 
   @override
   Widget wrap(BuildContext context, Widget child) {

@@ -1,4 +1,3 @@
-// ignore_for_file: public_member_api_docs
 // Internal: preserves user-authored subtree [GlassTheme] and [CupertinoTheme]
 // overrides across modal route / overlay boundaries without freezing app-level
 // themes that already live above the target [Navigator] or [Overlay].
@@ -8,18 +7,26 @@ import 'package:flutter/cupertino.dart';
 import '../../../theme/glass_theme.dart';
 import '../../../theme/glass_theme_data.dart';
 
-/// Marks an internal [CupertinoTheme] wrapper created by the library itself
-/// (such as `GlassScaffold`'s brightness sync, `GlassContentAwareScope`'s
-/// luminance-adaptive bar theme, or [CapturedModalThemes]'s own live bridge)
-/// so [CapturedModalThemes.capture] skips it when walking ancestors.
+/// Marks a synthetic [CupertinoTheme] wrapper so modal and overlay theme
+/// capture skips it when walking ancestors.
+///
+/// Used internally by `GlassScaffold`, `GlassContentAwareScope`, and modal
+/// live-brightness bridges, and available to host libraries that insert
+/// synthetic [CupertinoTheme] wrappers (such as typography propagation) that
+/// should not freeze app-level brightness across `GlassModalSheet`,
+/// `GlassContextMenu`, `GlassMenu`, or similar overlays.
 class GlassInternalCupertinoTheme extends StatelessWidget {
+  /// Creates a synthetic [CupertinoTheme] marker wrapper.
   const GlassInternalCupertinoTheme({
     super.key,
     required this.data,
     required this.child,
   });
 
+  /// The [CupertinoThemeData] applied to [child].
   final CupertinoThemeData data;
+
+  /// The widget subtree below this synthetic theme wrapper.
   final Widget child;
 
   @override
@@ -27,17 +34,24 @@ class GlassInternalCupertinoTheme extends StatelessWidget {
       CupertinoTheme(data: data, child: child);
 }
 
-/// Marks an internal [GlassTheme] wrapper created by the library itself (such
-/// as `GlassContentAwareScope`'s transient luminance-adaptive bar theme) so
-/// [CapturedModalThemes.capture] skips it when walking ancestors.
+/// Marks a synthetic [GlassTheme] wrapper so modal and overlay theme capture
+/// skips it when walking ancestors.
+///
+/// Used internally by `GlassContentAwareScope`'s transient luminance-adaptive
+/// bar theme and available to host libraries that insert synthetic [GlassTheme]
+/// wrappers that should not be frozen across modal or overlay routes.
 class GlassInternalGlassTheme extends StatelessWidget {
+  /// Creates a synthetic [GlassTheme] marker wrapper.
   const GlassInternalGlassTheme({
     super.key,
     required this.data,
     required this.child,
   });
 
+  /// The [GlassThemeData] applied to [child].
   final GlassThemeData data;
+
+  /// The widget subtree below this synthetic theme wrapper.
   final Widget child;
 
   @override
@@ -57,6 +71,7 @@ class GlassInternalGlassTheme extends StatelessWidget {
 /// [CupertinoTheme], avoiding leaking trigger-local [DefaultTextStyle] or
 /// [IconTheme] overrides (e.g. from a `GlassButton`) into the presented modal.
 class CapturedModalThemes {
+  /// Creates a captured snapshot of subtree-local themes.
   const CapturedModalThemes({
     this.glassTheme,
     this.cupertinoTheme,
@@ -148,7 +163,10 @@ class CapturedModalThemes {
     );
   }
 
+  /// The captured subtree-local [GlassThemeData], if any.
   final GlassThemeData? glassTheme;
+
+  /// The captured subtree-local [CupertinoThemeData], if any.
   final CupertinoThemeData? cupertinoTheme;
 
   /// Wraps [child] with any captured subtree-local themes plus a live

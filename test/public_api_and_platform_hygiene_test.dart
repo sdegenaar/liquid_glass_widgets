@@ -61,6 +61,7 @@ void main() {
         "export 'src/renderer/glass_backdrop_group.dart' show GlassBackdropGroup;",
         "export 'src/renderer/liquid_glass_renderer.dart' show AnchorStretchSettings, GlassBodyMode, GlassLensModel, LiquidGlassSettings, PlatformViewGlassMode, LiquidGlassLayer, LiquidGlassBlendGroup, GlassGlow, debugPaintLiquidGlassGeometry;",
         "export 'src/types/glass_interaction_behavior.dart';",
+        "export 'src/widgets/overlays/modal_theme_capture.dart' show GlassInternalCupertinoTheme, GlassInternalGlassTheme;",
         "export 'theme/glass_interaction_settings.dart';",
         "export 'theme/glass_theme.dart';",
         "export 'theme/glass_theme_data.dart';",

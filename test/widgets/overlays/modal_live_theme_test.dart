@@ -998,5 +998,196 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'CapturedModalThemes.capture skips GlassInternalCupertinoTheme and '
+      'GlassInternalGlassTheme while capturing real user overrides',
+      (tester) async {
+        late BuildContext rootContext;
+        late BuildContext syntheticOnlyContext;
+        late BuildContext userThenSyntheticContext;
+
+        const userCupertino = CupertinoThemeData(
+          primaryColor: CupertinoColors.systemTeal,
+        );
+        const userGlass = GlassThemeData.classic();
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (rootCtx) {
+                rootContext = rootCtx;
+                return Column(
+                  children: [
+                    GlassInternalGlassTheme(
+                      data: const GlassThemeData.ios26(
+                        brightness: Brightness.dark,
+                      ),
+                      child: GlassInternalCupertinoTheme(
+                        data: const CupertinoThemeData(
+                          brightness: Brightness.dark,
+                          primaryColor: CupertinoColors.systemPink,
+                        ),
+                        child: Builder(
+                          builder: (ctx) {
+                            syntheticOnlyContext = ctx;
+                            return const SizedBox.shrink();
+                          },
+                        ),
+                      ),
+                    ),
+                    GlassTheme(
+                      data: userGlass,
+                      child: CupertinoTheme(
+                        data: userCupertino,
+                        child: GlassInternalGlassTheme(
+                          data: const GlassThemeData.ios27(
+                            brightness: Brightness.dark,
+                          ),
+                          child: GlassInternalCupertinoTheme(
+                            data: const CupertinoThemeData(
+                              brightness: Brightness.dark,
+                              primaryColor: CupertinoColors.systemOrange,
+                            ),
+                            child: Builder(
+                              builder: (ctx) {
+                                userThenSyntheticContext = ctx;
+                                return const SizedBox.shrink();
+                              },
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+
+        final syntheticOnly = CapturedModalThemes.capture(
+          from: syntheticOnlyContext,
+          to: rootContext,
+        );
+        expect(syntheticOnly.cupertinoTheme, isNull);
+        expect(syntheticOnly.glassTheme, isNull);
+
+        final withUser = CapturedModalThemes.capture(
+          from: userThenSyntheticContext,
+          to: rootContext,
+        );
+        expect(withUser.cupertinoTheme, userCupertino);
+        expect(withUser.glassTheme, userGlass);
+      },
+    );
+
+    testWidgets(
+      'GlassInternalCupertinoTheme preserves live Light/Dark switching across '
+      'GlassModalSheet.show and showGlassContextMenu',
+      (tester) async {
+        tester.platformDispatcher.platformBrightnessTestValue =
+            Brightness.light;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+        _ThemeSnapshot? sheetSnapshot;
+
+        Widget buildSyntheticSubtree(Widget child) {
+          return Builder(
+            builder: (context) => GlassInternalCupertinoTheme(
+              // Mimics a host library propagating typography with a resolved
+              // brightness snapshot into a subtree.
+              data: CupertinoTheme.of(context).copyWith(
+                brightness: GlassTheme.brightnessOf(context),
+                textTheme: const CupertinoTextThemeData(
+                  textStyle: TextStyle(fontSize: 15),
+                ),
+              ),
+              child: child,
+            ),
+          );
+        }
+
+        await tester.pumpWidget(
+          _materialScaffoldHost(
+            child: buildSyntheticSubtree(
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Builder(
+                    builder: (context) => CupertinoButton(
+                      onPressed: () {
+                        GlassModalSheet.show<void>(
+                          context: context,
+                          builder: (_) => _ThemeProbe(
+                            onRead: (s) => sheetSnapshot = s,
+                          ),
+                        );
+                      },
+                      child: const Text('Open Sheet'),
+                    ),
+                  ),
+                  Builder(
+                    builder: (context) => CupertinoButton(
+                      onPressed: () {
+                        showGlassContextMenu<void>(
+                          context: context,
+                          targetRect: const Rect.fromLTWH(100, 200, 120, 44),
+                          actions: [
+                            GlassContextMenuAction(
+                              child: const Text('Inspect'),
+                              onPressed: () {},
+                            ),
+                          ],
+                        );
+                      },
+                      child: const Text('Open Menu'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+        // 1. GlassModalSheet.show stays live on Light -> Dark -> Light.
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+
+        expect(sheetSnapshot!.glassBrightness, Brightness.light);
+        expect(sheetSnapshot!.cupertinoBrightness, Brightness.light);
+
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        await tester.pumpAndSettle();
+
+        expect(sheetSnapshot!.glassBrightness, Brightness.dark);
+        expect(sheetSnapshot!.cupertinoBrightness, Brightness.dark);
+        expect(
+          sheetSnapshot!.resolvedLabel.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32(),
+        );
+
+        Navigator.of(tester.element(find.text('Probe'))).pop();
+        await tester.pumpAndSettle();
+
+        // 2. showGlassContextMenu stays live on Dark -> Light -> Dark.
+        await tester.tap(find.text('Open Menu'));
+        await tester.pumpAndSettle();
+
+        expect(
+          GlassTheme.brightnessOf(tester.element(find.text('Inspect'))),
+          Brightness.dark,
+        );
+
+        tester.platformDispatcher.platformBrightnessTestValue =
+            Brightness.light;
+        await tester.pumpAndSettle();
+
+        expect(
+          GlassTheme.brightnessOf(tester.element(find.text('Inspect'))),
+          Brightness.light,
+        );
+      },
+    );
   });
 }

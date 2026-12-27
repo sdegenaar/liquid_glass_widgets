@@ -33,6 +33,8 @@ export 'theme/glass_theme.dart';
 export 'theme/glass_interaction_settings.dart';
 export 'theme/glass_theme_data.dart';
 export 'theme/glass_theme_settings.dart';
+export 'src/widgets/overlays/modal_theme_capture.dart'
+    show GlassInternalCupertinoTheme, GlassInternalGlassTheme;
 
 // Types
 export 'types/glass_quality.dart';

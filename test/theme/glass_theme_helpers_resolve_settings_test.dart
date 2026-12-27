@@ -318,4 +318,137 @@ void main() {
       expect(result.glassColor.a, greaterThan(0.0));
     });
   });
+
+  group('GlassTheme.resolveSettings (public API)', () {
+    testWidgets(
+      'applies minimal overlay opacity and blur floor in dark mode',
+      (tester) async {
+        late LiquidGlassSettings overlayResult;
+        late LiquidGlassSettings nonOverlayResult;
+
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.light(),
+            darkTheme: ThemeData.dark(),
+            themeMode: ThemeMode.system,
+            home: GlassTheme(
+              data: const GlassThemeData.ios27(),
+              child: Builder(
+                builder: (context) {
+                  overlayResult = GlassTheme.resolveSettings(
+                    context,
+                    isOverlayPlatter: true,
+                    quality: GlassQuality.minimal,
+                  );
+                  nonOverlayResult = GlassTheme.resolveSettings(
+                    context,
+                    isOverlayPlatter: false,
+                    quality: GlassQuality.minimal,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(overlayResult.glassColor.a, greaterThanOrEqualTo(0.72));
+        expect(
+          overlayResult.glassColor.computeLuminance(),
+          lessThan(0.15),
+          reason: 'Dark-mode minimal overlay floor must stay dark charcoal '
+              'so white foreground text remains legible.',
+        );
+        expect(overlayResult.blur, greaterThanOrEqualTo(14.0));
+        expect(nonOverlayResult.glassColor.a, lessThan(0.72));
+      },
+    );
+
+    testWidgets(
+      'applies minimal overlay opacity and blur floor in light mode',
+      (tester) async {
+        late LiquidGlassSettings overlayResult;
+
+        tester.platformDispatcher.platformBrightnessTestValue =
+            Brightness.light;
+        addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData.light(),
+            darkTheme: ThemeData.dark(),
+            themeMode: ThemeMode.system,
+            home: GlassTheme(
+              data: const GlassThemeData.ios27(),
+              child: Builder(
+                builder: (context) {
+                  overlayResult = GlassTheme.resolveSettings(
+                    context,
+                    isOverlayPlatter: true,
+                    quality: GlassQuality.minimal,
+                  );
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(overlayResult.glassColor.a, greaterThanOrEqualTo(0.82));
+        expect(overlayResult.glassColor.computeLuminance(), greaterThan(0.7));
+        expect(overlayResult.blur, greaterThanOrEqualTo(14.0));
+      },
+    );
+
+    testWidgets(
+      'delegates explicit, inherited, and fallback priority identically to GlassThemeHelpers',
+      (tester) async {
+        late LiquidGlassSettings fromPublicExplicit;
+        late LiquidGlassSettings fromHelperExplicit;
+        late LiquidGlassSettings fromPublicInherited;
+        late LiquidGlassSettings fromHelperInherited;
+
+        const explicit = LiquidGlassSettings(
+          thickness: 55.0,
+          glassColor: Color(0x3300AAFF),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdaptiveLiquidGlassLayer(
+              settings: const LiquidGlassSettings(thickness: 27.0),
+              child: Builder(
+                builder: (context) {
+                  fromPublicExplicit = GlassTheme.resolveSettings(
+                    context,
+                    explicit: explicit,
+                    isOverlayPlatter: true,
+                    quality: GlassQuality.minimal,
+                  );
+                  fromHelperExplicit = GlassThemeHelpers.resolveSettings(
+                    context,
+                    explicit: explicit,
+                    isOverlayPlatter: true,
+                    quality: GlassQuality.minimal,
+                  );
+                  fromPublicInherited = GlassTheme.resolveSettings(context);
+                  fromHelperInherited =
+                      GlassThemeHelpers.resolveSettings(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(fromPublicExplicit, fromHelperExplicit);
+        expect(fromPublicExplicit, explicit);
+        expect(fromPublicInherited, fromHelperInherited);
+        expect(fromPublicInherited.thickness, 27.0);
+      },
+    );
+  });
 }
