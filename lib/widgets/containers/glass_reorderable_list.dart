@@ -1,4 +1,6 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -47,16 +49,40 @@ class GlassReorderableList extends StatefulWidget {
     required this.itemBuilder,
     this.onReorderItem,
     this.onReorder,
+    this.onReorderStart,
+    this.onReorderEnd,
+    this.itemExtent,
+    this.itemExtentBuilder,
+    this.prototypeItem,
     this.proxyDecorator,
     this.padding,
+    this.scrollDirection = Axis.vertical,
+    this.reverse = false,
+    this.controller,
+    this.primary,
     this.shrinkWrap = false,
     this.physics,
+    this.anchor = 0.0,
+    this.cacheExtent,
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.keyboardDismissBehavior,
+    this.restorationId,
+    this.clipBehavior = Clip.hardEdge,
+    this.autoScrollerVelocityScalar,
+    this.dragBoundaryProvider,
     this.header,
     this.footer,
     this.enableHaptics = true,
-  })  : assert(
+  })  : assert(itemCount >= 0),
+        assert(
           onReorderItem != null || onReorder != null,
           'Either onReorderItem or onReorder must be provided.',
+        ),
+        assert(
+          (itemExtent == null && prototypeItem == null) ||
+              (itemExtent == null && itemExtentBuilder == null) ||
+              (prototypeItem == null && itemExtentBuilder == null),
+          'You can only pass one of itemExtent, prototypeItem and itemExtentBuilder.',
         ),
         _isGrouped = false,
         dividerIndent = 56.0,
@@ -80,10 +106,26 @@ class GlassReorderableList extends StatefulWidget {
     required this.itemBuilder,
     this.onReorderItem,
     this.onReorder,
+    this.onReorderStart,
+    this.onReorderEnd,
+    this.itemExtent,
+    this.itemExtentBuilder,
+    this.prototypeItem,
     this.proxyDecorator,
     this.padding,
+    this.reverse = false,
+    this.controller,
+    this.primary,
     this.shrinkWrap = true,
     this.physics = const NeverScrollableScrollPhysics(),
+    this.anchor = 0.0,
+    this.cacheExtent,
+    this.dragStartBehavior = DragStartBehavior.start,
+    this.keyboardDismissBehavior,
+    this.restorationId,
+    this.clipBehavior = Clip.hardEdge,
+    this.autoScrollerVelocityScalar,
+    this.dragBoundaryProvider,
     this.header,
     this.footer,
     this.enableHaptics = true,
@@ -94,10 +136,18 @@ class GlassReorderableList extends StatefulWidget {
     GlassQuality? quality,
     bool? useOwnLayer,
     GlassSurfaceStyle surfaceStyle = GlassSurfaceStyle.glass,
-  })  : assert(
+  })  : assert(itemCount >= 0),
+        assert(
           onReorderItem != null || onReorder != null,
           'Either onReorderItem or onReorder must be provided.',
         ),
+        assert(
+          (itemExtent == null && prototypeItem == null) ||
+              (itemExtent == null && itemExtentBuilder == null) ||
+              (prototypeItem == null && itemExtentBuilder == null),
+          'You can only pass one of itemExtent, prototypeItem and itemExtentBuilder.',
+        ),
+        scrollDirection = Axis.vertical,
         _isGrouped = true,
         _settings = settings,
         _shape = shape,
@@ -123,6 +173,39 @@ class GlassReorderableList extends StatefulWidget {
   /// If provided without [onReorderItem], `newIndex` is passed matching Flutter's legacy convention.
   final ReorderCallback? onReorder;
 
+  /// Called when an item drag has started.
+  ///
+  /// Forwarded from [SliverReorderableList.onReorderStart] after updating the
+  /// list's internal drag state.
+  final void Function(int index)? onReorderStart;
+
+  /// Called when an item drag has ended.
+  ///
+  /// Forwarded from [SliverReorderableList.onReorderEnd] after updating the
+  /// list's internal drag state.
+  final void Function(int index)? onReorderEnd;
+
+  /// If non-null, forces the children to have the given extent in the scroll
+  /// direction.
+  ///
+  /// Forwarded to [SliverReorderableList.itemExtent]. Mutually exclusive with
+  /// [itemExtentBuilder] and [prototypeItem].
+  final double? itemExtent;
+
+  /// If non-null, forces each child to have the extent returned by this
+  /// callback.
+  ///
+  /// Forwarded to [SliverReorderableList.itemExtentBuilder]. Mutually exclusive
+  /// with [itemExtent] and [prototypeItem].
+  final ItemExtentBuilder? itemExtentBuilder;
+
+  /// If non-null, forces children to have the same extent as the given widget
+  /// in the scroll direction.
+  ///
+  /// Forwarded to [SliverReorderableList.prototypeItem]. Mutually exclusive
+  /// with [itemExtent] and [itemExtentBuilder].
+  final Widget? prototypeItem;
+
   /// Custom proxy decorator for the item being dragged.
   ///
   /// If null, uses the authentic iOS liquid glass elevation proxy.
@@ -131,11 +214,77 @@ class GlassReorderableList extends StatefulWidget {
   /// Padding around the list content.
   final EdgeInsetsGeometry? padding;
 
+  /// The axis along which the list scrolls.
+  ///
+  /// Forwarded to [CustomScrollView.scrollDirection]. Defaults to
+  /// [Axis.vertical] (always vertical on [GlassReorderableList.grouped]).
+  final Axis scrollDirection;
+
+  /// Whether the scroll view scrolls in the reading direction.
+  ///
+  /// Forwarded to [CustomScrollView.reverse]. Defaults to `false`.
+  final bool reverse;
+
+  /// An object that can be used to control the position to which this list is
+  /// scrolled (for example to wire into `GlassAppBar(scrollController:)` or
+  /// `GlassTabBar.minimizable(scrollController:)`).
+  ///
+  /// Forwarded to [CustomScrollView.controller].
+  final ScrollController? controller;
+
+  /// Whether this is the primary scroll view associated with the parent
+  /// [PrimaryScrollController].
+  ///
+  /// Forwarded to [CustomScrollView.primary].
+  final bool? primary;
+
   /// Whether the list should shrink-wrap its contents.
   final bool shrinkWrap;
 
   /// Scroll physics for the list.
   final ScrollPhysics? physics;
+
+  /// The relative position of the zero scroll offset.
+  ///
+  /// Forwarded to [CustomScrollView.anchor]. Defaults to `0.0`.
+  final double anchor;
+
+  /// The viewport extent before and after the visible area to cache items.
+  ///
+  /// Forwarded to [CustomScrollView.cacheExtent].
+  final double? cacheExtent;
+
+  /// Determines the way that drag start behavior is handled.
+  ///
+  /// Forwarded to [CustomScrollView.dragStartBehavior]. Defaults to
+  /// [DragStartBehavior.start].
+  final DragStartBehavior dragStartBehavior;
+
+  /// Defines how this list dismisses the on-screen keyboard on drag.
+  ///
+  /// Forwarded to [CustomScrollView.keyboardDismissBehavior].
+  final ScrollViewKeyboardDismissBehavior? keyboardDismissBehavior;
+
+  /// Restoration ID to save and restore the scroll offset of this list.
+  ///
+  /// Forwarded to [CustomScrollView.restorationId].
+  final String? restorationId;
+
+  /// How the scroll view clips its content.
+  ///
+  /// Forwarded to [CustomScrollView.clipBehavior]. Defaults to [Clip.hardEdge].
+  final Clip clipBehavior;
+
+  /// The velocity scalar per pixel over scroll that controls how fast the list
+  /// auto-scrolls while dragging an item near the viewport edge.
+  ///
+  /// Forwarded to [SliverReorderableList.autoScrollerVelocityScalar].
+  final double? autoScrollerVelocityScalar;
+
+  /// Provides drag boundaries for the dragged item.
+  ///
+  /// Forwarded to [SliverReorderableList.dragBoundaryProvider].
+  final ReorderDragBoundaryProvider? dragBoundaryProvider;
 
   /// Optional header widget displayed above the list.
   final Widget? header;
@@ -295,8 +444,18 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
                 );
 
     Widget listView = CustomScrollView(
+      scrollDirection: widget.scrollDirection,
+      reverse: widget.reverse,
+      controller: widget.controller,
+      primary: widget.primary,
       shrinkWrap: widget.shrinkWrap,
       physics: widget.physics,
+      anchor: widget.anchor,
+      cacheExtent: widget.cacheExtent,
+      dragStartBehavior: widget.dragStartBehavior,
+      keyboardDismissBehavior: widget.keyboardDismissBehavior,
+      restorationId: widget.restorationId,
+      clipBehavior: widget.clipBehavior,
       slivers: [
         if (widget.padding != null)
           SliverPadding(
@@ -402,17 +561,24 @@ class _GlassReorderableListState extends State<GlassReorderableList> {
   ) {
     return SliverReorderableList(
       itemCount: widget.itemCount,
+      itemExtent: widget.itemExtent,
+      itemExtentBuilder: widget.itemExtentBuilder,
+      prototypeItem: widget.prototypeItem,
+      autoScrollerVelocityScalar: widget.autoScrollerVelocityScalar,
+      dragBoundaryProvider: widget.dragBoundaryProvider,
       onReorderStart: (int index) {
         setState(() {
           _dragGeneration++;
           _draggedIndex = index;
         });
+        widget.onReorderStart?.call(index);
       },
       onReorderEnd: (int index) {
         setState(() {
           _dragGeneration++;
           _draggedIndex = null;
         });
+        widget.onReorderEnd?.call(index);
       },
       itemBuilder: (context, index) {
         final child = widget.itemBuilder(context, index);

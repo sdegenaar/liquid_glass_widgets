@@ -61,8 +61,15 @@ class GlassDatePicker extends StatefulWidget {
     this.style = GlassDatePickerStyle.graphical,
     this.minimumDate,
     this.maximumDate,
+    this.minimumYear = 1,
+    this.maximumYear,
     this.minuteInterval = 1,
     this.use24hFormat = false,
+    this.dateOrder,
+    this.showDayOfWeek = false,
+    this.showTimeSeparator = false,
+    this.selectableDayPredicate,
+    this.changeReportingBehavior = ChangeReportingBehavior.onScrollUpdate,
     this.tintColor,
     this.firstDayOfWeek = 7, // 7 = Sunday, 1 = Monday
     this.monthNames,
@@ -86,8 +93,15 @@ class GlassDatePicker extends StatefulWidget {
     this.mode = GlassDatePickerMode.date,
     this.minimumDate,
     this.maximumDate,
+    this.minimumYear = 1,
+    this.maximumYear,
     this.minuteInterval = 1,
     this.use24hFormat = false,
+    this.dateOrder,
+    this.showDayOfWeek = false,
+    this.showTimeSeparator = false,
+    this.selectableDayPredicate,
+    this.changeReportingBehavior = ChangeReportingBehavior.onScrollUpdate,
     this.tintColor,
     this.firstDayOfWeek = 7,
     this.monthNames,
@@ -112,8 +126,15 @@ class GlassDatePicker extends StatefulWidget {
     this.mode = GlassDatePickerMode.date,
     this.minimumDate,
     this.maximumDate,
+    this.minimumYear = 1,
+    this.maximumYear,
     this.minuteInterval = 1,
     this.use24hFormat = false,
+    this.dateOrder,
+    this.showDayOfWeek = false,
+    this.showTimeSeparator = false,
+    this.selectableDayPredicate,
+    this.changeReportingBehavior = ChangeReportingBehavior.onScrollUpdate,
     this.tintColor,
     this.firstDayOfWeek = 7,
     this.monthNames,
@@ -138,8 +159,15 @@ class GlassDatePicker extends StatefulWidget {
     this.mode = GlassDatePickerMode.date,
     this.minimumDate,
     this.maximumDate,
+    this.minimumYear = 1,
+    this.maximumYear,
     this.minuteInterval = 1,
     this.use24hFormat = false,
+    this.dateOrder,
+    this.showDayOfWeek = false,
+    this.showTimeSeparator = false,
+    this.selectableDayPredicate,
+    this.changeReportingBehavior = ChangeReportingBehavior.onScrollUpdate,
     this.tintColor,
     this.firstDayOfWeek = 7,
     this.monthNames,
@@ -174,11 +202,53 @@ class GlassDatePicker extends StatefulWidget {
   /// Latest selectable date/time.
   final DateTime? maximumDate;
 
+  /// Minimum year that can be selected.
+  ///
+  /// Forwarded to [CupertinoDatePicker.minimumYear] in wheel mode and enforced
+  /// in graphical and compact calendars. Defaults to `1`.
+  final int minimumYear;
+
+  /// Maximum year that can be selected.
+  ///
+  /// Forwarded to [CupertinoDatePicker.maximumYear] in wheel mode and enforced
+  /// in graphical and compact calendars.
+  final int? maximumYear;
+
   /// Interval between minute increments in time selection.
   final int minuteInterval;
 
   /// Whether to display time in 24-hour format instead of 12-hour AM/PM.
   final bool use24hFormat;
+
+  /// Determines the column order of date wheels in [GlassDatePickerStyle.wheel]
+  /// mode.
+  ///
+  /// Forwarded to [CupertinoDatePicker.dateOrder]. Defaults to the locale's
+  /// date order.
+  final DatePickerDateOrder? dateOrder;
+
+  /// Whether to show the day of week in [GlassDatePickerStyle.wheel] date mode.
+  ///
+  /// Forwarded to [CupertinoDatePicker.showDayOfWeek]. Defaults to `false`.
+  final bool showDayOfWeek;
+
+  /// Whether to show a colon separator between hours and minutes in
+  /// [CupertinoDatePicker] time / dateAndTime wheels.
+  ///
+  /// Forwarded to [CupertinoDatePicker.showTimeSeparator]. Defaults to `false`.
+  final bool showTimeSeparator;
+
+  /// Optional predicate determining which calendar days are selectable.
+  ///
+  /// Enforced across graphical, compact, and wheel modes (forwarded to
+  /// [CupertinoDatePicker.selectableDayPredicate]).
+  final SelectableDayPredicate? selectableDayPredicate;
+
+  /// Controls when wheel picker changes are reported to [onDateTimeChanged].
+  ///
+  /// Forwarded to [CupertinoDatePicker.changeReportingBehavior]. Defaults to
+  /// [ChangeReportingBehavior.onScrollUpdate].
+  final ChangeReportingBehavior changeReportingBehavior;
 
   /// Accent tint color for the selected day highlight (defaults to [CupertinoColors.activeBlue]).
   final Color? tintColor;
@@ -388,6 +458,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
   }
 
   bool _isDateDisabled(DateTime date) {
+    if (date.year < widget.minimumYear) return true;
+    if (widget.maximumYear != null && date.year > widget.maximumYear!) {
+      return true;
+    }
     if (widget.minimumDate != null) {
       final min = DateTime(
         widget.minimumDate!.year,
@@ -403,6 +477,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
         widget.maximumDate!.day,
       );
       if (date.isAfter(max)) return true;
+    }
+    if (widget.selectableDayPredicate != null &&
+        !widget.selectableDayPredicate!(date)) {
+      return true;
     }
     return false;
   }
@@ -650,6 +728,10 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
                                       maximumDate: widget.maximumDate,
                                       minuteInterval: widget.minuteInterval,
                                       use24hFormat: widget.use24hFormat,
+                                      showTimeSeparator:
+                                          widget.showTimeSeparator,
+                                      changeReportingBehavior:
+                                          widget.changeReportingBehavior,
                                       onDateTimeChanged: (val) {
                                         if (!mounted) return;
                                         final updated = DateTime(
@@ -778,8 +860,15 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
               initialDateTime: _selectedDateTime,
               minimumDate: widget.minimumDate,
               maximumDate: widget.maximumDate,
+              minimumYear: widget.minimumYear,
+              maximumYear: widget.maximumYear,
               minuteInterval: widget.minuteInterval,
               use24hFormat: widget.use24hFormat,
+              dateOrder: widget.dateOrder,
+              showDayOfWeek: widget.showDayOfWeek,
+              showTimeSeparator: widget.showTimeSeparator,
+              selectableDayPredicate: widget.selectableDayPredicate,
+              changeReportingBehavior: widget.changeReportingBehavior,
               onDateTimeChanged: (DateTime newDate) {
                 setState(() => _selectedDateTime = newDate);
                 widget.onDateTimeChanged?.call(newDate);
@@ -1305,6 +1394,9 @@ class GlassMultiDatePicker extends StatefulWidget {
     this.displayedMonth,
     this.minimumDate,
     this.maximumDate,
+    this.minimumYear = 1,
+    this.maximumYear,
+    this.selectableDayPredicate,
     this.tintColor,
     this.firstDayOfWeek = 7,
     this.monthNames,
@@ -1332,6 +1424,15 @@ class GlassMultiDatePicker extends StatefulWidget {
 
   /// Latest selectable date.
   final DateTime? maximumDate;
+
+  /// Minimum year that can be selected. Defaults to `1`.
+  final int minimumYear;
+
+  /// Maximum year that can be selected.
+  final int? maximumYear;
+
+  /// Optional predicate determining which calendar days are selectable.
+  final SelectableDayPredicate? selectableDayPredicate;
 
   /// Selection accent color.
   final Color? tintColor;
@@ -1493,6 +1594,10 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
   }
 
   bool _isDateDisabled(DateTime date) {
+    if (date.year < widget.minimumYear) return true;
+    if (widget.maximumYear != null && date.year > widget.maximumYear!) {
+      return true;
+    }
     if (widget.minimumDate != null) {
       final min = _normalizeDate(widget.minimumDate!);
       if (date.isBefore(min)) return true;
@@ -1500,6 +1605,10 @@ class _GlassMultiDatePickerState extends State<GlassMultiDatePicker> {
     if (widget.maximumDate != null) {
       final max = _normalizeDate(widget.maximumDate!);
       if (date.isAfter(max)) return true;
+    }
+    if (widget.selectableDayPredicate != null &&
+        !widget.selectableDayPredicate!(date)) {
+      return true;
     }
     return false;
   }
@@ -1775,8 +1884,16 @@ Future<DateTime?> showGlassDatePicker({
   GlassDatePickerStyle style = GlassDatePickerStyle.graphical,
   DateTime? minimumDate,
   DateTime? maximumDate,
+  int minimumYear = 1,
+  int? maximumYear,
   int minuteInterval = 1,
   bool use24hFormat = false,
+  DatePickerDateOrder? dateOrder,
+  bool showDayOfWeek = false,
+  bool showTimeSeparator = false,
+  SelectableDayPredicate? selectableDayPredicate,
+  ChangeReportingBehavior changeReportingBehavior =
+      ChangeReportingBehavior.onScrollUpdate,
   Color? tintColor,
   String title = 'Select Date',
   String? timeLabel,
@@ -1872,8 +1989,15 @@ Future<DateTime?> showGlassDatePicker({
                 style: style,
                 minimumDate: minimumDate,
                 maximumDate: maximumDate,
+                minimumYear: minimumYear,
+                maximumYear: maximumYear,
                 minuteInterval: minuteInterval,
                 use24hFormat: use24hFormat,
+                dateOrder: dateOrder,
+                showDayOfWeek: showDayOfWeek,
+                showTimeSeparator: showTimeSeparator,
+                selectableDayPredicate: selectableDayPredicate,
+                changeReportingBehavior: changeReportingBehavior,
                 tintColor: tintColor,
                 timeLabel: timeLabel,
                 previousMonthLabel: previousMonthLabel,
