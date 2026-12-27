@@ -2,8 +2,11 @@
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/widgets/interactive/segmented_control_internal.dart';
+import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 import '../../shared/test_helpers.dart';
@@ -1183,5 +1186,495 @@ void main() {
 
       expect(tester.takeException(), isNull);
     });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Nullable selectedIndex (no selection) & >6 segments
+  // ──────────────────────────────────────────────────────────────────────────
+
+  group('GlassSegmentedControl nullable selectedIndex', () {
+    Color resolvedTextColor(WidgetTester tester, String label) {
+      final textFinder = find.text(label).first;
+      final textWidget = tester.widget<Text>(textFinder);
+      if (textWidget.style?.color != null) {
+        return textWidget.style!.color!;
+      }
+      final element = tester.element(textFinder);
+      return DefaultTextStyle.of(element).style.color!;
+    }
+
+    Color resolvedIconColor(WidgetTester tester, IconData icon) {
+      final element = tester.element(find.byIcon(icon).first);
+      return IconTheme.of(element).color!;
+    }
+
+    test('accepts selectedIndex: null and >6 segments in fixed mode', () {
+      final seven = List.generate(7, (i) => GlassSegment(label: 'D$i'));
+      final control = GlassSegmentedControl(
+        segments: seven,
+        selectedIndex: null,
+        onSegmentSelected: (_) {},
+      );
+      expect(control.selectedIndex, isNull);
+      expect(control.segments, hasLength(7));
+
+      final selectedLast = GlassSegmentedControl(
+        segments: seven,
+        selectedIndex: 6,
+        onSegmentSelected: (_) {},
+      );
+      expect(selectedLast.selectedIndex, equals(6));
+    });
+
+    test('still asserts out-of-bounds non-null selectedIndex', () {
+      const two = [GlassSegment(label: 'A'), GlassSegment(label: 'B')];
+      expect(
+        () => GlassSegmentedControl(
+          segments: two,
+          selectedIndex: -1,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassSegmentedControl(
+          segments: two,
+          selectedIndex: 2,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassSegmentedControl.scrollable(
+          segments: two,
+          selectedIndex: -1,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassSegmentedControl.scrollable(
+          segments: two,
+          selectedIndex: 2,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    for (final nativeLens in [false, true]) {
+      final mode = nativeLens ? 'native lens' : 'plain';
+
+      testWidgets(
+        'fixed ($mode): selectedIndex: null renders no indicator pill, uses unselected styles, and marks all segments unselected in semantics',
+        (tester) async {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          addTearDown(
+            () => SegmentedControlContent.debugNativeLensSupported = null,
+          );
+          final handle = tester.ensureSemantics();
+          try {
+            const selectedColor = Color(0xFF00AAFF);
+            const unselectedColor = Color(0xFF8899AA);
+            const selectedIcon = Color(0xFFFF00AA);
+            const unselectedIcon = Color(0xFF556677);
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSegmentedControl(
+                    height: 56,
+                    segments: const [
+                      GlassSegment(
+                        label: 'First',
+                        icon: Icon(CupertinoIcons.sun_max),
+                      ),
+                      GlassSegment(
+                        label: 'Second',
+                        icon: Icon(CupertinoIcons.moon),
+                      ),
+                      GlassSegment(
+                        label: 'Third',
+                        icon: Icon(CupertinoIcons.star),
+                      ),
+                    ],
+                    selectedIndex: null,
+                    onSegmentSelected: (_) {},
+                    quality: nativeLens
+                        ? GlassQuality.premium
+                        : GlassQuality.standard,
+                    selectedTextStyle: const TextStyle(color: selectedColor),
+                    unselectedTextStyle:
+                        const TextStyle(color: unselectedColor),
+                    selectedIconColor: selectedIcon,
+                    unselectedIconColor: unselectedIcon,
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+
+            for (final label in const ['First', 'Second', 'Third']) {
+              expect(resolvedTextColor(tester, label), equals(unselectedColor));
+              final node = tester.getSemantics(
+                find.bySemanticsLabel(label).first,
+              );
+              // ignore: deprecated_member_use
+              expect(node.hasFlag(SemanticsFlag.isButton), isTrue);
+              // ignore: deprecated_member_use
+              expect(node.hasFlag(SemanticsFlag.hasSelectedState), isTrue);
+              // ignore: deprecated_member_use
+              expect(node.hasFlag(SemanticsFlag.isSelected), isFalse);
+            }
+            for (final icon in const [
+              CupertinoIcons.sun_max,
+              CupertinoIcons.moon,
+              CupertinoIcons.star,
+            ]) {
+              expect(resolvedIconColor(tester, icon), equals(unselectedIcon));
+            }
+
+            // Pressing down while selectedIndex remains null must not show any
+            // indicator pill or glass bloom.
+            final gesture = await tester.startGesture(
+              tester.getCenter(find.text('First')),
+            );
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+            await gesture.up();
+            await tester.pumpAndSettle();
+          } finally {
+            handle.dispose();
+          }
+        },
+      );
+
+      testWidgets(
+        'fixed ($mode): transitions null -> 1 -> null cleanly without crash or NaN',
+        (tester) async {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          addTearDown(
+            () => SegmentedControlContent.debugNativeLensSupported = null,
+          );
+          final handle = tester.ensureSemantics();
+          try {
+            int? current;
+            late StateSetter setHostState;
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    setHostState = setState;
+                    return SizedBox(
+                      width: 300,
+                      child: GlassSegmentedControl(
+                        segments: const [
+                          GlassSegment(label: 'Zero'),
+                          GlassSegment(label: 'One'),
+                          GlassSegment(label: 'Two'),
+                        ],
+                        selectedIndex: current,
+                        onSegmentSelected: (i) => setState(() => current = i),
+                        quality: nativeLens
+                            ? GlassQuality.premium
+                            : GlassQuality.standard,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            // Initial: null -> no indicator.
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+
+            // Transition null -> 1.
+            setHostState(() => current = 1);
+            await tester.pumpAndSettle();
+            expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+            if (nativeLens) {
+              expect(find.byType(LensContentWarp), findsOneWidget);
+            }
+            final nodeOneSelected = tester.getSemantics(
+              find.bySemanticsLabel('One').first,
+            );
+            // ignore: deprecated_member_use
+            expect(nodeOneSelected.hasFlag(SemanticsFlag.isSelected), isTrue);
+
+            // Transition 1 -> null.
+            setHostState(() => current = null);
+            await tester.pumpAndSettle();
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+            final nodeOneUnselected = tester.getSemantics(
+              find.bySemanticsLabel('One').first,
+            );
+            // ignore: deprecated_member_use
+            expect(
+                nodeOneUnselected.hasFlag(SemanticsFlag.isSelected), isFalse);
+            expect(tester.takeException(), isNull);
+          } finally {
+            handle.dispose();
+          }
+        },
+      );
+    }
+
+    testWidgets(
+      'fixed: tapping segment 0 when selectedIndex is null calls onSegmentSelected(0)',
+      (tester) async {
+        int? selected;
+        await tester.pumpWidget(
+          createTestApp(
+            child: StatefulBuilder(
+              builder: (context, setState) => SizedBox(
+                width: 300,
+                child: GlassSegmentedControl(
+                  segments: const [
+                    GlassSegment(label: 'Zero'),
+                    GlassSegment(label: 'One'),
+                    GlassSegment(label: 'Two'),
+                  ],
+                  selectedIndex: selected,
+                  onSegmentSelected: (i) => setState(() => selected = i),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Zero'));
+        await tester.pumpAndSettle();
+
+        expect(selected, equals(0));
+        expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+      },
+    );
+
+    testWidgets(
+      'fixed: keyboard Tab + Space and Tab + Enter on segment 0 when selectedIndex is null calls onSegmentSelected(0)',
+      (tester) async {
+        final activated = <int>[];
+        await tester.pumpWidget(
+          createTestApp(
+            child: SizedBox(
+              width: 300,
+              child: GlassSegmentedControl(
+                segments: const [
+                  GlassSegment(label: 'Zero'),
+                  GlassSegment(label: 'One'),
+                  GlassSegment(label: 'Two'),
+                ],
+                selectedIndex: null,
+                onSegmentSelected: activated.add,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pumpAndSettle();
+        expect(activated, equals([0]));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(activated, equals([0, 0]));
+      },
+    );
+
+    testWidgets(
+      'fixed: dragging when selectedIndex is null calls onSegmentSelected',
+      (tester) async {
+        int? selected;
+        await tester.pumpWidget(
+          createTestApp(
+            child: SizedBox(
+              width: 300,
+              child: GlassSegmentedControl(
+                segments: const [
+                  GlassSegment(label: 'Zero'),
+                  GlassSegment(label: 'One'),
+                  GlassSegment(label: 'Two'),
+                ],
+                selectedIndex: selected,
+                onSegmentSelected: (i) => selected = i,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Drag from right segment across to segment 0.
+        final rect = tester.getRect(find.byType(GlassSegmentedControl));
+        await tester.dragFrom(
+          Offset(rect.right - 20, rect.center.dy),
+          Offset(-(rect.width - 40), 0),
+        );
+        await tester.pumpAndSettle();
+
+        expect(selected, equals(0));
+      },
+    );
+
+    for (final nativeLens in [false, true]) {
+      final mode = nativeLens ? 'native lens' : 'plain';
+
+      testWidgets(
+        'scrollable ($mode): selectedIndex: null renders no pill, taps segment 0, and transitions null -> 1 -> null',
+        (tester) async {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          addTearDown(
+            () => SegmentedControlContent.debugNativeLensSupported = null,
+          );
+          final scrollController = ScrollController();
+          addTearDown(scrollController.dispose);
+          final handle = tester.ensureSemantics();
+          try {
+            const selectedColor = Color(0xFF00AAFF);
+            const unselectedColor = Color(0xFF8899AA);
+            int? current;
+            final calls = <int>[];
+            late StateSetter setHostState;
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    setHostState = setState;
+                    return SizedBox(
+                      width: 240,
+                      child: GlassSegmentedControl.scrollable(
+                        scrollController: scrollController,
+                        segments: const [
+                          GlassSegment(label: 'Zero'),
+                          GlassSegment(label: 'One'),
+                          GlassSegment(label: 'Two'),
+                          GlassSegment(label: 'Three'),
+                        ],
+                        selectedIndex: current,
+                        onSegmentSelected: (i) {
+                          calls.add(i);
+                          setState(() => current = i);
+                        },
+                        quality: nativeLens
+                            ? GlassQuality.premium
+                            : GlassQuality.standard,
+                        selectedTextStyle:
+                            const TextStyle(color: selectedColor),
+                        unselectedTextStyle:
+                            const TextStyle(color: unselectedColor),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            // Initial null state: no pill, unselected styling & semantics.
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+            expect(resolvedTextColor(tester, 'Zero'), equals(unselectedColor));
+            for (final label in const ['Zero', 'One', 'Two', 'Three']) {
+              final node = tester.getSemantics(
+                find.bySemanticsLabel(label).first,
+              );
+              // ignore: deprecated_member_use
+              expect(node.hasFlag(SemanticsFlag.isSelected), isFalse);
+            }
+
+            // Tap segment 0 -> calls onSegmentSelected(0) and shows pill.
+            await tester.tap(find.text('Zero').first);
+            await tester.pumpAndSettle();
+            expect(calls, equals([0]));
+            expect(current, equals(0));
+            expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+
+            // Reset to null -> pill hides again.
+            setHostState(() => current = null);
+            await tester.pumpAndSettle();
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+
+            // Transition null -> 1 -> null cleanly.
+            setHostState(() => current = 1);
+            await tester.pumpAndSettle();
+            expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+            if (nativeLens) {
+              expect(find.byType(LensContentWarp), findsOneWidget);
+            }
+
+            setHostState(() => current = null);
+            await tester.pumpAndSettle();
+            expect(find.byType(AnimatedGlassIndicator), findsNothing);
+            expect(find.byType(LensContentWarp), findsNothing);
+            expect(tester.takeException(), isNull);
+          } finally {
+            handle.dispose();
+          }
+        },
+      );
+    }
+
+    testWidgets(
+      'scrollable: dynamic segment list change while selectedIndex is null does not crash',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        var segments = const [
+          GlassSegment(label: 'A'),
+          GlassSegment(label: 'B'),
+          GlassSegment(label: 'C'),
+        ];
+        late StateSetter setHostState;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return SizedBox(
+                  width: 240,
+                  child: GlassSegmentedControl.scrollable(
+                    scrollController: scrollController,
+                    regridDuration: const Duration(milliseconds: 180),
+                    segments: segments,
+                    selectedIndex: null,
+                    onSegmentSelected: (_) {},
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        setHostState(() {
+          segments = const [
+            GlassSegment(label: 'A'),
+            GlassSegment(label: 'B'),
+            GlassSegment(label: 'C'),
+            GlassSegment(label: 'D'),
+            GlassSegment(label: 'E'),
+          ];
+        });
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AnimatedGlassIndicator), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }

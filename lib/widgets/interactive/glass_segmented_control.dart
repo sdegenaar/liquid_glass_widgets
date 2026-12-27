@@ -235,13 +235,9 @@ class GlassSegmentedControl extends StatefulWidget {
           'GlassSegmentedControl requires at least 2 segments',
         ),
         assert(
-          segments.length <= 6,
-          'GlassSegmentedControl works best with 2–5 segments. '
-          'For 6+ items use GlassSegmentedControl.scrollable().',
-        ),
-        assert(
-          selectedIndex >= 0 && selectedIndex < segments.length,
-          'selectedIndex must be within bounds of segments list',
+          selectedIndex == null ||
+              (selectedIndex >= 0 && selectedIndex < segments.length),
+          'selectedIndex must be null or within bounds of segments list',
         );
 
   /// Creates a scrollable glass segmented control that 100% mimics
@@ -309,8 +305,9 @@ class GlassSegmentedControl extends StatefulWidget {
         assert(segments.length >= 1,
             'GlassSegmentedControl.scrollable requires at least 1 segment'),
         assert(
-          selectedIndex >= 0 && selectedIndex < segments.length,
-          'selectedIndex must be within bounds of segments list',
+          selectedIndex == null ||
+              (selectedIndex >= 0 && selectedIndex < segments.length),
+          'selectedIndex must be null or within bounds of segments list',
         );
 
   // ===========================================================================
@@ -333,10 +330,12 @@ class GlassSegmentedControl extends StatefulWidget {
   /// [GlassTabBar]`(isScrollable: true)` from the original API.
   final bool isScrollable;
 
-  /// Index of the currently selected segment.
+  /// Index of the currently selected segment, or `null` when no segment is
+  /// selected.
   ///
-  /// Must be between 0 and segments.length - 1.
-  final int selectedIndex;
+  /// When non-null, must be between `0` and `segments.length - 1`. When `null`,
+  /// no selection indicator pill is drawn and all segments render unselected.
+  final int? selectedIndex;
 
   /// Called when a segment is selected.
   ///

@@ -78,7 +78,7 @@ class SegmentedControlContent extends StatefulWidget {
   /// List of segments to display. Each [GlassSegment] may have a label, an icon,
   /// or both. Minimum 2 segments required.
   final List<GlassSegment> segments;
-  final int selectedIndex;
+  final int? selectedIndex;
   final ValueChanged<int> onSegmentSelected;
   final TextStyle? selectedTextStyle;
   final TextStyle? unselectedTextStyle;
@@ -144,6 +144,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   /// Current main-axis alignment of the indicator in the range [-1, 1].
   late double _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
 
+  /// Bumped when entering or leaving the unselected (`selectedIndex == null`)
+  /// state so the indicator snaps straight onto the newly selected segment
+  /// instead of sliding in from a phantom position.
+  int _indicatorEpoch = 0;
+
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   @override
@@ -152,6 +157,9 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     if (oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.segments.length != widget.segments.length) {
       setState(() {
+        if (oldWidget.selectedIndex == null || widget.selectedIndex == null) {
+          _indicatorEpoch++;
+        }
         _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
       });
     }
@@ -165,7 +173,8 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   // ── Coordinate helpers ────────────────────────────────────────────────────
 
   /// Converts a segment index to main-axis alignment (-1 to 1).
-  double _computeAlignmentForSegment(int segmentIndex) {
+  double _computeAlignmentForSegment(int? segmentIndex) {
+    if (segmentIndex == null) return 0.0;
     return DraggableIndicatorPhysics.computeAlignment(
       segmentIndex,
       widget.segments.length,
@@ -249,9 +258,10 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         widget.onSegmentSelected(targetSegmentIndex);
       }
     } else {
-      setState(
-        () => _mainAlign = _computeAlignmentForSegment(widget.selectedIndex),
-      );
+      setState(() {
+        _isDown = false;
+        _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+      });
     }
   }
 
@@ -376,9 +386,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         lensSelectedTextColor != restingSelectedTextColor ||
             lensSelectedIconColor != restingSelectedIconColor;
 
+    final bool hasSelection = widget.selectedIndex != null;
     final configuredLens =
         widget.indicatorLens ?? IndicatorLensOptics.segmentedControl;
-    final IndicatorLensOptics? nativeLens = configuredLens.enabled &&
+    final IndicatorLensOptics? nativeLens = hasSelection &&
+            configuredLens.enabled &&
             SegmentedControlContent.supportsNativeLens(quality: widget.quality)
         ? configuredLens
         : null;
@@ -457,6 +469,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                 : null,
         child: VelocitySpringBuilder(
           value: _mainAlign,
+          teleportEpoch: _indicatorEpoch,
           springWhenActive: GlassSpring.interactive(),
           springWhenReleased: GlassSpring.snappy(
             duration: const Duration(milliseconds: 350),
@@ -467,7 +480,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                 ? AlignmentDirectional(value, 0)
                 : Alignment(0, value);
             final alignmentDelta = value - targetAlignment;
-            final isMoving = alignmentDelta.abs() > 0.05;
+            final isMoving = hasSelection && alignmentDelta.abs() > 0.05;
 
             // Native iOS jelly (see IndicatorJellyPhysics). Horizontal only;
             // the lead/trail values are directional, so mirror in RTL.
@@ -476,6 +489,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             return IndicatorJellyBuilder(
               target: _mainAlign,
               lead: value,
+              teleportEpoch: _indicatorEpoch,
               itemCount: widget.segments.length,
               dragging: _isDragging,
               usePointVelocity: widget.direction == Axis.horizontal,
@@ -503,7 +517,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                   // Show glass bloom when: pressed, dragging, OR indicator is still
                   // settling toward its target. Threshold 0.05 matches
                   // tab_bar_internal.dart for consistent cross-component behaviour.
-                  value: _isDown || isMoving ? 1.0 : 0.0,
+                  value: hasSelection && (_isDown || isMoving) ? 1.0 : 0.0,
                   builder: (context, thickness, child) {
                     final isPremiumQuality =
                         widget.quality == GlassQuality.premium;
@@ -715,26 +729,27 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                       );
                     }
 
-                    final effectiveSegmentsChild =
-                        (needsLensColorShift && glassPhase > 0.0)
-                            ? _buildSegmentsFlex(
-                                selectedStyle: selectedTextStyle.copyWith(
-                                  color: Color.lerp(
-                                    restingSelectedTextColor,
-                                    lensSelectedTextColor,
-                                    glassPhase,
-                                  ),
-                                ),
-                                unselectedStyle: unselectedTextStyle,
-                                selectedIconColor: Color.lerp(
-                                  restingSelectedIconColor,
-                                  lensSelectedIconColor,
-                                  glassPhase,
-                                )!,
-                                unselectedIconColor: unselectedIconColor,
-                                animateSelectedTextStyle: false,
-                              )
-                            : child!;
+                    final effectiveSegmentsChild = (hasSelection &&
+                            needsLensColorShift &&
+                            glassPhase > 0.0)
+                        ? _buildSegmentsFlex(
+                            selectedStyle: selectedTextStyle.copyWith(
+                              color: Color.lerp(
+                                restingSelectedTextColor,
+                                lensSelectedTextColor,
+                                glassPhase,
+                              ),
+                            ),
+                            unselectedStyle: unselectedTextStyle,
+                            selectedIconColor: Color.lerp(
+                              restingSelectedIconColor,
+                              lensSelectedIconColor,
+                              glassPhase,
+                            )!,
+                            unselectedIconColor: unselectedIconColor,
+                            animateSelectedTextStyle: false,
+                          )
+                        : child!;
 
                     return Stack(
                       clipBehavior: Clip.none,
@@ -742,32 +757,33 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                         // Pass 1 — solid background pill, always below labels.
                         // For non-premium quality the glass effect is also included
                         // here (single-pass, cheaper path).
-                        AnimatedGlassIndicator(
-                          velocity: velocity,
-                          jelly: jelly,
-                          itemCount: widget.segments.length,
-                          alignment: alignment,
-                          direction: widget.direction,
-                          thickness: thickness,
-                          quality: widget.quality,
-                          indicatorColor: indicatorColor,
-                          isBackgroundIndicator: false,
-                          borderRadius: indicatorRadius,
-                          paintBackground: true,
-                          paintGlass: !isPremiumQuality,
-                          shadows: restingShadows,
-                          settings: widget.indicatorSettings,
-                          pinchStrength: widget.indicatorPinchStrength,
-                          expansion: widget.indicatorExpansion,
-                          backgroundKey: widget.backgroundKey,
-                        ),
+                        if (hasSelection)
+                          AnimatedGlassIndicator(
+                            velocity: velocity,
+                            jelly: jelly,
+                            itemCount: widget.segments.length,
+                            alignment: alignment,
+                            direction: widget.direction,
+                            thickness: thickness,
+                            quality: widget.quality,
+                            indicatorColor: indicatorColor,
+                            isBackgroundIndicator: false,
+                            borderRadius: indicatorRadius,
+                            paintBackground: true,
+                            paintGlass: !isPremiumQuality,
+                            shadows: restingShadows,
+                            settings: widget.indicatorSettings,
+                            pinchStrength: widget.indicatorPinchStrength,
+                            expansion: widget.indicatorExpansion,
+                            backgroundKey: widget.backgroundKey,
+                          ),
                         // Segment labels paint between the two indicator passes so
                         // the premium glass layer above can refract them.
                         effectiveSegmentsChild,
                         // Pass 2 (premium only) — glass-only pass rendered ABOVE
                         // the labels so the shader samples and refracts them,
                         // matching the iOS 26 refraction seen in GlassTabBar.
-                        if (isPremiumQuality)
+                        if (hasSelection && isPremiumQuality)
                           AnimatedGlassIndicator(
                             velocity: velocity,
                             jelly: jelly,
