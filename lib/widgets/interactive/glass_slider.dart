@@ -308,6 +308,8 @@ class _GlassSliderState extends State<GlassSlider>
 
   double? _dragValue;
   bool _isDragging = false;
+  bool _hasStartedDrag = false;
+  int _dragGeneration = 0;
   // Scale (squash/stretch) and jelly controller
   late AnimationController _scaleController;
   late CurvedAnimation _scaleCurve;
@@ -379,12 +381,20 @@ class _GlassSliderState extends State<GlassSlider>
 
   late final Listenable _thumbListenable;
 
-  static bool _isInteractive(GlassSlider slider) =>
-      slider.onChanged != null && slider.max > slider.min;
+  static bool _hasValidRangeFor(GlassSlider slider) =>
+      slider.min.isFinite &&
+      slider.max.isFinite &&
+      slider.max > slider.min &&
+      (slider.max - slider.min).isFinite;
 
-  bool get _hasValidRange => widget.max > widget.min;
+  static bool _isInteractive(GlassSlider slider) =>
+      slider.onChanged != null && _hasValidRangeFor(slider);
+
+  bool get _hasValidRange => _hasValidRangeFor(widget);
 
   bool get _effectiveEnabled => _isInteractive(widget);
+
+  double get _fallbackValue => widget.min.isFinite ? widget.min : 0.0;
 
   int? get _effectiveDivisions {
     final divisions = widget.divisions;
@@ -393,7 +403,7 @@ class _GlassSliderState extends State<GlassSlider>
 
   double _sanitizeValue(double value) {
     if (!_hasValidRange || value.isNaN) {
-      return widget.min;
+      return _fallbackValue;
     }
     return value.clamp(widget.min, widget.max);
   }
@@ -402,8 +412,9 @@ class _GlassSliderState extends State<GlassSlider>
     if (!_hasValidRange || value.isNaN) {
       return 0.0;
     }
-    final normalized = (value - widget.min) / (widget.max - widget.min);
-    if (normalized.isNaN) {
+    final clamped = value.clamp(widget.min, widget.max);
+    final normalized = (clamped - widget.min) / (widget.max - widget.min);
+    if (!normalized.isFinite) {
       return 0.0;
     }
     return normalized.clamp(0.0, 1.0);
@@ -415,23 +426,29 @@ class _GlassSliderState extends State<GlassSlider>
     final wasInteractive = _isInteractive(oldWidget);
     final isInteractive = _isInteractive(widget);
     if (wasInteractive && !isInteractive) {
-      // Disabled mid-drag (or range collapsed to max <= min):
+      // Disabled mid-drag (or range collapsed to max <= min / non-finite):
       // RawGestureDetector removes the drag recognizer without firing
       // onCancel/onEnd, so clear lifted state & GPU shader hold now and
       // deliver onChangeEnd after the frame so callers can safely setState.
-      final wasDragging = _isDragging;
-      final endValue = _dragValue ?? _sanitizeValue(widget.value);
+      final hadStartedDrag = _hasStartedDrag;
+      final dragValue = _dragValue;
+      final endValue = dragValue != null && dragValue.isFinite
+          ? (_hasValidRange ? _sanitizeValue(dragValue) : dragValue)
+          : _sanitizeValue(widget.value);
+      final onEnd = widget.onChangeEnd ?? oldWidget.onChangeEnd;
+      final gen = ++_dragGeneration;
       _isDragging = false;
+      _hasStartedDrag = false;
       _dragValue = null;
       _scaleController.value = 0.0;
       _thicknessController.value = 0.0;
       _jellyController.setValue(_jellyController.value);
       _isHovered.value = false;
       _isFocused.value = false;
-      if (wasDragging) {
+      if (hadStartedDrag && onEnd != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            widget.onChangeEnd?.call(endValue);
+          if (mounted && _dragGeneration == gen) {
+            onEnd(endValue);
           }
         });
       }
@@ -451,7 +468,7 @@ class _GlassSliderState extends State<GlassSlider>
   }
 
   double _normalizedToValue(double normalized) {
-    if (!_hasValidRange) return widget.min;
+    if (!_hasValidRange) return _fallbackValue;
     return widget.min + (normalized * (widget.max - widget.min));
   }
 
@@ -474,13 +491,16 @@ class _GlassSliderState extends State<GlassSlider>
   }
 
   void _handleDragStart(DragStartDetails details) {
+    if (!_effectiveEnabled || !_isDragging) return;
+    _hasStartedDrag = true;
+    _dragGeneration++;
     // Only call onChangeStart once per interaction
     widget.onChangeStart?.call(_sanitizeValue(widget.value));
   }
 
   void _handleDragUpdate(
       DragUpdateDetails details, BoxConstraints constraints) {
-    if (!_effectiveEnabled) return;
+    if (!_effectiveEnabled || !_isDragging) return;
     final box = context.findRenderObject()! as RenderBox;
     final localPosition = box.globalToLocal(details.globalPosition);
 
@@ -525,11 +545,14 @@ class _GlassSliderState extends State<GlassSlider>
 
   void _handleDragEnd(DragEndDetails details) {
     if (!_isDragging) return;
+    final hadStartedDrag = _hasStartedDrag;
     // The value the drag last reported, which the slider may not have been
     // rebuilt with yet: the last move and the lift can arrive in one frame.
-    final endValue = _dragValue ?? _sanitizeValue(widget.value);
+    final endValue = _sanitizeValue(_dragValue ?? widget.value);
     _cleanupDrag();
-    widget.onChangeEnd?.call(endValue);
+    if (hadStartedDrag) {
+      widget.onChangeEnd?.call(endValue);
+    }
   }
 
   void _handleDragCancel() {
@@ -538,9 +561,11 @@ class _GlassSliderState extends State<GlassSlider>
 
   void _cleanupDrag() {
     if (!_isDragging) return;
+    _dragGeneration++;
 
     setState(() {
       _isDragging = false;
+      _hasStartedDrag = false;
       _dragValue = null;
     });
 
@@ -607,9 +632,9 @@ class _GlassSliderState extends State<GlassSlider>
             ? (widget.max - widget.min) / (_effectiveDivisions ?? 10)
             : 0.0;
         final increasedValue =
-            hasValidRange ? _sanitizeValue(baseValue + step) : widget.min;
+            hasValidRange ? _sanitizeValue(baseValue + step) : _fallbackValue;
         final decreasedValue =
-            hasValidRange ? _sanitizeValue(baseValue - step) : widget.min;
+            hasValidRange ? _sanitizeValue(baseValue - step) : _fallbackValue;
 
         final normalizedIncreased = _normalizeValue(increasedValue);
         final normalizedDecreased = _normalizeValue(decreasedValue);

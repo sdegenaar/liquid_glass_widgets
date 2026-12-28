@@ -957,6 +957,305 @@ void main() {
           handle.dispose();
         }
       });
+
+      testWidgets(
+          'disabling after press-down within touchSlop does NOT emit onChangeEnd',
+          (tester) async {
+        var enabled = true;
+        var startCount = 0;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            // Competing vertical drag recognizer (as inside a ListView) keeps
+            // the arena open until horizontal touchSlop (4 pt) is exceeded.
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragUpdate: (_) {},
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      updateHost = setState;
+                      return GlassSlider(
+                        value: 0.5,
+                        onChangeStart: (_) => startCount++,
+                        onChanged: enabled ? (_) {} : null,
+                        onChangeEnd: endValues.add,
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(GlassSlider)),
+        );
+        // Move within touchSlop (4.0 pt) so onDown fires but onStart does not.
+        await gesture.moveBy(const Offset(2, 0));
+        await tester.pump();
+        expect(startCount, 0);
+
+        updateHost(() => enabled = false);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(startCount, 0);
+        expect(endValues, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          'disabling both onChanged and onChangeEnd mid-drag still delivers '
+          'onChangeEnd via captured callback', (tester) async {
+        var value = 0.5;
+        var enabled = true;
+        double? lastChanged;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassSlider(
+                      value: value,
+                      onChanged: enabled
+                          ? (next) {
+                              lastChanged = next;
+                              setState(() => value = next);
+                            }
+                          : null,
+                      onChangeEnd: enabled ? endValues.add : null,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(GlassSlider)),
+        );
+        await gesture.moveBy(const Offset(60, 0));
+        await tester.pump();
+        expect(lastChanged, isNotNull);
+        expect(endValues, isEmpty);
+
+        // Disable both onChanged and onChangeEnd together mid-drag.
+        updateHost(() => enabled = false);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(endValues, equals(<double>[lastChanged!]));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          'rapid disable -> re-enable + new drag in same frame suppresses '
+          'stale onChangeEnd', (tester) async {
+        var value = 0.5;
+        var enabled = true;
+        double? lastChanged;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassSlider(
+                      value: value,
+                      onChanged: enabled
+                          ? (next) {
+                              lastChanged = next;
+                              setState(() => value = next);
+                            }
+                          : null,
+                      onChangeEnd: endValues.add,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final center = tester.getCenter(find.byType(GlassSlider));
+        final drag1 = await tester.startGesture(center);
+        await drag1.moveBy(const Offset(60, 0));
+        await tester.pump();
+        final firstValue = lastChanged!;
+        expect(firstValue, greaterThan(0.5));
+
+        // Register a post-frame callback BEFORE disabling so it executes ahead
+        // of the post-frame onChangeEnd callback queued by didUpdateWidget:
+        // it re-enables the slider and starts a new drag in the same frame,
+        // bumping the drag generation before the stale callback fires.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          updateHost(() => enabled = true);
+          tester.binding.buildOwner!.buildScope(tester.binding.rootElement!);
+          tester.binding.pipelineOwner.flushLayout();
+          tester.binding.handlePointerEvent(
+            PointerDownEvent(pointer: 99, position: center),
+          );
+          tester.binding.handlePointerEvent(
+            PointerMoveEvent(
+              pointer: 99,
+              position: center + const Offset(-10, 0),
+              delta: const Offset(-10, 0),
+            ),
+          );
+          tester.binding.handlePointerEvent(
+            PointerMoveEvent(
+              pointer: 99,
+              position: center + const Offset(-60, 0),
+              delta: const Offset(-50, 0),
+            ),
+          );
+        });
+
+        updateHost(() => enabled = false);
+        await tester.pump();
+        await drag1.up();
+
+        // The stale firstValue callback must have been suppressed.
+        expect(endValues, isEmpty);
+        final secondValue = lastChanged!;
+        expect(secondValue, lessThan(0.5));
+
+        tester.binding.handlePointerEvent(
+          PointerUpEvent(pointer: 99, position: center + const Offset(-60, 0)),
+        );
+        await tester.pumpAndSettle();
+
+        expect(endValues, equals(<double>[secondValue]));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets(
+          'non-finite min/max and overflowing span stay disabled and never '
+          'emit NaN or Infinity', (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final invalidRanges = <(double, double)>[
+            (double.nan, 1.0),
+            (0.0, double.nan),
+            (0.0, double.infinity),
+            (double.negativeInfinity, 1.0),
+            (-1e308, 1e308),
+          ];
+
+          for (final (minVal, maxVal) in invalidRanges) {
+            final formattedInputs = <double>[];
+            final changedValues = <double>[];
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: Center(
+                  child: SizedBox(
+                    width: 300,
+                    child: GlassSlider(
+                      value: 0.5,
+                      min: minVal,
+                      max: maxVal,
+                      label: 'Invalid Range',
+                      onChanged: changedValues.add,
+                      semanticFormatterCallback: (v) {
+                        formattedInputs.add(v);
+                        return v.toString();
+                      },
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            final node = tester.getSemantics(find.byType(GlassFocusRegion));
+            // ignore: deprecated_member_use
+            expect(node.hasFlag(SemanticsFlag.isEnabled), isFalse);
+            expect(formattedInputs, isNotEmpty);
+            for (final v in formattedInputs) {
+              expect(v.isFinite, isTrue);
+              expect(v.isNaN, isFalse);
+            }
+
+            await tester.drag(find.byType(GlassSlider), const Offset(60, 0));
+            await tester.pumpAndSettle();
+            expect(changedValues, isEmpty);
+            expect(tester.takeException(), isNull);
+          }
+        } finally {
+          handle.dispose();
+        }
+      });
+
+      testWidgets('tightening min/max mid-drag sanitizes value on release',
+          (tester) async {
+        var value = 0.5;
+        var max = 1.0;
+        final endValues = <double>[];
+        late StateSetter updateHost;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Center(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassSlider(
+                      value: value,
+                      min: 0.0,
+                      max: max,
+                      onChanged: (next) => setState(() => value = next),
+                      onChangeEnd: endValues.add,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(GlassSlider)),
+        );
+        await gesture.moveBy(const Offset(100, 0));
+        await tester.pump();
+        expect(value, greaterThan(0.7));
+
+        // Tighten max below the in-flight _dragValue before lifting.
+        updateHost(() => max = 0.5);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(endValues, equals(<double>[0.5]));
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 }
