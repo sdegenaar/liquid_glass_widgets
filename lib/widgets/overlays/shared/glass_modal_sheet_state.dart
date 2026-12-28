@@ -727,12 +727,16 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   void _onPointerUp(PointerUpEvent event) {
     if (!mounted) return;
     if (event.pointer != _activePointer) return;
-    if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     _activePointer = null;
     _didApplyDrag = false;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
     _saturationController.reverse();
+    if (_geometry.fitsContent && event.pointer != _fitted.pointer) {
+      _gestureArena.reset();
+      _frozenState = null;
+      return;
+    }
 
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;
@@ -770,18 +774,20 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
     if (event.pointer != _activePointer) return;
-    if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;
     final didApplyDrag = _didApplyDrag;
     _activePointer = null;
     _didApplyDrag = false;
-    _fitted.pointer = null;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
     _saturationController.reverse();
     _gestureArena.reset();
     _frozenState = null;
+    if (_geometry.fitsContent && event.pointer != _fitted.pointer) {
+      return;
+    }
+    _fitted.pointer = null;
 
     if (_geometry.fitsContent) {
       // Never dismiss on cancel and never clobber an active morph close —

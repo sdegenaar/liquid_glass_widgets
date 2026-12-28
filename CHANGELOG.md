@@ -1,3 +1,23 @@
+# 1.35.0
+
+Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, adds cancel-action ordering, `Escape` dismissal, detached large titles, disabled/link/checkbox list tiles, and `waitForLongPress` context menus, and hardens interaction, accessibility, and viewport edge cases across the library.
+
+## Features
+
+- **`GlassDialog` cancel-action ordering and `Escape` dismissal (#722):** Added `GlassDialogAction.isCancel` to order cancel buttons per Apple HIG (leading when side-by-side, bottom when stacked) and dismiss on `Escape` when enabled and not composing IME text.
+- **`GlassListTile` disabled, link, and checkbox semantics (#720):** Added `enabled`, `semanticsLink`, and `semanticsMutuallyExclusive` on `GlassListTile` (and `isLink` / `mutuallyExclusiveChecked` on `GlassFocusRegion`) while keeping child state mounted across transitions and excluding collapsed `GlassDisclosureGroup` semantics.
+- **`GlassContextMenu(waitForLongPress:)` and ambient typography (#723):** Added opt-in `waitForLongPress` to preserve slower taps on wrapped triggers, enforced single-choice action execution and covering-route safety, preserved ambient `MaterialApp` / `CupertinoTheme` fonts with live Light/Dark reactivity, and fixed custom-preview clamping on narrow and landscape viewports.
+- **Detached inline titles and safe-area insets in `GlassLargeTitle` (#721):** Added `GlassLargeTitleController(showInlineTitleWhenDetached:)` to keep `GlassAppBar` and iPhone Duo vertical-bar titles visible over loading or empty states, added horizontal safe-area insets in landscape, and reset `collapseProgress` cleanly when remounting a `CustomScrollView`.
+
+## Bug Fixes
+
+- **iOS 15–17 Simulator Metal constant-buffer budget (#719, #732):** Packed shader uniforms so every fragment shader stays within iOS 15–17 Simulator's Metal constant-buffer limit (≤ 12 buffers), fixing `GlassQuality.premium` crashes on older simulators without stepping down to `.standard`.
+- **iOS 27 Dark Mode curved-rim aliasing over high-contrast text (#718, #732):** Smoothed exterior rim refraction along curved corners and kept Dark Mode outer rim lighting cleanly anti-aliased along the outer edge, eliminating white speckling over white-on-black text while preserving colored backdrop rimbleed.
+- **Navigation, sheet, slider, and segmented-control hardening (#726, #727, #728, #731):** Delivered `onChangeEnd` on mid-drag disable and guarded degenerate bounds in `GlassSlider`; snapped `GlassModalSheet` back on pointer cancel and removed only its own route when covered (plus guarding mid-touch detent switches to fitted); guarded `GlassTabBar` 1-tab drags, narrow center anchors, mid-touch shrinks, collapsed search focus, and disabled bottom accessories; and fixed `GlassSegmentedControl` mid-drag mutations, disabled segments, RTL flicks, and smooth in-place remeasurement.
+- **Input, interactive, accessibility, and theme hardening (#729, #730):** Guarded `GlassDatePicker` narrow/landscape viewports, `GlassPullDownButton` narrow truncation, and disabled interactions across `GlassButton`, `GlassGlow`, `GlassSearchBar`, and `GlassTextField`; observed live system Reduce Motion changes in `GlassAccessibilityScope`; hardened `GlassProgressIndicator` for `NaN`, dynamic colors, and Reduce Motion; and preserved `LiquidGlassSettings` across `GlassThemeSettings.applyTo` and isolated `AdaptiveGlass.grouped` layers.
+
+Thanks to [@imariman](https://github.com/imariman) (#720, #721, #722, #723, #726, #727, #728, #729, #730, #731) for all ten control, surface, overlay, and accessibility PRs, and to [@itsji10dra](https://github.com/itsji10dra) (#719) and [@VinsonGuo](https://github.com/VinsonGuo) (#718) for the detailed bug reports.
+
 # 1.34.0
 
 Adds full Flutter 3.41+ native parameter pass-through across text inputs, `GlassReorderableList`, and `GlassDatePicker`, fixes pre-layout tab-bar `ScrollController` swaps and pre-1900 calendar paging, and introduces the Takt Braun showcase app with refreshed Dark/Light README visuals.
