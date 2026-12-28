@@ -140,7 +140,14 @@ class GlassDisclosureGroup extends StatefulWidget {
 
   /// Controlled expansion state.
   ///
-  /// When non-null, the widget operates in controlled mode and reflects this state.
+  /// When non-null, the widget operates in strict controlled mode: user taps
+  /// and programmatic calls ([GlassDisclosureGroupState.toggle],
+  /// [GlassDisclosureGroupState.expand],
+  /// [GlassDisclosureGroupState.collapse]) invoke [onExpansionChanged] without
+  /// mutating local state or starting animations. The parent owns the expansion
+  /// state and drives transitions by updating [isExpanded]. When
+  /// [onExpansionChanged] is null in controlled mode, tapping the header is a
+  /// no-op and does not fire haptics.
   final bool? isExpanded;
 
   /// Initial expansion state when [isExpanded] is null.
@@ -339,10 +346,13 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
       // Controlled mode: the parent owns the expansion state. Notify it
       // without mutating local state or starting animations; didUpdateWidget
       // drives the transition when the parent updates `isExpanded`.
-      if (widget.enableHaptics) {
-        HapticFeedback.selectionClick();
+      final onExpansionChanged = widget.onExpansionChanged;
+      if (onExpansionChanged != null) {
+        if (widget.enableHaptics) {
+          HapticFeedback.selectionClick();
+        }
+        onExpansionChanged(next);
       }
-      widget.onExpansionChanged?.call(next);
       return;
     }
     _setExpanded(next, notify: true);

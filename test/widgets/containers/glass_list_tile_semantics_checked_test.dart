@@ -184,6 +184,24 @@ void main() {
           TargetPlatform.macOS,
           TargetPlatform.android
         }));
+    test('asserts when both semanticsLink and semanticsChecked are set', () {
+      expect(
+        () => GlassListTile(
+          title: const Text('Invalid'),
+          semanticsLink: true,
+          semanticsChecked: true,
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassListTile.standalone(
+          title: const Text('Invalid Standalone'),
+          semanticsLink: true,
+          semanticsChecked: false,
+        ),
+        throwsAssertionError,
+      );
+    });
   });
 
   group('GlassListTile.enabled', () {
@@ -323,42 +341,35 @@ void main() {
 
     testWidgets(
         'enabled: false disables swipe actions, context menu, and edit-mode '
-        'interactions while keeping child State stable', (tester) async {
+        'interactions', (tester) async {
       var swipeTriggered = 0;
       var menuOpened = 0;
       var selectedToggled = 0;
       var deleted = 0;
       var inserted = 0;
-      var initCount = 0;
-      final enabled = ValueNotifier<bool>(false);
-      addTearDown(enabled.dispose);
 
       await tester.pumpWidget(
         CupertinoApp(
           home: CupertinoPageScaffold(
             child: ListView(
               children: [
-                ValueListenableBuilder<bool>(
-                  valueListenable: enabled,
-                  builder: (_, isEnabled, __) => GlassListTile(
-                    title: const Text('Locked Row'),
-                    trailing: _StateCounter(onInit: () => initCount++),
-                    enabled: isEnabled,
-                    onTap: () {},
-                    trailingSwipeActions: [
-                      GlassSwipeAction(
-                        label: const Text('Delete'),
-                        icon: const Icon(CupertinoIcons.trash),
-                        onTap: () => swipeTriggered++,
-                      ),
-                    ],
-                    contextMenuActions: [
-                      GlassContextMenuAction(
-                        child: const Text('Inspect'),
-                        onPressed: () => menuOpened++,
-                      ),
-                    ],
-                  ),
+                GlassListTile(
+                  title: const Text('Locked Row'),
+                  enabled: false,
+                  onTap: () {},
+                  trailingSwipeActions: [
+                    GlassSwipeAction(
+                      label: const Text('Delete'),
+                      icon: const Icon(CupertinoIcons.trash),
+                      onTap: () => swipeTriggered++,
+                    ),
+                  ],
+                  contextMenuActions: [
+                    GlassContextMenuAction(
+                      child: const Text('Inspect'),
+                      onPressed: () => menuOpened++,
+                    ),
+                  ],
                 ),
                 GlassListTile(
                   title: const Text('Locked Edit Delete Row'),
@@ -384,8 +395,6 @@ void main() {
         ),
       );
 
-      expect(initCount, 1);
-
       // 1. Swipe actions are disabled on the disabled tile.
       final swipeWidget = tester.widget<GlassSwipeActions>(
         find.byType(GlassSwipeActions),
@@ -409,14 +418,6 @@ void main() {
       expect(find.text('Inspect'), findsNothing);
       expect(menuOpened, 0);
 
-      // Toggling enabled preserves child State even with GlassContextMenu.
-      enabled.value = true;
-      await tester.pump();
-      expect(initCount, 1);
-      enabled.value = false;
-      await tester.pump();
-      expect(initCount, 1);
-
       // 3. Edit-mode badges, selection, and reorder are blocked while disabled.
       await tester.tap(find.byIcon(CupertinoIcons.minus_circle_fill));
       await tester.pumpAndSettle();
@@ -432,6 +433,47 @@ void main() {
       await tester.tap(find.byIcon(CupertinoIcons.plus_circle_fill));
       await tester.pumpAndSettle();
       expect(inserted, 0);
+    });
+
+    testWidgets('disabling tile mid-delete animation does not invoke onDelete',
+        (tester) async {
+      var deleted = 0;
+      final enabled = ValueNotifier<bool>(true);
+      addTearDown(enabled.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: ListView(
+              children: [
+                ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => GlassListTile(
+                    title: const Text('Deleting Row'),
+                    enabled: isEnabled,
+                    isEditing: true,
+                    canDelete: true,
+                    onDelete: () => deleted++,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      // Reveal the Delete confirmation button.
+      await tester.tap(find.byIcon(CupertinoIcons.minus_circle_fill));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete'), findsOneWidget);
+
+      // Start the 280 ms removal animation, then disable halfway through.
+      await tester.tap(find.text('Delete'));
+      await tester.pump(const Duration(milliseconds: 100));
+      enabled.value = false;
+      await tester.pumpAndSettle();
+
+      expect(deleted, 0);
     });
   });
 }

@@ -334,10 +334,90 @@ void main() {
         reason: 'Hover notifier must reset when disabled mid-hover.',
       );
 
-      // Re-enabling must also keep child State intact.
+      // Re-enabling under the stationary cursor keeps child State intact and
+      // immediately restores hover.
       enabled.value = true;
       await tester.pump();
       expect(initCount, 1);
+      expect(
+        isHovered.value,
+        isTrue,
+        reason: 'Re-enabling under a stationary pointer must restore hover.',
+      );
+
+      // Moving the pointer out clears hover again.
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(isHovered.value, isFalse);
+    });
+
+    testWidgets(
+        'canRequestFocus: true drives hover normally via '
+        'FocusableActionDetector', (tester) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      final enabled = ValueNotifier<bool>(true);
+      final isHovered = ValueNotifier<bool>(false);
+      addTearDown(enabled.dispose);
+      addTearDown(isHovered.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: SizedBox(
+              width: 120,
+              height: 44,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: enabled,
+                builder: (_, isEnabled, __) => GlassFocusRegion(
+                  enabled: isEnabled,
+                  canRequestFocus: true,
+                  isHoveredNotifier: isHovered,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      await mouse.moveTo(tester.getCenter(find.byType(GlassFocusRegion)));
+      await tester.pump();
+      expect(isHovered.value, isTrue);
+
+      enabled.value = false;
+      await tester.pump();
+      expect(isHovered.value, isFalse);
+
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      enabled.value = true;
+      await tester.pump();
+      await mouse.moveTo(tester.getCenter(find.byType(GlassFocusRegion)));
+      await tester.pump();
+      expect(isHovered.value, isTrue);
+    });
+
+    test('asserts when both isLink and checked are set', () {
+      expect(
+        () => GlassFocusRegion(
+          enabled: true,
+          isLink: true,
+          checked: true,
+          child: const Text('Invalid'),
+        ),
+        throwsAssertionError,
+      );
     });
   });
 }

@@ -117,7 +117,12 @@ class GlassListTile extends StatefulWidget {
     this.semanticsChecked,
     this.semanticsLink = false,
     this.semanticsMutuallyExclusive = true,
-  })  : _useOwnLayer = false,
+  })  : assert(
+          !(semanticsLink && semanticsChecked != null),
+          'GlassListTile cannot set both semanticsLink: true and a non-null '
+          'semanticsChecked value.',
+        ),
+        _useOwnLayer = false,
         _settings = null,
         _quality = null;
 
@@ -175,7 +180,12 @@ class GlassListTile extends StatefulWidget {
     this.semanticsMutuallyExclusive = true,
     LiquidGlassSettings? settings,
     GlassQuality? quality,
-  })  : _useOwnLayer = true,
+  })  : assert(
+          !(semanticsLink && semanticsChecked != null),
+          'GlassListTile cannot set both semanticsLink: true and a non-null '
+          'semanticsChecked value.',
+        ),
+        _useOwnLayer = true,
         _settings = settings,
         _quality = quality;
 
@@ -551,7 +561,7 @@ class _GlassListTileState extends State<GlassListTile>
     final controller = _ensureRemoveController();
     setState(() {
       controller.forward().then((_) {
-        if (mounted) {
+        if (mounted && widget.enabled) {
           widget.onDelete?.call();
         }
       });

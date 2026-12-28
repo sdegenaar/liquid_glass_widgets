@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -657,6 +658,65 @@ void main() {
         tester.widget<RotationTransition>(rotationFinder).turns.value,
         -0.25,
       );
+    });
+
+    testWidgets(
+        'controlled mode with onExpansionChanged: null fires zero haptics',
+        (tester) async {
+      final haptics = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add('${call.arguments}');
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final key = GlobalKey<GlassDisclosureGroupState>();
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassDisclosureGroup(
+            key: key,
+            title: const Text('Read-Only Controlled'),
+            isExpanded: false,
+            onExpansionChanged: null,
+            children: const [Text('Hidden Child')],
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Read-Only Controlled'));
+      await tester.pump();
+      key.currentState?.toggle();
+      await tester.pump();
+
+      expect(haptics, isEmpty);
+      expect(key.currentState?.isExpanded, isFalse);
+
+      // With a non-null callback in controlled mode, haptics do fire.
+      final calls = <bool>[];
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassDisclosureGroup(
+            key: key,
+            title: const Text('Read-Only Controlled'),
+            isExpanded: false,
+            onExpansionChanged: calls.add,
+            children: const [Text('Hidden Child')],
+          ),
+        ),
+      );
+      await tester.tap(find.text('Read-Only Controlled'));
+      await tester.pump();
+
+      expect(calls, equals([true]));
+      expect(haptics, hasLength(1));
     });
   });
 }

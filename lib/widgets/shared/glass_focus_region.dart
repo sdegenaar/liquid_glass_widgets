@@ -66,7 +66,11 @@ class GlassFocusRegion extends StatefulWidget {
     this.semanticOnIncrease,
     this.semanticOnDecrease,
     super.key,
-  });
+  }) : assert(
+          !(isLink && checked != null),
+          'GlassFocusRegion cannot set both isLink: true and a non-null '
+          'checked value.',
+        );
 
   /// Observe mode: paints the focus ring by listening to an external
   /// [FocusNode] without creating a [FocusableActionDetector].
@@ -255,6 +259,10 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   bool _hadRecentPointerEvent = false;
   bool _suppressRing = false;
 
+  // Tracks whether the pointer is currently inside the region so disabling and
+  // re-enabling under a stationary cursor restores hover for non-focusable regions.
+  bool _pointerInside = false;
+
   late ValueNotifier<bool> _isFocusedNotifier;
   late ValueNotifier<bool> _isHoveredNotifier;
 
@@ -356,6 +364,7 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
 
   void _configureObserveMode({required bool initial}) {
     _teardownInteractiveFocusNode();
+    _pointerInside = false;
     _syncNotifiers(initial: initial, observeMode: true);
     if (!identical(_observedNode, widget.observedFocusNode)) {
       _observedNode?.removeListener(_onObservedFocusChange);
@@ -503,8 +512,19 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
           oldWidget.canRequestFocus != widget.canRequestFocus,
     );
 
-    if ((oldWidget.enabled && !widget.enabled) ||
+    if (oldWidget.enabled != widget.enabled ||
         oldWidget.canRequestFocus != widget.canRequestFocus) {
+      _syncHover(
+        forceReset: (oldWidget.enabled && !widget.enabled) ||
+            (!oldWidget.canRequestFocus && widget.canRequestFocus),
+      );
+    }
+  }
+
+  void _syncHover({bool forceReset = false}) {
+    if (!widget.canRequestFocus) {
+      _isHoveredNotifier.value = _pointerInside && widget.enabled;
+    } else if (forceReset) {
       _isHoveredNotifier.value = false;
     }
   }
@@ -555,16 +575,21 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   /// FocusableActionDetector only reports hover while it is enabled, which it
   /// is not here, so a MouseRegion drives the hover notifier instead.
   ///
-  /// The [MouseRegion] stays mounted across `enabled` and `canRequestFocus`
-  /// transitions so [child]'s [Element] and subtree state are never unmounted.
+  /// The [MouseRegion] stays mounted and active across `enabled` and
+  /// `canRequestFocus` transitions so [child]'s [Element] and subtree state are
+  /// never unmounted and hover recovers under a stationary cursor when
+  /// re-enabled.
   Widget _withHover(Widget child) {
-    final trackHoverDirectly = widget.enabled && !widget.canRequestFocus;
     return MouseRegion(
-      opaque: trackHoverDirectly,
-      onEnter:
-          trackHoverDirectly ? (_) => _isHoveredNotifier.value = true : null,
-      onExit:
-          trackHoverDirectly ? (_) => _isHoveredNotifier.value = false : null,
+      cursor: MouseCursor.defer,
+      onEnter: (_) {
+        _pointerInside = true;
+        _syncHover();
+      },
+      onExit: (_) {
+        _pointerInside = false;
+        _syncHover();
+      },
       child: child,
     );
   }
