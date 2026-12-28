@@ -738,16 +738,19 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                 final centeredTab =
                     widget.tabPillAnchor == GlassTabPillAnchor.center;
                 // Mirrors computeLayout — an absent pill reserves nothing.
-                final maxTabW = totalW -
-                    (_pillShown ? targetH + widget.spacing : 0.0) -
-                    (extraFullW > 0 &&
-                            extraPos == GlassExtraButtonPosition.beforeSearch
-                        ? extraFullW + widget.spacing
-                        : 0.0) -
-                    (extraFullW > 0 &&
-                            extraPos == GlassExtraButtonPosition.afterSearch
-                        ? extraFullW + widget.spacing
-                        : 0.0);
+                final maxTabW = math.max(
+                  0.0,
+                  totalW -
+                      (_pillShown ? targetH + widget.spacing : 0.0) -
+                      (extraFullW > 0 &&
+                              extraPos == GlassExtraButtonPosition.beforeSearch
+                          ? extraFullW + widget.spacing
+                          : 0.0) -
+                      (extraFullW > 0 &&
+                              extraPos == GlassExtraButtonPosition.afterSearch
+                          ? extraFullW + widget.spacing
+                          : 0.0),
+                );
 
                 if (!_localPillsInitialized && !_localPillsInitScheduled) {
                   _localPillsInitScheduled = true;
@@ -1256,10 +1259,12 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
               widget.bottomAccessorySpacing
           : widget.horizontalPadding;
 
-      // Total height of the combined widget.
-      // Jumps instantly with `searching` to match `preferredSize` changes.
-      // When tabs (148), when search (134).
-      final expandedH = (searching
+      // Total height of the combined widget when the accessory is enabled vs
+      // disabled. Toggling `bottomAccessoryEnabled` animates smoothly over
+      // 300ms (matching `TabBarBottomLayout`'s AnimatedSize) and settles to
+      // `baseBarH` (zero extra height, matching `GlassTabBar.preferredSize`).
+      final baseBarH = searching ? collapsedPillH : pillH;
+      final expandedAccessoryH = (searching
               ? collapsedPillH - (pillH - collapsedPillH)
               : collapsedPillH) +
           widget.bottomAccessorySpacing +
@@ -1286,98 +1291,118 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
         placement: accessoryInline
             ? GlassTabBarAccessoryPlacement.inline
             : GlassTabBarAccessoryPlacement.expanded,
-        // Two independent TweenAnimationBuilders drive two independent axes:
+        // Independent TweenAnimationBuilders drive independent axes:
         //
-        //   accessoryT (outer): drives the CONTAINER height, accessory
-        //     left/right width, and coarse vertical position. Controlled by
-        //     `accessoryInline` — 0.0 means expanded above the pill, 1.0 means
-        //     inline beside the pill.
-        //
-        //   searchT (inner): tracks the search bar morphing. Used to compute
-        //     the live `expandedBottom` so the play pill moves down as the bar
-        //     shrinks, maintaining a perfect 6px overlap with the top of the glass.
+        //   accessoryT: drives inline-vs-expanded transition (0.0 above pill,
+        //     1.0 inline beside pill).
+        //   enabledT: smoothly animates the accessory height slot in/out over
+        //     300ms when `bottomAccessoryEnabled` toggles so there is no jump.
+        //   searchT: tracks the search bar morphing so the play pill moves down
+        //     as the bar shrinks, maintaining overlap with the glass top.
         child: TweenAnimationBuilder<double>(
           tween: Tween<double>(end: accessoryInline ? 1.0 : 0.0),
           duration: const Duration(milliseconds: 300),
           curve: Curves.easeOutCubic,
           builder: (context, accessoryT, _) {
-            // Outer container height follows the ACCESSORY state, expanding to
-            // the union of the accessory stack and the lifted bar (without
-            // adding accessoryH on top of keyboardLift when expanded).
-            final height =
-                ui.lerpDouble(expandedH, collapsedPillH, accessoryT)!;
-            final liftedBarH =
-                (searching ? collapsedPillH : pillH) + keyboardLift;
-            final effectiveHeight =
-                keyboardLift > 0 ? math.max(height, liftedBarH) : height;
-
-            // Accessory left/right: constant when expanded, narrows when inline.
-            final accessoryLeft = ui.lerpDouble(
-              widget.horizontalPadding,
-              inlineAccessoryLeft,
-              accessoryT,
-            )!;
-            final accessoryRight = ui.lerpDouble(
-              widget.horizontalPadding,
-              inlineAccessoryRight,
-              accessoryT,
-            )!;
-
-            return SizedBox(
-              height: effectiveHeight,
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  // ── Accessory: position/width driven by accessoryT AND searchT.
-                  TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: searching ? 1.0 : 0.0),
-                    duration: const Duration(milliseconds: 200),
-                    curve: Curves.easeOut,
-                    builder: (context, searchT, _) {
-                      // Move down by 14px (= pillH - collapsedPillH) when searching
-                      final expandedBottom = ui.lerpDouble(
-                        collapsedPillH + widget.bottomAccessorySpacing,
-                        collapsedPillH +
-                            widget.bottomAccessorySpacing -
-                            (pillH - collapsedPillH),
-                        searchT,
-                      )!;
-
-                      return Positioned(
-                        left: accessoryLeft,
-                        right: accessoryRight,
-                        bottom: ui.lerpDouble(
-                          expandedBottom,
-                          (collapsedPillH - accessoryH) / 2,
-                          accessoryT,
-                        )!,
-                        height: accessoryH,
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOut,
-                          opacity: widget.bottomAccessoryEnabled ? 1.0 : 0.0,
-                          // The accessory overlaps the pill's top edge, so
-                          // glass in it stays out of the bar's group.
-                          child: GlassBackdropGroup(
-                            enabled: false,
-                            child: widget.bottomAccessory!,
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-
-                  // ── Glass pill: anchored to bottom. Its height is managed
-                  //    internally by the animH TweenAnimationBuilder inside
-                  //    barContent (searching → searchBarHeight morph). ────────
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: innerBarContent,
-                  ),
-                ],
+            return TweenAnimationBuilder<double>(
+              tween: Tween<double>(
+                end: widget.bottomAccessoryEnabled ? 1.0 : 0.0,
               ),
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              builder: (context, enabledT, _) {
+                // Outer container height follows both the ACCESSORY placement
+                // and its enabled state, expanding to the union of the
+                // accessory stack and the lifted bar (without adding accessoryH
+                // on top of keyboardLift when expanded).
+                final expandedH =
+                    ui.lerpDouble(baseBarH, expandedAccessoryH, enabledT)!;
+                final height =
+                    ui.lerpDouble(expandedH, collapsedPillH, accessoryT)!;
+                final liftedBarH = baseBarH + keyboardLift;
+                final effectiveHeight =
+                    keyboardLift > 0 ? math.max(height, liftedBarH) : height;
+
+                // Accessory left/right: constant when expanded, narrows when inline.
+                final accessoryLeft = ui.lerpDouble(
+                  widget.horizontalPadding,
+                  inlineAccessoryLeft,
+                  accessoryT,
+                )!;
+                final accessoryRight = ui.lerpDouble(
+                  widget.horizontalPadding,
+                  inlineAccessoryRight,
+                  accessoryT,
+                )!;
+
+                return SizedBox(
+                  height: effectiveHeight,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      // ── Accessory: position/width driven by accessoryT AND searchT.
+                      TweenAnimationBuilder<double>(
+                        tween: Tween<double>(end: searching ? 1.0 : 0.0),
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        builder: (context, searchT, _) {
+                          // Move down by 14px (= pillH - collapsedPillH) when searching
+                          final expandedBottom = ui.lerpDouble(
+                            collapsedPillH + widget.bottomAccessorySpacing,
+                            collapsedPillH +
+                                widget.bottomAccessorySpacing -
+                                (pillH - collapsedPillH),
+                            searchT,
+                          )!;
+
+                          return Positioned(
+                            left: accessoryLeft,
+                            right: accessoryRight,
+                            bottom: ui.lerpDouble(
+                              expandedBottom,
+                              (collapsedPillH - accessoryH) / 2,
+                              accessoryT,
+                            )!,
+                            height: accessoryH,
+                            child: IgnorePointer(
+                              ignoring: !widget.bottomAccessoryEnabled,
+                              child: ExcludeFocus(
+                                excluding: !widget.bottomAccessoryEnabled,
+                                child: ExcludeSemantics(
+                                  excluding: !widget.bottomAccessoryEnabled,
+                                  child: AnimatedOpacity(
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOut,
+                                    opacity: widget.bottomAccessoryEnabled
+                                        ? 1.0
+                                        : 0.0,
+                                    // The accessory overlaps the pill's top edge, so
+                                    // glass in it stays out of the bar's group.
+                                    child: GlassBackdropGroup(
+                                      enabled: false,
+                                      child: widget.bottomAccessory!,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+
+                      // ── Glass pill: anchored to bottom. Its height is managed
+                      //    internally by the animH TweenAnimationBuilder inside
+                      //    barContent (searching → searchBarHeight morph). ────────
+                      Positioned(
+                        bottom: 0,
+                        left: 0,
+                        right: 0,
+                        child: innerBarContent,
+                      ),
+                    ],
+                  ),
+                );
+              },
             );
           },
         ),

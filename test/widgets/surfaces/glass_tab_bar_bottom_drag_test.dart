@@ -8,6 +8,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/utils/draggable_indicator_physics.dart';
 
 import '../../shared/test_helpers.dart';
 
@@ -454,5 +455,102 @@ void main() {
         expect(idx, inInclusiveRange(0, 2));
       }
     });
+
+    testWidgets('1-tab GlassTabBar.bottom drag does not throw NaN',
+        (tester) async {
+      expect(DraggableIndicatorPhysics.computeAlignment(0, 1), 0.0);
+
+      final changes = <int>[];
+      await tester.pumpWidget(
+        createTestApp(
+          child: GlassTabBar.bottom(
+            tabs: const [
+              GlassTab(label: 'Solo', icon: Icon(CupertinoIcons.home)),
+            ],
+            selectedIndex: 0,
+            onTabSelected: changes.add,
+            maskingQuality: MaskingQuality.off,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(find.byType(GlassTabBar));
+      await tester.dragFrom(rect.center, const Offset(80, 0));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      for (final idx in changes) {
+        expect(idx, 0);
+      }
+
+      // Also verify mid-drag cancel on a 1-tab bar stays clean.
+      final gesture = await tester.startGesture(rect.center);
+      await tester.pump();
+      await gesture.moveBy(const Offset(-40, 0));
+      await tester.pump();
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'shrinking tabs mid-touch on horizontal bar with platformViewBackdrop '
+      'does not deliver out-of-bounds or negative RTL index',
+      (tester) async {
+        for (final direction in [TextDirection.ltr, TextDirection.rtl]) {
+          final changes = <int>[];
+          var tabCount = 4;
+          late StateSetter updateHost;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Directionality(
+                textDirection: direction,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    updateHost = setState;
+                    return GlassTabBar.bottom(
+                      tabs: List.generate(
+                        tabCount,
+                        (i) => GlassTab(
+                          label: 'Tab $i',
+                          icon: const Icon(CupertinoIcons.star),
+                        ),
+                      ),
+                      selectedIndex: 0,
+                      onTabSelected: changes.add,
+                      platformViewBackdrop: true,
+                      maskingQuality: MaskingQuality.off,
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final rect = tester.getRect(find.byType(GlassTabBar));
+          // Press on the last physical slot (index 3).
+          final gesture = await tester.startGesture(
+            Offset(rect.right - 25, rect.center.dy),
+          );
+          await tester.pump();
+
+          // Shrink tabs while finger is still held down.
+          updateHost(() => tabCount = 2);
+          await tester.pump();
+
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          for (final idx in changes) {
+            expect(idx, inInclusiveRange(0, 1));
+          }
+        }
+      },
+    );
   });
 }

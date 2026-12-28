@@ -1905,4 +1905,308 @@ void main() {
       );
     });
   });
+
+  group('Narrow center-anchor, collapsed focus & disabled accessory', () {
+    testWidgets(
+      'GlassTabBar.searchable and .minimizable with tabPillAnchor.center do not throw at narrow width',
+      (tester) async {
+        for (final isSearchActive in [false, true]) {
+          for (final width in [160.0, 100.0]) {
+            await tester.pumpWidget(
+              createTestApp(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: SizedBox(
+                    width: width,
+                    child: GlassTabBar.searchable(
+                      tabs: _testTabs,
+                      selectedIndex: 0,
+                      onTabSelected: (_) {},
+                      isSearchActive: isSearchActive,
+                      tabPillAnchor: GlassTabPillAnchor.center,
+                      extraButton: GlassTabBarExtraButton(
+                        icon: const Icon(CupertinoIcons.add),
+                        onTap: () {},
+                        label: 'Add',
+                      ),
+                      maskingQuality: MaskingQuality.off,
+                      searchConfig: GlassSearchBarConfig(
+                        onSearchToggle: (_) {},
+                        autoFocusOnExpand: false,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull);
+          }
+        }
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: SizedBox(
+                width: 100,
+                child: GlassTabBar.minimizable(
+                  tabs: _testTabs,
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                  tabPillAnchor: GlassTabPillAnchor.center,
+                  trailingButton: GlassTabBarTrailingButton(
+                    icon: const Icon(CupertinoIcons.add),
+                    onTap: () {},
+                  ),
+                  maskingQuality: MaskingQuality.off,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'collapsed SearchPill excludes invisible CupertinoTextField from keyboard focus',
+      (tester) async {
+        final searchFocus = FocusNode();
+        final otherFocus = FocusNode();
+        addTearDown(searchFocus.dispose);
+        addTearDown(otherFocus.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Column(
+              children: [
+                Focus(
+                  focusNode: otherFocus,
+                  child: const SizedBox(width: 40, height: 40),
+                ),
+                const Spacer(),
+                GlassTabBar.searchable(
+                  tabs: _testTabs,
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                  isSearchActive: false,
+                  maskingQuality: MaskingQuality.off,
+                  searchConfig: GlassSearchBarConfig(
+                    focusNode: searchFocus,
+                    onSearchToggle: (_) {},
+                    autoFocusOnExpand: false,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.ancestor(
+            of: find.byType(CupertinoTextField),
+            matching: find.byWidgetPredicate(
+              (w) => w is ExcludeFocus && w.excluding,
+            ),
+          ),
+          findsWidgets,
+        );
+
+        otherFocus.requestFocus();
+        await tester.pump();
+        expect(otherFocus.hasFocus, isTrue);
+
+        // Traverse forward across the focus tree: the hidden text field must
+        // never acquire focus while collapsed.
+        for (var i = 0; i < 10; i++) {
+          FocusManager.instance.primaryFocus?.nextFocus();
+          await tester.pump();
+          expect(searchFocus.hasFocus, isFalse);
+        }
+      },
+    );
+
+    testWidgets(
+      'mini-mode (expandWhenActive: false) with isSearchActive: true keeps '
+      'invisible CupertinoTextField excluded from focus and semantics',
+      (tester) async {
+        final searchFocus = FocusNode();
+        final otherFocus = FocusNode();
+        addTearDown(searchFocus.dispose);
+        addTearDown(otherFocus.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Column(
+              children: [
+                Focus(
+                  focusNode: otherFocus,
+                  child: const SizedBox(width: 40, height: 40),
+                ),
+                const Spacer(),
+                GlassTabBar.searchable(
+                  tabs: _testTabs,
+                  selectedIndex: 0,
+                  onTabSelected: (_) {},
+                  isSearchActive: true,
+                  maskingQuality: MaskingQuality.off,
+                  searchConfig: GlassSearchBarConfig(
+                    focusNode: searchFocus,
+                    expandWhenActive: false,
+                    onSearchToggle: (_) {},
+                    autoFocusOnExpand: false,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.ancestor(
+            of: find.byType(CupertinoTextField),
+            matching: find.byWidgetPredicate(
+              (w) => w is ExcludeFocus && w.excluding,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.ancestor(
+            of: find.byType(CupertinoTextField),
+            matching: find.byWidgetPredicate(
+              (w) => w is ExcludeSemantics && w.excluding,
+            ),
+          ),
+          findsWidgets,
+        );
+
+        otherFocus.requestFocus();
+        await tester.pump();
+        expect(otherFocus.hasFocus, isTrue);
+
+        for (var i = 0; i < 10; i++) {
+          FocusManager.instance.primaryFocus?.nextFocus();
+          await tester.pump();
+          expect(searchFocus.hasFocus, isFalse);
+        }
+      },
+    );
+
+    testWidgets(
+      'bottomAccessoryEnabled animates height smoothly and settles to zero '
+      'extra height while ignoring taps and focus when false',
+      (tester) async {
+        var accessoryTaps = 0;
+        var accessoryEnabled = true;
+        late StateSetter updateHost;
+        const barHeight = 62.0;
+        const verticalPadding = 20.0;
+        const accessoryHeight = 48.0;
+        const accessorySpacing = 8.0;
+        final accessoryFocus = FocusNode();
+        addTearDown(accessoryFocus.dispose);
+
+        GlassTabBar buildTabBar() => GlassTabBar.searchable(
+              tabs: _testTabs,
+              selectedIndex: 0,
+              onTabSelected: (_) {},
+              barHeight: barHeight,
+              verticalPadding: verticalPadding,
+              bottomAccessoryHeight: accessoryHeight,
+              bottomAccessorySpacing: accessorySpacing,
+              bottomAccessoryEnabled: accessoryEnabled,
+              bottomAccessory: Focus(
+                focusNode: accessoryFocus,
+                child: GestureDetector(
+                  key: const ValueKey('disabled-accessory'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => accessoryTaps++,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              maskingQuality: MaskingQuality.off,
+              searchConfig: GlassSearchBarConfig(
+                onSearchToggle: (_) {},
+                autoFocusOnExpand: false,
+              ),
+            );
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  updateHost = setState;
+                  return buildTabBar();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final enabledHeight = tester.getSize(find.byType(GlassTabBar)).height;
+        const baseBarHeight = barHeight + verticalPadding * 2;
+        expect(enabledHeight, greaterThan(baseBarHeight));
+
+        // Toggle off: height should animate smoothly rather than snap in 1 frame.
+        updateHost(() => accessoryEnabled = false);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        final midHeight = tester.getSize(find.byType(GlassTabBar)).height;
+        expect(midHeight, lessThan(enabledHeight));
+        expect(midHeight, greaterThan(baseBarHeight));
+
+        await tester.pumpAndSettle();
+
+        final bar = tester.widget<GlassTabBar>(find.byType(GlassTabBar));
+        final settledHeight = tester.getSize(find.byType(GlassTabBar)).height;
+        expect(settledHeight, equals(bar.preferredSize.height));
+        expect(settledHeight, equals(baseBarHeight));
+
+        // Verify the hidden accessory is excluded from hit testing, focus, and
+        // semantics.
+        final accessoryFinder =
+            find.byKey(const ValueKey('disabled-accessory'));
+        expect(
+          find.ancestor(
+            of: accessoryFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is IgnorePointer && w.ignoring,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.ancestor(
+            of: accessoryFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is ExcludeFocus && w.excluding,
+            ),
+          ),
+          findsWidgets,
+        );
+        expect(
+          find.ancestor(
+            of: accessoryFinder,
+            matching: find.byWidgetPredicate(
+              (w) => w is ExcludeSemantics && w.excluding,
+            ),
+          ),
+          findsWidgets,
+        );
+
+        await tester.tap(accessoryFinder, warnIfMissed: false);
+        await tester.pump();
+        expect(accessoryTaps, 0);
+        expect(accessoryFocus.hasFocus, isFalse);
+      },
+    );
+  });
 }
