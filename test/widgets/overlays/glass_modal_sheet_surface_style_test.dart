@@ -87,6 +87,138 @@ void main() {
       await tester.pumpAndSettle();
       expect(_fillColor(tester), _defaultLight);
     });
+
+    testWidgets('a fast drag fades the fill and glass in opposite directions',
+        (tester) async {
+      _phone(tester);
+      await tester.pumpWidget(_app(GlassModalSheet(
+        detents: _twoStop,
+        halfSize: 0.5,
+        fullSize: 0.9,
+        maintainContentGlass: false,
+        child: _content(),
+      )));
+      await tester.pumpAndSettle();
+
+      double blur() => tester
+          .widget<AdaptiveGlass>(find
+              .ancestor(
+                of: find.byKey(_fill),
+                matching: find.byType(AdaptiveGlass),
+              )
+              .first)
+          .settings
+          .blur;
+      final initialBlur = blur();
+      expect(initialBlur, greaterThan(0));
+      final gesture = await tester.startGesture(
+        _frame(tester).topCenter + const Offset(0, 12),
+      );
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -310));
+      await tester.pump();
+      expect(_fillColor(tester).a, 0);
+      expect(blur(), initialBlur);
+
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_fillColor(tester).a, closeTo(0.5, 0.01));
+      expect(blur(), closeTo(initialBlur / 2, 0.1));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_fillColor(tester), _defaultLight);
+      expect(blur(), 0);
+
+      await gesture.moveBy(const Offset(0, 320));
+      await tester.pump();
+      expect(_fillColor(tester), _defaultLight);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_fillColor(tester).a, closeTo(0.5, 0.01));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_fillColor(tester).a, 0);
+      expect(blur(), initialBlur);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('crossing back mid-fade reverses from the current opacity',
+        (tester) async {
+      _phone(tester);
+      final controller = GlassModalSheetController();
+      await tester.pumpWidget(_app(GlassModalSheet(
+        controller: controller,
+        halfSize: 0.5,
+        fullSize: 0.9,
+        fillThreshold: 0.75,
+        child: _content(),
+      )));
+      await tester.pumpAndSettle();
+      controller.value = 0.79;
+      await tester.pumpAndSettle();
+      expect(_fillColor(tester).a, 0);
+
+      controller.value = 0.81;
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      final halfway = _fillColor(tester).a;
+      expect(halfway, closeTo(0.5, 0.01));
+
+      controller.value = 0.79;
+      await tester.pump();
+      expect(_fillColor(tester).a, halfway);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(_fillColor(tester).a, inExclusiveRange(0.0, halfway));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(_fillColor(tester).a, 0);
+    });
+
+    testWidgets('explicit gradual fill stays tied to drag distance',
+        (tester) async {
+      _phone(tester);
+      final controller = GlassModalSheetController();
+      await tester.pumpWidget(_app(GlassModalSheet(
+        controller: controller,
+        halfSize: 0.5,
+        fullSize: 0.9,
+        fillTransition: GlassFillTransition.gradual,
+        child: _content(),
+      )));
+      await tester.pumpAndSettle();
+      controller.value = 0.81;
+      await tester.pump();
+      final partial = _fillColor(tester).a;
+      expect(partial, inExclusiveRange(0.0, 1.0));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(_fillColor(tester).a, partial);
+    });
+
+    testWidgets('initial and non-animated snaps apply the fill immediately',
+        (tester) async {
+      _phone(tester);
+      final controller = GlassModalSheetController();
+      await tester.pumpWidget(_app(GlassModalSheet(
+        controller: controller,
+        initialState: GlassSheetState.full,
+        child: _content(),
+      )));
+      await tester.pump();
+      expect(_fillColor(tester), _defaultLight);
+      controller.snapToState(GlassSheetState.half, animate: false);
+      await tester.pump();
+      expect(_fillColor(tester).a, 0);
+    });
+
+    testWidgets('reduced motion skips the timed fill', (tester) async {
+      _phone(tester);
+      final controller = GlassModalSheetController();
+      await tester.pumpWidget(_app(MediaQuery(
+        data: const MediaQueryData(size: _screen, disableAnimations: true),
+        child: GlassModalSheet(controller: controller, child: _content()),
+      )));
+      await tester.pumpAndSettle();
+      controller.value = 0.9;
+      await tester.pump();
+      expect(_fillColor(tester), _defaultLight);
+    });
   });
 
   group('solid fitted sheet', () {

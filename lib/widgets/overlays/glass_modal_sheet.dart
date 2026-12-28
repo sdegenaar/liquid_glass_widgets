@@ -140,7 +140,7 @@ class GlassModalSheet extends StatefulWidget {
   /// If provided, the sheet will morph from this width to full width.
   final double? peekWidth;
 
-  /// Color/Saturation transition mode when expanding to full state.
+  /// How the background changes at [fillThreshold]. Defaults to a 200 ms fade.
   final GlassFillTransition fillTransition;
 
   /// Threshold (0.0 - 1.0) at which the sheet starts turning into a solid color.
@@ -377,7 +377,7 @@ class GlassModalSheet extends StatefulWidget {
     this.onStateChanged,
     this.mode = GlassSheetMode.dismissible,
     this.peekSize = 90.0,
-    this.fillTransition = GlassFillTransition.instant,
+    this.fillTransition = GlassFillTransition.fade,
     this.showDragIndicator = true,
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,
@@ -541,7 +541,7 @@ class GlassModalSheet extends StatefulWidget {
     LiquidGlassSettings? fullSettings,
     double stretch = 0.5,
     GlassModalSheetController? controller,
-    GlassFillTransition fillTransition = GlassFillTransition.instant,
+    GlassFillTransition fillTransition = GlassFillTransition.fade,
     bool showDragIndicator = true,
     Color? dragIndicatorColor,
     String? dragIndicatorSemanticLabel,

@@ -245,7 +245,7 @@ Configure the realism of the glass and how it turns into a solid color.
 | `expandedColor` | `Color?` | `null` | Solid background color used in Full state when opaque, and at every detent when `surfaceStyle` is `solid`. Defaults to `#F2F2F7` (white in `GlassStyle.classic`). |
 | `expandedDarkColor` | `Color?` | `null` | `expandedColor` in dark mode. Defaults to `expandedColor`, then `#1C1C1E`. |
 | `fillThreshold` | `double` | `0.60` | At what point (0 to 1) the glass starts turning into a solid color. |
-| `fillTransition` | `GlassFillTransition` | `instant` | `gradual`: fades smoothly into color. `instant`: snaps to color. |
+| `fillTransition` | `GlassFillTransition` | `fade` | `fade` takes 200 ms, `gradual` follows drag distance, and `instant` switches immediately. |
 | `forceSpecularRim` | `bool` | `false` | **Critical for Web/Skia**: Forces the shiny edge highlight. |
 
 ### Per-State Overrides
@@ -328,6 +328,7 @@ Every frame, `_calculateMetrics` computes the visual state based on `_currentPos
 This applies to the default `surfaceStyle: GlassSurfaceStyle.glass`. A `solid` sheet skips it: its fill is opaque in `expandedColor` at every position, and its glass effects are set to zero under the fill, so the premium renderer skips its glass pass.
 - **Below Half**: Lerps between `peekSettings` and `halfSettings`.
 - **Above Half**: 
+  - With `GlassFillTransition.fade` (default), crossing `fillThreshold` starts a 200 ms ease-in-out fade. Crossing back reverses the fade from its current opacity. Reduce Motion skips the fade.
   - If `GlassFillTransition.gradual`: Opacity follows a `Curves.easeInOutCubic` curve starting at `fillThreshold`.
   - If `GlassFillTransition.instant`: Opacity snaps from 0.0 to 1.0 at exactly `fillThreshold`.
 - **Plateau Effect**: A small `0.04` plateau is added to the fade range to prevent "flickering" near the threshold.
@@ -508,6 +509,7 @@ The `GlassModalSheetController` provides imperative control over the sheet's sta
 - `premium`: High-fidelity multi-pass Impeller pipeline (default on `GlassStyle.ios27` / `ios26`).
 
 ### GlassFillTransition
+- `fade` (default) blends the glass and expanded color over 200 ms in either direction, even during a fast swipe.
 - `instant`: Background color snaps to `expandedColor` at the `fillThreshold`.
 - `gradual`: Background color lerps from transparent to `expandedColor` as you pull up.
 

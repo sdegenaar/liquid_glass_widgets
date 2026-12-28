@@ -16,6 +16,7 @@ class _SheetLayout extends StatelessWidget {
   final double bottomRadius;
   final double colorOpacity;
   final double glassOpacity;
+  final bool timedFill;
   final Color effectiveExpandedColor;
   final LiquidGlassSettings effectiveSettings;
   final LiquidGlassSettings fadedSettings;
@@ -79,6 +80,7 @@ class _SheetLayout extends StatelessWidget {
     required this.bottomRadius,
     required this.colorOpacity,
     required this.glassOpacity,
+    required this.timedFill,
     required this.effectiveExpandedColor,
     required this.effectiveSettings,
     required this.fadedSettings,
@@ -177,21 +179,23 @@ class _SheetLayout extends StatelessWidget {
             final currentTopRadius = topRadius;
             final currentBottomRadius = bottomRadius;
 
-            // Content settings: vibrant glass settings when maintainContentGlass
-            // is true and the sheet is nearly full.
-            final contentSettings =
-                (maintainContentGlass && expandProgressValue > 0.9)
-                    ? (fullStateContentSettings ??
-                        (style == GlassStyle.classic
-                            ? pulsedSettings.copyWith(
-                                lightIntensity: pulsedSettings.lightIntensity
-                                    .clamp(0.4, 1.0),
-                                saturation:
-                                    pulsedSettings.saturation.clamp(1.5, 3.0),
-                                blur: pulsedSettings.blur.clamp(15.0, 40.0),
-                              )
-                            : pulsedSettings))
-                    : pulsedSettings;
+            // A quick swipe can reach full before the fill has faded in.
+            // Keep the surface on its fade curve while the content switches
+            // independently to its full-state settings below.
+            final contentSettings = (!timedFill &&
+                    maintainContentGlass &&
+                    expandProgressValue > 0.9)
+                ? (fullStateContentSettings ??
+                    (style == GlassStyle.classic
+                        ? pulsedSettings.copyWith(
+                            lightIntensity:
+                                pulsedSettings.lightIntensity.clamp(0.4, 1.0),
+                            saturation:
+                                pulsedSettings.saturation.clamp(1.5, 3.0),
+                            blur: pulsedSettings.blur.clamp(15.0, 40.0),
+                          )
+                        : pulsedSettings))
+                : pulsedSettings;
 
             // Compute dynamic glass visibility for current expansion state.
             final bool isFullyExpanded = expandProgressValue > 0.98;
@@ -202,7 +206,9 @@ class _SheetLayout extends StatelessWidget {
             // surface opaque and just slides it off the bottom (only the
             // background dim fades). See discussions #130 / #156.
             final double glassVisibility =
-                isFullyExpanded ? (maintainContentGlass ? 1.0 : 0.0) : 1.0;
+                isFullyExpanded && !maintainContentGlass && !timedFill
+                    ? 0.0
+                    : 1.0;
 
             // Fade glass uniformly via settings rather than an Opacity widget.
             final currentSettings = contentSettings.copyWith(
@@ -1105,7 +1111,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// an iOS PlatformView. Forwarded to the sheet's [AdaptiveGlass].
   final bool platformViewBackdrop;
 
-  /// Color/Saturation transition mode when expanding to full.
+  /// How the background changes at [fillThreshold]. Defaults to a 200 ms fade.
   final GlassFillTransition fillTransition;
 
   /// Scale factor applied during interaction for tactile feedback. Default: 1.01.
@@ -1285,7 +1291,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.minDetentResistance,
     this.snapThreshold = 0.4,
     this.velocityThreshold = 700.0,
-    this.fillTransition = GlassFillTransition.gradual,
+    this.fillTransition = GlassFillTransition.fade,
     this.showDragIndicator = true,
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,

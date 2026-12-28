@@ -195,11 +195,15 @@ GlassVerticalBarData? _sheetVerticalBar({
 /// Controls how the sheet transitions from its glass look to a solid color
 /// as it expands toward [GlassSheetState.full].
 enum GlassFillTransition {
-  /// Gradual transition through gradient (current behavior)
+  /// Follow the drag distance from the fill threshold toward full.
   gradual,
 
-  /// Instant color change after reaching threshold
+  /// Switch immediately at the fill threshold.
   instant,
+
+  /// Fade between glass and color over 200 ms when crossing the threshold.
+  /// Reversing the drag reverses the fade from its current opacity.
+  fade,
 }
 
 // ===========================================================================

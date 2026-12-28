@@ -5,6 +5,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // ── Animation Controllers ─────────────────────────────────────────────────
   late AnimationController _animationController;
   late AnimationController _saturationController;
+  late final AnimationController _fillController;
+  bool _disableAnimations = false;
   late CurvedAnimation _saturationAnimation;
   late final Listenable _sheetAnimation;
   final GlobalKey _focusBridgeKey = GlobalKey();
@@ -130,8 +132,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     );
     _saturationAnimation =
         CurvedAnimation(parent: _saturationController, curve: Curves.easeOut);
-    _sheetAnimation =
-        Listenable.merge([_animationController, _saturationController]);
+    _fillController = AnimationController(
+      duration: const Duration(milliseconds: 200),
+      vsync: this,
+    );
+    _sheetAnimation = Listenable.merge([
+      _animationController,
+      _saturationController,
+      _fillController,
+    ]);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -155,6 +164,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _measuredGeometry = _buildGeometry();
       if (_measuredGeometry.fitsContent) _scheduleFitSettle();
     }
+    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _updateFill();
     if (_geometry.fitsContent) {
       // A fitted detent is a height in pixels, so its position moves with the
       // layout size. It re-settles once the content is measured at that size.
@@ -199,6 +210,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _fitted.pointer = null;
     }
 
+    _updateFill();
+
     // Hot Reload reaction: if dimensions changed, force position recalculation
     if (oldGeometry.halfSize != _geometry.halfSize ||
         oldGeometry.fullSize != _geometry.fullSize ||
@@ -224,6 +237,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     widget.controller?._detach(this);
     _animationController.removeListener(_onPositionTick);
     _animationController.dispose();
+    _fillController.dispose();
     _progressNotifier.dispose();
     _saturationAnimation.dispose();
     _saturationController.dispose();
@@ -444,6 +458,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       if (_fitted.heldGeometry != null) slide.then((_) => _finishFittedSlide());
     } else {
       _animationController.value = targetPosition;
+      _updateFill(animate: false);
     }
 
     // Compare against `_settledState`, not `_currentState` — see the
@@ -487,7 +502,39 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// sheet actually stopped.
   void _onPositionTick() {
     _currentPosition = _animationController.value;
+    _updateFill();
     _progressNotifier.notify();
+  }
+
+  bool get _usesTimedFill =>
+      widget.fillTransition == GlassFillTransition.fade &&
+      widget.surfaceStyle == GlassSurfaceStyle.glass &&
+      widget.fullSettings == null &&
+      _geometry.enableFull;
+
+  void _updateFill({bool animate = true}) {
+    if (!_usesTimedFill) {
+      if (!_fillController.isDismissed) _fillController.reset();
+      return;
+    }
+
+    // A large-only sheet slides off screen with its full surface intact.
+    final largeOnly = !_geometry.enablePeek && !_geometry.enableHalf;
+    final opaque = largeOnly || _expandProgress >= widget.fillThreshold;
+    if (!animate || _disableAnimations || largeOnly) {
+      final target = opaque ? 1.0 : 0.0;
+      if (_fillController.isAnimating || _fillController.value != target) {
+        _fillController.value = target;
+      }
+    } else if (opaque != _fillController.status.isForwardOrCompleted) {
+      // Start only on a crossing. Reversing the same timeline keeps both
+      // opacity and the remaining duration continuous during a quick drag.
+      if (opaque) {
+        _fillController.forward();
+      } else {
+        _fillController.reverse();
+      }
+    }
   }
 
   void _jumpTo(double value) {
@@ -994,7 +1041,6 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     late double bottomRadius;
     late double hPad;
     late double colorOpacity;
-    late double glassOpacity;
 
     // Ideal target visual height of the window
     final targetVisualHeight = (resizing ? livePosition : pos) * mqHeight;
@@ -1029,7 +1075,6 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       final peekSolid = isSolid(sPeek) ? 1.0 : 0.0;
       final halfSolid = isSolid(sHalf) ? 1.0 : 0.0;
       colorOpacity = peekSolid + (halfSolid - peekSolid) * tProgress;
-      glassOpacity = 1.0 - colorOpacity;
     } else {
       final range = fullPos - halfPos;
       // A fitted sheet has no half-to-full range; it keeps the half look.
@@ -1060,9 +1105,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         } else if (isSolid(baseSettings)) {
           colorOpacity = 1.0;
         } else {
-          final fadeRange = (1.0 - widget.fillThreshold).clamp(0.01, 1.0);
           switch (widget.fillTransition) {
+            case GlassFillTransition.fade:
+              // Applied below so a fast return past half can finish fading.
+              colorOpacity = 0.0;
+              break;
             case GlassFillTransition.gradual:
+              final fadeRange = (1.0 - widget.fillThreshold).clamp(0.01, 1.0);
               const plateau = 0.04;
               final rawT =
                   ((tProgress - widget.fillThreshold) / (fadeRange - plateau))
@@ -1075,14 +1124,17 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           }
         }
       }
-      glassOpacity = 1.0 - colorOpacity;
+    }
+
+    if (_usesTimedFill) {
+      final fade = Curves.easeInOut.transform(_fillController.value);
+      colorOpacity = lerpDouble(colorOpacity, 1.0, fade)!;
     }
 
     // A solid sheet is opaque everywhere, in the one expanded colour. The
     // settings above still go to the glass controls inside it.
     if (widget.surfaceStyle == GlassSurfaceStyle.solid) {
       colorOpacity = 1.0;
-      glassOpacity = 0.0;
       currentExpandedColor = effectiveExpandedColor;
     }
 
@@ -1257,7 +1309,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       bottomRadius: bottomRadius,
       hPad: hPad,
       colorOpacity: colorOpacity,
-      glassOpacity: glassOpacity,
+      glassOpacity: 1.0 - colorOpacity,
       effectiveSettings: effectiveSettings,
       interactionScale: effectiveInteractionScale,
       interactionStretch: effectiveInteractionStretch,
@@ -1480,6 +1532,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           dragIndicatorTopPadding: widget.dragIndicatorTopPadding,
           colorOpacity: metrics.colorOpacity,
           glassOpacity: metrics.glassOpacity,
+          timedFill: _usesTimedFill,
           effectiveExpandedColor: metrics.effectiveExpandedColor,
           effectiveSettings: metrics.effectiveSettings,
           fadedSettings: fadedSettings,
