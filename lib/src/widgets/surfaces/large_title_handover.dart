@@ -1,5 +1,5 @@
-import 'package:flutter/foundation.dart' show VoidCallback;
-import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/widgets.dart';
 
 /// The [GlassLargeTitleController.collapseProgress] at or above which the
 /// navigation title hands over from the large title to the inline bar title
@@ -188,4 +188,93 @@ void disposeLargeTitleHandoverState(Object controller) {
   _attachedTitlesState[controller] = null;
   _attachmentListenersState[controller] = null;
   _resetEpochState[controller] = null;
+}
+
+/// Internal builder that rebuilds whenever a [GlassLargeTitleController]
+/// notifies scroll/search listeners OR its [GlassLargeTitle] attachment/reset
+/// state changes.
+///
+/// Attachment and reset callbacks often fire during `initState`, `deactivate`,
+/// or `finalizeTree` (`persistentCallbacks` / `midFrameMicrotasks`). In those
+/// phases the rebuild is coalesced into a single post-frame callback rather
+/// than calling `setState` during build. Accepting a nullable [controller]
+/// lets callers such as [GlassScaffold] keep the element tree stable across
+/// `null ↔ non-null` posture transitions without remounting [child].
+class LargeTitleChromeBuilder extends StatefulWidget {
+  /// Creates a builder subscribed to [controller] when non-null.
+  const LargeTitleChromeBuilder({
+    super.key,
+    required this.controller,
+    required this.builder,
+    this.child,
+  });
+
+  /// The [GlassLargeTitleController] to observe, or `null` when none is active.
+  final Listenable? controller;
+
+  /// Called on build and whenever [controller] notifies or attachment changes.
+  final TransitionBuilder builder;
+
+  /// Optional static child forwarded to [builder].
+  final Widget? child;
+
+  @override
+  State<LargeTitleChromeBuilder> createState() =>
+      _LargeTitleChromeBuilderState();
+}
+
+class _LargeTitleChromeBuilderState extends State<LargeTitleChromeBuilder> {
+  bool _rebuildScheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _subscribe(widget.controller);
+  }
+
+  @override
+  void didUpdateWidget(LargeTitleChromeBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      _unsubscribe(oldWidget.controller);
+      _subscribe(widget.controller);
+    }
+  }
+
+  @override
+  void dispose() {
+    _unsubscribe(widget.controller);
+    super.dispose();
+  }
+
+  void _subscribe(Listenable? controller) {
+    if (controller == null) return;
+    controller.addListener(_onSignal);
+    addLargeTitleAttachmentListener(controller, _onSignal);
+  }
+
+  void _unsubscribe(Listenable? controller) {
+    if (controller == null) return;
+    controller.removeListener(_onSignal);
+    removeLargeTitleAttachmentListener(controller, _onSignal);
+  }
+
+  void _onSignal() {
+    if (!mounted) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_rebuildScheduled) return;
+      _rebuildScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _rebuildScheduled = false;
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, widget.child);
 }

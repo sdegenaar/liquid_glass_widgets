@@ -1,6 +1,7 @@
 import 'dart:ui' show DisplayFeature, DisplayFeatureState, DisplayFeatureType;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -1043,6 +1044,38 @@ void main() {
       expect(pinned(tester, CupertinoIcons.pencil).dx, lessThan(466 / 2));
     });
 
+    RenderProxyBox findRowGate(WidgetTester tester, Finder descendant) {
+      RenderObject? current = tester.renderObject(descendant);
+      while (current != null) {
+        if (current.runtimeType.toString() ==
+            '_RenderVerticalBarTitleRowGate') {
+          return current as RenderProxyBox;
+        }
+        current = current.parent;
+      }
+      fail(
+        'Expected an ancestor _RenderVerticalBarTitleRowGate for $descendant',
+      );
+    }
+
+    double rowGateDouble(WidgetTester tester, Finder descendant, String name) {
+      final gate = findRowGate(tester, descendant);
+      final prop = gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == name);
+      return prop.value! as double;
+    }
+
+    bool rowGateFlag(WidgetTester tester, Finder descendant, String name) {
+      final gate = findRowGate(tester, descendant);
+      final prop = gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == name);
+      return prop.value! as bool;
+    }
+
     testDuo('scrolls the row away with the content', (tester) async {
       setScreen(tester);
       await tester.pumpWidget(shellApp(const _LargeTitleScreen()));
@@ -1062,17 +1095,15 @@ void main() {
 
       state.title.scrollController.jumpTo(200);
       await tester.pump();
-      final opacities = tester
-          .widgetList<Opacity>(
-            find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
-          )
-          .map((opacity) => opacity.opacity);
-      expect(opacities, contains(0.0));
+      final gate = findRowGate(tester, rowTitle());
+      expect(rowGateDouble(tester, rowTitle(), 'effectiveOpacity'), 0.0);
+      expect(gate.paintsChild(gate.child!), isFalse);
+      expect(rowGateFlag(tester, rowTitle(), 'needsOpacityLayer'), isFalse);
     });
 
     testDuo(
-      'showInlineTitleWhenDetached keeps strip title row visible when '
-      'GlassLargeTitle detaches from a scrolled view',
+      'showInlineTitleWhenDetached keeps strip title row visible on Frame 1 '
+      'when GlassLargeTitle detaches from a scrolled view',
       (tester) async {
         setScreen(tester);
         final ctrl = GlassLargeTitleController(
@@ -1080,6 +1111,7 @@ void main() {
         );
         addTearDown(ctrl.dispose);
         var showLarge = true;
+        var titleTaps = 0;
         late StateSetter setState;
 
         await tester.pumpWidget(
@@ -1089,7 +1121,10 @@ void main() {
                 setState = setter;
                 return GlassScaffold(
                   appBar: GlassAppBar.pinned(
-                    title: const Text('Mailboxes'),
+                    title: GestureDetector(
+                      onTap: () => titleTaps++,
+                      child: const Text('Mailboxes'),
+                    ),
                     largeTitleController: ctrl,
                   ),
                   body: showLarge
@@ -1117,43 +1152,30 @@ void main() {
 
         final restingTop = tester.getRect(rowTitle()).top;
 
-        // Scroll past collapse: strip title row hides at opacity 0.0.
+        // Scroll past collapse: strip title row hides at opacity 0.0 and
+        // ignores pointer hits.
         ctrl.scrollController.jumpTo(200);
         await tester.pump();
         expect(ctrl.collapseProgress, 1.0);
-        expect(
-          tester
-              .widgetList<Opacity>(
-                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
-              )
-              .map((o) => o.opacity),
-          contains(0.0),
-        );
+        final collapsedGate = findRowGate(tester, rowTitle());
+        expect(rowGateDouble(tester, rowTitle(), 'effectiveOpacity'), 0.0);
+        expect(collapsedGate.paintsChild(collapsedGate.child!), isFalse);
+        expect(collapsedGate.needsCompositing, isFalse);
 
         // Detach GlassLargeTitle (e.g. switching to empty/loading state):
-        // strip title row must reappear at full opacity and resting position
-        // even though collapseProgress remained 1.0.
+        // on Frame 1 (single pump!), strip title row must reappear at full
+        // opacity, resting position, zero compositing overhead, and full
+        // hit-testing even though collapseProgress remained 1.0.
         setState(() => showLarge = false);
         await tester.pump();
-        await tester.pump();
-        expect(
-          tester
-              .widgetList<Opacity>(
-                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
-              )
-              .every((o) => o.opacity == 1.0),
-          isTrue,
-        );
+        final detachedGate = findRowGate(tester, rowTitle());
+        expect(rowGateDouble(tester, rowTitle(), 'effectiveOpacity'), 1.0);
+        expect(rowGateDouble(tester, rowTitle(), 'effectiveOffsetY'), 0.0);
+        expect(detachedGate.paintsChild(detachedGate.child!), isTrue);
+        expect(detachedGate.needsCompositing, isFalse);
         expect(tester.getRect(rowTitle()).top, closeTo(restingTop, 0.5));
-        final titleIgnore = tester.widget<IgnorePointer>(
-          find
-              .ancestor(
-                of: rowTitle(),
-                matching: find.byType(IgnorePointer),
-              )
-              .first,
-        );
-        expect(titleIgnore.ignoring, isFalse);
+        await tester.tap(rowTitle());
+        expect(titleTaps, 1);
 
         // Re-attach fresh GlassLargeTitle at offset 0 and scroll down again:
         // strip title row resumes collapsing with scroll.
@@ -1164,14 +1186,118 @@ void main() {
 
         ctrl.scrollController.jumpTo(200);
         await tester.pump();
-        expect(
-          tester
-              .widgetList<Opacity>(
-                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
-              )
-              .map((o) => o.opacity),
-          contains(0.0),
+        expect(rowGateDouble(tester, rowTitle(), 'effectiveOpacity'), 0.0);
+        expect(detachedGate.paintsChild(detachedGate.child!), isFalse);
+      },
+    );
+
+    testDuo(
+      'VerticalBarBackground and GlassScrollEdgeEffect.topFadeHeight update '
+      'on body-only and full-scaffold detach and re-attach onto scrolled list',
+      (tester) async {
+        setScreen(tester);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(highContrast: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
         );
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = true;
+        var showList = true;
+        late StateSetter outerSetState;
+        late StateSetter bodySetState;
+
+        await tester.pumpWidget(
+          shellApp(
+            StatefulBuilder(
+              builder: (context, setOuter) {
+                outerSetState = setOuter;
+                return GlassScaffold(
+                  appBar: GlassAppBar.pinned(
+                    title: const Text('Mailboxes'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: StatefulBuilder(
+                    builder: (context, setBody) {
+                      bodySetState = setBody;
+                      if (!showList) return const Center(child: Text('Empty'));
+                      return CustomScrollView(
+                        controller: ctrl.scrollController,
+                        slivers: [
+                          if (showLarge)
+                            GlassLargeTitle(
+                              text: 'Mailboxes',
+                              controller: ctrl,
+                            ),
+                          SliverList.builder(
+                            itemCount: 40,
+                            itemBuilder: (context, i) =>
+                                SizedBox(height: 60, child: Text('Row $i')),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await settle(tester);
+
+        double bgRowHeight() => tester
+            .getRect(
+              find
+                  .descendant(
+                    of: find.byType(VerticalBarBackground),
+                    matching: find.byType(DecoratedBox),
+                  )
+                  .first,
+            )
+            .height;
+
+        double topFadeHeight() => tester
+            .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect))
+            .topFadeHeight;
+
+        // Expanded baseline: title row bg = 82 (24 + 48 + 10), fade = 92.
+        expect(bgRowHeight(), 82.0);
+        expect(topFadeHeight(), 92.0);
+
+        // Scroll past collapse -> shrunk bg = 24, fade = 34.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pump();
+        expect(ctrl.collapseProgress, 1.0);
+        expect(bgRowHeight(), 24.0);
+        expect(topFadeHeight(), 34.0);
+
+        // Body-only detach (GlassScaffold & VerticalBarBackground do NOT
+        // rebuild directly): both must expand back to 82 / 92.
+        bodySetState(() => showLarge = false);
+        await tester.pump();
+        await tester.pump();
+        expect(bgRowHeight(), 82.0);
+        expect(topFadeHeight(), 92.0);
+
+        // Body-only re-attach onto the still-scrolled list (offset 200,
+        // collapseProgress still 1.0): both must shrink back to 24 / 34.
+        bodySetState(() => showLarge = true);
+        await tester.pump();
+        await tester.pump();
+        expect(ctrl.collapseProgress, 1.0);
+        expect(bgRowHeight(), 24.0);
+        expect(topFadeHeight(), 34.0);
+
+        // Full-scaffold rebuild detach (deactivate runs in finalizeTree after
+        // GlassScaffold.build): both must still expand back to 82 / 92.
+        outerSetState(() => showList = false);
+        await tester.pump();
+        await tester.pump();
+        expect(bgRowHeight(), 82.0);
+        expect(topFadeHeight(), 92.0);
       },
     );
 

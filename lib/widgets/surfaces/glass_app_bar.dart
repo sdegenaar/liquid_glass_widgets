@@ -4,6 +4,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -828,6 +829,7 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
   late int _seenResetEpoch;
   late final AnimationController _anim;
   bool _reduceMotion = false;
+  bool _snapScheduled = false;
 
   @override
   void initState() {
@@ -887,8 +889,34 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
         !hasLargeTitleAttached(widget.controller) &&
         _anim.isAnimating) {
       // Stop the spring ticker immediately so it never ticks invisibly while
-      // the detached override is showing the inline title at full opacity.
+      // the detached override is showing the inline title at full opacity,
+      // then snap _anim.value to rest so re-attaching later cannot resume
+      // stale mid-flight values.
       _anim.stop();
+      _scheduleAnimSnapToRest();
+    }
+  }
+
+  void _scheduleAnimSnapToRest() {
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      if (_snapScheduled) return;
+      _snapScheduled = true;
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        _snapScheduled = false;
+        if (!mounted || _anim.isAnimating) return;
+        final rest = _visible ? 1.0 : 0.0;
+        if (_anim.value != rest) {
+          _anim.value = rest;
+        }
+      });
+    } else {
+      if (_anim.isAnimating) return;
+      final rest = _visible ? 1.0 : 0.0;
+      if (_anim.value != rest) {
+        _anim.value = rest;
+      }
     }
   }
 
@@ -906,6 +934,10 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
           currentEpoch != _seenResetEpoch || next != _visible || wasAnimating;
       _seenResetEpoch = currentEpoch;
       _visible = next;
+      final rest = next ? 1.0 : 0.0;
+      if (_anim.value != rest) {
+        _anim.value = rest;
+      }
       if (changed && mounted) setState(() {});
       return;
     }
@@ -1127,6 +1159,16 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
   }
 
   void _onAttachmentChanged() {
+    if (_isDetached) {
+      // Snap cached mid-spring fields to rest so re-attaching later without a
+      // rebuild never exposes frozen mid-flight opacity, offset, or blur.
+      final restVisible = _hasPendingReset
+          ? isLargeTitleInlineVisible(_controller, _controller.collapseProgress)
+          : _visible;
+      _opacity = restVisible ? 1.0 : 0.0;
+      _offsetY = 0.0;
+      _blurSigma = 0.0;
+    }
     markNeedsCompositingBitsUpdate();
     markNeedsPaint();
     markNeedsSemanticsUpdate();

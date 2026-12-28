@@ -160,7 +160,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   /// Called automatically by [GlassLargeTitle] after first layout. You do not
   /// normally need to call this yourself.
   void reportMeasuredHeight(double height) {
-    if (height <= 0) return;
+    if (!height.isFinite || height <= 0) return;
     if (height != _collapseTitleHeight) {
       _collapseTitleHeight = height;
       _updateState();
@@ -193,7 +193,8 @@ class GlassLargeTitleController extends ChangeNotifier {
   /// Called automatically by [GlassLargeTitle] after first layout when a
   /// `searchBar` widget is provided. You do not normally need to call this.
   void reportSearchBarHeight(double height) {
-    if (height > 0 && height != _searchBarHeight) {
+    if (!height.isFinite || height <= 0) return;
+    if (height != _searchBarHeight) {
       _searchBarHeight = height;
       _updateState();
     }
@@ -807,46 +808,46 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
                 builder: (context, trailingChild) {
                   final effectiveAlpha =
                       (titleFadeOut * _handoverFade.value).clamp(0.0, 1.0);
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        // The page's heading, as UIKit's large title is. Once the
-                        // bar title starts to fade in, the bar's title is the one
-                        // read, so a screen reader neither reads the title twice
-                        // nor stops on it after it has faded out behind the bar.
-                        child: _LargeTitleSemanticsGate(
-                          controller: widget.controller,
-                          excluding: isLargeTitleInlineVisible(
-                            widget.controller,
-                            progress,
-                          ),
-                          child: Semantics(
-                            header: true,
-                            headingLevel: 1,
-                            child: Text(
-                              widget.text,
-                              style: TextStyle(
-                                fontSize: widget.fontSize,
-                                fontWeight: widget.fontWeight,
-                                letterSpacing: widget.letterSpacing,
-                                color: effectiveColor.withValues(
-                                  alpha: effectiveColor.a * effectiveAlpha,
+                  return _LargeTitlePaintGate(
+                    controller: widget.controller,
+                    syncedResetEpoch: _seenResetEpoch,
+                    opacity: effectiveAlpha,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          // The page's heading, as UIKit's large title is. Once the
+                          // bar title starts to fade in, the bar's title is the one
+                          // read, so a screen reader neither reads the title twice
+                          // nor stops on it after it has faded out behind the bar.
+                          child: _LargeTitleSemanticsGate(
+                            controller: widget.controller,
+                            excluding: isLargeTitleInlineVisible(
+                              widget.controller,
+                              progress,
+                            ),
+                            child: Semantics(
+                              header: true,
+                              headingLevel: 1,
+                              child: Text(
+                                widget.text,
+                                style: TextStyle(
+                                  fontSize: widget.fontSize,
+                                  fontWeight: widget.fontWeight,
+                                  letterSpacing: widget.letterSpacing,
+                                  color: effectiveColor,
+                                  height: 1.1,
                                 ),
-                                height: 1.1,
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      if (trailingChild != null) ...[
-                        const SizedBox(width: 8),
-                        Opacity(
-                          opacity: effectiveAlpha,
-                          child: trailingChild,
-                        ),
+                        if (trailingChild != null) ...[
+                          const SizedBox(width: 8),
+                          trailingChild,
+                        ],
                       ],
-                    ],
+                    ),
                   );
                 },
               ),
@@ -955,5 +956,176 @@ class _RenderLargeTitleSemanticsGate extends RenderProxyBox {
       return;
     }
     super.visitChildrenForSemantics(visitor);
+  }
+}
+
+/// Applies the large title's collapse/handover opacity at paint time and
+/// reconciles it synchronously on sole-position reset (such as a `2 -> 1`
+/// detach from a scrolled primary to an expanded secondary) so neither title
+/// flashes blank for a frame while waiting for the deferred post-frame rebuild.
+class _LargeTitlePaintGate extends SingleChildRenderObjectWidget {
+  const _LargeTitlePaintGate({
+    required this.controller,
+    required this.syncedResetEpoch,
+    required this.opacity,
+    super.child,
+  });
+
+  final GlassLargeTitleController controller;
+  final int syncedResetEpoch;
+  final double opacity;
+
+  @override
+  _RenderLargeTitlePaintGate createRenderObject(BuildContext context) =>
+      _RenderLargeTitlePaintGate(
+        controller: controller,
+        syncedResetEpoch: syncedResetEpoch,
+        opacity: opacity,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLargeTitlePaintGate renderObject,
+  ) {
+    renderObject
+      ..controller = controller
+      ..syncedResetEpoch = syncedResetEpoch
+      ..opacity = opacity;
+  }
+}
+
+class _RenderLargeTitlePaintGate extends RenderProxyBox {
+  _RenderLargeTitlePaintGate({
+    required GlassLargeTitleController controller,
+    required int syncedResetEpoch,
+    required double opacity,
+  })  : _controller = controller,
+        _syncedResetEpoch = syncedResetEpoch,
+        _opacity = opacity {
+    _lastNeedsCompositing = _needsOpacityLayer;
+  }
+
+  final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
+
+  GlassLargeTitleController _controller;
+  int _syncedResetEpoch;
+  double _opacity;
+  late bool _lastNeedsCompositing;
+
+  set controller(GlassLargeTitleController value) {
+    if (identical(_controller, value)) return;
+    if (attached) {
+      removeLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    }
+    _controller = value;
+    if (attached) {
+      addLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    }
+    _syncCompositingAndRepaint();
+  }
+
+  set syncedResetEpoch(int value) {
+    if (_syncedResetEpoch == value) return;
+    _syncedResetEpoch = value;
+    _syncCompositingAndRepaint();
+  }
+
+  set opacity(double value) {
+    if (_opacity == value) return;
+    _opacity = value;
+    _syncCompositingAndRepaint();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    addLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    _lastNeedsCompositing = _needsOpacityLayer;
+  }
+
+  @override
+  void detach() {
+    removeLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _opacityLayer.layer = null;
+    super.dispose();
+  }
+
+  void _onAttachmentChanged() {
+    _syncCompositingAndRepaint();
+  }
+
+  void _syncCompositingAndRepaint() {
+    final nextNeeds = _needsOpacityLayer;
+    if (nextNeeds != _lastNeedsCompositing) {
+      _lastNeedsCompositing = nextNeeds;
+      markNeedsCompositingBitsUpdate();
+    }
+    markNeedsPaint();
+  }
+
+  bool get _hasPendingReset =>
+      largeTitleResetEpoch(_controller) != _syncedResetEpoch;
+
+  double get _effectiveOpacity {
+    if (_hasPendingReset) {
+      final progress = _controller.collapseProgress;
+      if (isLargeTitleInlineVisible(_controller, progress)) {
+        return 0.0;
+      }
+      return Curves.easeIn.transform((1.0 - progress).clamp(0.0, 1.0));
+    }
+    return _opacity;
+  }
+
+  bool get _needsOpacityLayer {
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    return alpha > 0 && alpha < 255;
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _needsOpacityLayer;
+
+  @override
+  bool paintsChild(RenderObject child) =>
+      (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    if (alpha <= 0) {
+      _opacityLayer.layer = null;
+      return;
+    }
+    if (alpha >= 255) {
+      _opacityLayer.layer = null;
+      context.paintChild(child, offset);
+    } else {
+      _opacityLayer.layer = context.pushOpacity(
+        offset,
+        alpha,
+        (ctx, off) => ctx.paintChild(child, off),
+        oldLayer: _opacityLayer.layer,
+      );
+    }
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (_effectiveOpacity <= 0.0) return false;
+    return super.hitTest(result, position: position);
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DoubleProperty('effectiveOpacity', _effectiveOpacity));
   }
 }

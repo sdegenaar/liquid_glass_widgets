@@ -402,6 +402,29 @@ void main() {
       );
     }
 
+    RenderProxyBox findLargeTitlePaintGate(
+      WidgetTester tester,
+      Finder largeTitle,
+    ) {
+      RenderObject? current = tester.renderObject(largeTitle);
+      while (current != null) {
+        if (current.runtimeType.toString() == '_RenderLargeTitlePaintGate') {
+          return current as RenderProxyBox;
+        }
+        current = current.parent;
+      }
+      fail('Expected an ancestor _RenderLargeTitlePaintGate for $largeTitle');
+    }
+
+    double largeTitlePaintGateOpacity(WidgetTester tester, Finder largeTitle) {
+      final gate = findLargeTitlePaintGate(tester, largeTitle);
+      final prop = gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == 'effectiveOpacity');
+      return prop.value! as double;
+    }
+
     RenderObject inlineGateRenderObject(WidgetTester tester, Finder barTitle) {
       RenderObject? current = tester.renderObject(barTitle);
       while (current != null) {
@@ -574,16 +597,13 @@ void main() {
 
         // Scrolling back to top animates both inline dismissal (670 ms) and
         // large-title handover fade-in (200 ms easeInOut) instead of snapping.
-        double largeTitleAlpha() => tester
-            .widget<Text>(
+        double largeTitleAlpha() => largeTitlePaintGateOpacity(
+              tester,
               find.descendant(
                 of: find.byType(GlassLargeTitle),
                 matching: find.text('Inbox'),
               ),
-            )
-            .style!
-            .color!
-            .a;
+            );
 
         controller.scrollController.jumpTo(0);
         await tester.pump();
@@ -1863,6 +1883,39 @@ void main() {
           .value! as double;
     }
 
+    double inlineGateDouble(
+      WidgetTester tester,
+      Finder barTitle,
+      String name,
+    ) {
+      final gate = findInlineGate(tester, barTitle);
+      return gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == name)
+          .value! as double;
+    }
+
+    RenderProxyBox findLargePaintGate(WidgetTester tester, Finder largeTitle) {
+      RenderObject? current = tester.renderObject(largeTitle);
+      while (current != null) {
+        if (current.runtimeType.toString() == '_RenderLargeTitlePaintGate') {
+          return current as RenderProxyBox;
+        }
+        current = current.parent;
+      }
+      fail('Expected an ancestor _RenderLargeTitlePaintGate for $largeTitle');
+    }
+
+    double largePaintGateOpacity(WidgetTester tester, Finder largeTitle) {
+      final gate = findLargePaintGate(tester, largeTitle);
+      return gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == 'effectiveOpacity')
+          .value! as double;
+    }
+
     testWidgets(
       'remounting at offset 0 mid-dismiss-spring stops the dismiss spring '
       'immediately even when collapseProgress is already 0.0',
@@ -2019,12 +2072,25 @@ void main() {
 
           // Detach primary (2 -> 1) so secondary at offset 0 is the sole
           // surviving position: onDetach syncs synchronously during finalizeTree
-          // with zero duplicate headings and zero spring animation.
+          // with zero duplicate headings, zero 1-frame blank title gap, and
+          // zero spring animation.
           setState(() => showPrimary = false);
           await tester.pump();
           expect(ctrl.scrollController.positions.length, 1);
           expect(ctrl.collapseProgress, 0.0);
           expect(inlineGateOpacity(tester, barTitle), 0.0);
+          final inlineGateFrame1 = findInlineGate(tester, barTitle);
+          expect(
+              inlineGateFrame1.paintsChild(inlineGateFrame1.child!), isFalse);
+          final survivingLargeFrame1 = find.descendant(
+            of: find.byType(GlassLargeTitle),
+            matching: find.text('Library'),
+          );
+          final largeGateFrame1 =
+              findLargePaintGate(tester, survivingLargeFrame1);
+          expect(largePaintGateOpacity(tester, survivingLargeFrame1), 1.0);
+          expect(largeGateFrame1.paintsChild(largeGateFrame1.child!), isTrue);
+          expect(largeGateFrame1.needsCompositing, isFalse);
           expect(tester.binding.transientCallbackCount, 0);
           expect(find.semantics.byLabel('Library').evaluate(), hasLength(1));
 
@@ -2040,6 +2106,7 @@ void main() {
             matching: find.text('Library'),
           );
           expect(syncedAt0.single.id, tester.getSemantics(survivingLarge).id);
+          expect(largePaintGateOpacity(tester, survivingLarge), 1.0);
 
           // Now test the reverse 2 -> 1 transition: mount primary again (now at
           // offset 0), scroll secondary to 50 (partially still in viewport but
@@ -2057,6 +2124,10 @@ void main() {
           expect(ctrl.scrollController.positions.length, 1);
           expect(ctrl.collapseProgress, greaterThanOrEqualTo(0.85));
           expect(inlineGateOpacity(tester, barTitle), 1.0);
+          expect(largePaintGateOpacity(tester, survivingLarge), 0.0);
+          final largeGateAt50 = findLargePaintGate(tester, survivingLarge);
+          expect(largeGateAt50.paintsChild(largeGateAt50.child!), isFalse);
+          expect(largeGateAt50.needsCompositing, isFalse);
           expect(tester.binding.transientCallbackCount, 0);
           expect(find.semantics.byLabel('Library').evaluate(), hasLength(1));
 
@@ -2304,7 +2375,8 @@ void main() {
     );
 
     testWidgets(
-      'reportMeasuredHeight ignores non-positive heights even when attached',
+      'reportMeasuredHeight and reportSearchBarHeight reject non-finite and '
+      'non-positive heights without poisoning progress',
       (tester) async {
         final ctrl = GlassLargeTitleController();
         addTearDown(ctrl.dispose);
@@ -2316,7 +2388,7 @@ void main() {
               controller: ctrl.scrollController,
               slivers: [
                 SliverList.builder(
-                  itemCount: 20,
+                  itemCount: 30,
                   itemBuilder: (_, i) => SizedBox(
                     height: 50,
                     child: Text('Row $i'),
@@ -2328,6 +2400,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        // Phase 1 midpoint: offset 26 / default 52 == 0.5.
         ctrl.scrollController.jumpTo(26);
         await tester.pump();
         expect(ctrl.collapseProgress, closeTo(0.5, 0.01));
@@ -2335,8 +2408,178 @@ void main() {
         ctrl.addListener(() => notifyCount++);
         ctrl.reportMeasuredHeight(0);
         ctrl.reportMeasuredHeight(-24);
+        ctrl.reportMeasuredHeight(double.nan);
+        ctrl.reportMeasuredHeight(double.infinity);
+        ctrl.reportMeasuredHeight(double.negativeInfinity);
         expect(notifyCount, 0);
+        expect(ctrl.collapseProgress.isFinite, isTrue);
         expect(ctrl.collapseProgress, closeTo(0.5, 0.01));
+
+        // Prove valid measurement still recalculates live progress.
+        ctrl.reportMeasuredHeight(104);
+        expect(notifyCount, 1);
+        expect(ctrl.collapseProgress, closeTo(0.25, 0.01));
+
+        // Phase 2 midpoint: offset 104 + 22 == 126 / default search 44 == 0.5.
+        ctrl.scrollController.jumpTo(126);
+        await tester.pump();
+        expect(ctrl.collapseProgress, 1.0);
+        expect(ctrl.searchBarCollapseProgress, closeTo(0.5, 0.01));
+
+        notifyCount = 0;
+        ctrl.reportSearchBarHeight(0);
+        ctrl.reportSearchBarHeight(-12);
+        ctrl.reportSearchBarHeight(double.nan);
+        ctrl.reportSearchBarHeight(double.infinity);
+        ctrl.reportSearchBarHeight(double.negativeInfinity);
+        expect(notifyCount, 0);
+        expect(ctrl.searchBarCollapseProgress.isFinite, isTrue);
+        expect(ctrl.searchBarCollapseProgress, closeTo(0.5, 0.01));
+
+        // Prove valid search bar measurement still recalculates live progress.
+        ctrl.reportSearchBarHeight(88);
+        expect(notifyCount, 1);
+        expect(ctrl.searchBarCollapseProgress, closeTo(0.25, 0.01));
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'mid-spring detach inside LayoutBuilder and re-attach on same '
+      'ScrollPosition settles at rest with zero ghost blur',
+      (tester) async {
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var hostWidth = 400.0;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('BlurGuard'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: hostWidth,
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final showLarge = constraints.maxWidth >= 350;
+                          return CustomScrollView(
+                            controller: ctrl.scrollController,
+                            slivers: [
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 44),
+                              ),
+                              if (showLarge)
+                                GlassLargeTitle(
+                                  text: 'BlurGuard',
+                                  controller: ctrl,
+                                ),
+                              SliverList.builder(
+                                itemCount: 40,
+                                itemBuilder: (_, i) => SizedBox(
+                                  height: 50,
+                                  child: Text('Row $i'),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final barTitle = find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('BlurGuard'),
+        );
+
+        // 1) Mid-dismiss-spring detach during flushLayout() + re-attach at 0.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pumpAndSettle();
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+
+        ctrl.scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(inlineGateOpacity(tester, barTitle), greaterThan(0.1));
+        expect(inlineGateOpacity(tester, barTitle), lessThan(0.95));
+        expect(
+          inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'),
+          greaterThan(largeTitleInlineBlurThreshold),
+        );
+        expect(findInlineGate(tester, barTitle).needsCompositing, isTrue);
+
+        // Detach via LayoutBuilder during flushLayout().
+        setState(() => hostWidth = 300.0);
+        await tester.pump();
+        expect(hasLargeTitleAttached(ctrl), isFalse);
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveOffsetY'), 0.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'), 0.0);
+        expect(
+          findInlineGate(tester, barTitle).needsCompositing,
+          isFalse,
+        );
+
+        // Re-attach on the exact same ScrollPosition (offset still 0, no reset):
+        // inline title must be cleanly hidden at rest, never frozen mid-blur.
+        setState(() => hostWidth = 400.0);
+        await tester.pump();
+        expect(hasLargeTitleAttached(ctrl), isTrue);
+        expect(tester.binding.transientCallbackCount, 0);
+        final dismissGate = findInlineGate(tester, barTitle);
+        expect(inlineGateOpacity(tester, barTitle), 0.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveOffsetY'), 0.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'), 0.0);
+        expect(dismissGate.needsCompositing, isFalse);
+        expect(dismissGate.paintsChild(dismissGate.child!), isFalse);
+
+        // 2) Mid-reveal-spring detach during flushLayout() + re-attach at 200.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(inlineGateOpacity(tester, barTitle), greaterThan(0.1));
+        expect(inlineGateOpacity(tester, barTitle), lessThan(0.95));
+        expect(
+          inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'),
+          greaterThan(largeTitleInlineBlurThreshold),
+        );
+        expect(findInlineGate(tester, barTitle).needsCompositing, isTrue);
+
+        setState(() => hostWidth = 300.0);
+        await tester.pump();
+        expect(hasLargeTitleAttached(ctrl), isFalse);
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveOffsetY'), 0.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'), 0.0);
+
+        setState(() => hostWidth = 400.0);
+        await tester.pump();
+        expect(hasLargeTitleAttached(ctrl), isTrue);
+        expect(tester.binding.transientCallbackCount, 0);
+        final revealGate = findInlineGate(tester, barTitle);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveOffsetY'), 0.0);
+        expect(inlineGateDouble(tester, barTitle, 'effectiveBlurSigma'), 0.0);
+        expect(revealGate.needsCompositing, isFalse);
+        expect(revealGate.paintsChild(revealGate.child!), isTrue);
       },
       variant: apple,
     );

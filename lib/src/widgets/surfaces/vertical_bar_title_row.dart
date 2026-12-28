@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -145,25 +146,244 @@ class _VerticalBarTitleRowState extends State<VerticalBarTitleRow> {
     if (controller == null) return widget.child;
     final detachedOverride = controller.showInlineTitleWhenDetached &&
         !hasLargeTitleAttached(controller);
-    final progress = (!widget.collapses || detachedOverride)
-        ? 0.0
-        : controller.collapseProgress;
     final hidden = !detachedOverride && controller.isSearchPresented;
-    return IgnorePointer(
-      ignoring: hidden || progress == 1.0,
-      child: AnimatedOpacity(
-        opacity: hidden ? 0.0 : 1.0,
-        duration: const Duration(milliseconds: 200),
-        child: Transform.translate(
-          offset: Offset(0, -progress * VerticalBarTitleRow.collapseExtent),
-          // The large title's own fade, so the row is gone by the time
-          // it reaches the top of the screen.
-          child: Opacity(
-            opacity: Curves.easeIn.transform(1.0 - progress),
-            child: widget.child,
-          ),
-        ),
+    return AnimatedOpacity(
+      opacity: hidden ? 0.0 : 1.0,
+      duration: const Duration(milliseconds: 200),
+      child: _VerticalBarTitleRowGate(
+        controller: controller,
+        collapses: widget.collapses,
+        collapseProgress: controller.collapseProgress,
+        searchPresented: controller.isSearchPresented,
+        child: widget.child,
       ),
     );
+  }
+}
+
+/// Synchronously gates [VerticalBarTitleRow]'s collapse translation, fade
+/// opacity, and pointer hit-testing against live attachment changes so
+/// detaching [GlassLargeTitle] under
+/// [GlassLargeTitleController.showInlineTitleWhenDetached] restores the row on
+/// Frame 1 with zero blank-title flash.
+class _VerticalBarTitleRowGate extends SingleChildRenderObjectWidget {
+  const _VerticalBarTitleRowGate({
+    required this.controller,
+    required this.collapses,
+    required this.collapseProgress,
+    required this.searchPresented,
+    super.child,
+  });
+
+  final GlassLargeTitleController controller;
+  final bool collapses;
+  final double collapseProgress;
+  final bool searchPresented;
+
+  @override
+  _RenderVerticalBarTitleRowGate createRenderObject(BuildContext context) =>
+      _RenderVerticalBarTitleRowGate(
+        controller: controller,
+        collapses: collapses,
+        collapseProgress: collapseProgress,
+        searchPresented: searchPresented,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderVerticalBarTitleRowGate renderObject,
+  ) {
+    renderObject
+      ..controller = controller
+      ..collapses = collapses
+      ..collapseProgress = collapseProgress
+      ..searchPresented = searchPresented;
+  }
+}
+
+class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
+  _RenderVerticalBarTitleRowGate({
+    required GlassLargeTitleController controller,
+    required bool collapses,
+    required double collapseProgress,
+    required bool searchPresented,
+  })  : _controller = controller,
+        _collapses = collapses,
+        _collapseProgress = collapseProgress,
+        _searchPresented = searchPresented {
+    _lastNeedsCompositing = _needsOpacityLayer;
+  }
+
+  final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
+
+  GlassLargeTitleController _controller;
+  bool _collapses;
+  double _collapseProgress;
+  bool _searchPresented;
+  late bool _lastNeedsCompositing;
+
+  set controller(GlassLargeTitleController value) {
+    if (identical(_controller, value)) return;
+    if (attached) {
+      removeLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    }
+    _controller = value;
+    if (attached) {
+      addLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    }
+    _syncVisuals();
+  }
+
+  set collapses(bool value) {
+    if (_collapses == value) return;
+    _collapses = value;
+    _syncVisuals();
+  }
+
+  set collapseProgress(double value) {
+    if (_collapseProgress == value) return;
+    _collapseProgress = value;
+    _syncVisuals();
+  }
+
+  set searchPresented(bool value) {
+    if (_searchPresented == value) return;
+    _searchPresented = value;
+    _syncVisuals();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    addLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    _lastNeedsCompositing = _needsOpacityLayer;
+  }
+
+  @override
+  void detach() {
+    removeLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
+    super.detach();
+  }
+
+  @override
+  void dispose() {
+    _opacityLayer.layer = null;
+    super.dispose();
+  }
+
+  void _onAttachmentChanged() {
+    _syncVisuals();
+  }
+
+  void _syncVisuals() {
+    final nextNeeds = _needsOpacityLayer;
+    if (nextNeeds != _lastNeedsCompositing) {
+      _lastNeedsCompositing = nextNeeds;
+      markNeedsCompositingBitsUpdate();
+    }
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  bool get _detachedOverride =>
+      _controller.showInlineTitleWhenDetached &&
+      !hasLargeTitleAttached(_controller);
+
+  double get _effectiveProgress =>
+      (!_collapses || _detachedOverride) ? 0.0 : _controller.collapseProgress;
+
+  bool get _effectiveHidden =>
+      !_detachedOverride && _controller.isSearchPresented;
+
+  double get _effectiveOpacity =>
+      Curves.easeIn.transform((1.0 - _effectiveProgress).clamp(0.0, 1.0));
+
+  double get _effectiveOffsetY =>
+      -_effectiveProgress * VerticalBarTitleRow.collapseExtent;
+
+  bool get _ignoringPointers => _effectiveHidden || _effectiveProgress >= 1.0;
+
+  bool get _needsOpacityLayer {
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    return alpha > 0 && alpha < 255;
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => _needsOpacityLayer;
+
+  @override
+  bool paintsChild(RenderObject child) =>
+      (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final child = this.child;
+    if (child == null) return;
+    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    if (alpha <= 0) {
+      _opacityLayer.layer = null;
+      return;
+    }
+    final paintOffset = offset + Offset(0.0, _effectiveOffsetY);
+    if (alpha >= 255) {
+      _opacityLayer.layer = null;
+      context.paintChild(child, paintOffset);
+    } else {
+      _opacityLayer.layer = context.pushOpacity(
+        paintOffset,
+        alpha,
+        (ctx, off) => ctx.paintChild(child, off),
+        oldLayer: _opacityLayer.layer,
+      );
+    }
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (_ignoringPointers) return false;
+    return hitTestChildren(result, position: position);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
+    final dy = _effectiveOffsetY;
+    if (dy == 0.0) return super.hitTestChildren(result, position: position);
+    return result.addWithPaintOffset(
+      offset: Offset(0.0, dy),
+      position: position,
+      hitTest: (BoxHitTestResult result, Offset transformed) {
+        return super.hitTestChildren(result, position: transformed);
+      },
+    );
+  }
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) {
+    final dy = _effectiveOffsetY;
+    if (dy != 0.0) {
+      transform.translateByDouble(0.0, dy, 0.0, 1.0);
+    }
+    super.applyPaintTransform(child, transform);
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(DoubleProperty('effectiveOpacity', _effectiveOpacity));
+    properties.add(DoubleProperty('effectiveOffsetY', _effectiveOffsetY));
+    properties.add(DoubleProperty('effectiveProgress', _effectiveProgress));
+    properties.add(FlagProperty(
+      'needsOpacityLayer',
+      value: _needsOpacityLayer,
+      ifTrue: 'composited',
+      ifFalse: 'direct',
+    ));
+    properties.add(FlagProperty(
+      'ignoringPointers',
+      value: _ignoringPointers,
+      ifTrue: 'ignoring',
+      ifFalse: 'interactive',
+    ));
   }
 }
