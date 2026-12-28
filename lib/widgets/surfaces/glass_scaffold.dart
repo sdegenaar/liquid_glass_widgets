@@ -13,6 +13,7 @@ import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import '../../src/widgets/surfaces/dynamic_preferred_size.dart';
+import '../../src/widgets/surfaces/large_title_handover.dart';
 import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_background.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
@@ -30,8 +31,6 @@ import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_tab_bar.dart';
 import 'glass_toolbar.dart';
 import 'glass_vertical_bar.dart';
-
-final Listenable _kEmptyListenable = Listenable.merge(const []);
 
 /// A one-stop-shop scaffold that replaces the manual assembly of [GlassPage],
 /// [Scaffold], [GlassScrollEdgeEffect], and a [Stack] for proper z-ordering.
@@ -603,16 +602,16 @@ class GlassScaffold extends StatelessWidget {
       // search is open, so the fade under it goes with it. Built the same way
       // either side of a posture change, so the body is never remounted.
       final largeTitle = appBarInStrip ? bar.largeTitleController : null;
-      bodyContent = ListenableBuilder(
-        listenable: largeTitle ?? _kEmptyListenable,
+      bodyContent = LargeTitleChromeBuilder(
+        controller: largeTitle,
         builder: (context, child) => edgeEffect(
           largeTitle == null
               ? topFadeHeight
               : topFadeHeight -
                   VerticalBarTitleRow.collapseExtent *
-                      (largeTitle.isSearchPresented
-                          ? 1.0
-                          : largeTitle.collapseProgress),
+                      VerticalBarTitleRow.effectiveCollapseProgress(
+                        largeTitle,
+                      ),
           child!,
         ),
         child: bodyContent,

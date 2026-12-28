@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 
 import '../../../widgets/surfaces/glass_large_title.dart';
 import '../../../widgets/surfaces/glass_vertical_bar.dart';
+import 'large_title_handover.dart';
 import 'vertical_bar_title_row.dart';
 
 /// The opaque background iPhone Duo's vertical bar strip gets under Reduce
@@ -83,12 +84,12 @@ class VerticalBarBackground extends StatelessWidget {
               right: stripOnRight ? stripWidth : 0,
               child: controller == null
                   ? row(0.0)
-                  : ListenableBuilder(
-                      listenable: controller,
+                  : LargeTitleChromeBuilder(
+                      controller: controller,
                       builder: (context, _) => row(
-                        controller.isSearchPresented
-                            ? 1.0
-                            : controller.collapseProgress,
+                        VerticalBarTitleRow.effectiveCollapseProgress(
+                          controller,
+                        ),
                       ),
                     ),
             ),
