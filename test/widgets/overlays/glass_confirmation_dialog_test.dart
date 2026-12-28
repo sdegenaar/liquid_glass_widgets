@@ -1044,4 +1044,984 @@ void main() {
       expect(tester.takeException(), isA<AssertionError>());
     });
   });
+
+  group('showGlassConfirmationDialog — arrowed popover (showArrow: true)', () {
+    GlassContainer findArrowedContainer(WidgetTester tester) =>
+        tester.widget<GlassContainer>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is GlassContainer &&
+                w.shape is LiquidArrowedRoundedSuperellipse,
+          ),
+        );
+
+    testWidgets(
+        'places platter cleanly above a wide mid/lower-screen trigger row with 34 pt arrowed shape and keeps trigger visible',
+        (tester) async {
+      _setPhoneViewport(tester);
+      GlassMorphAnchor? capturedAnchor;
+      var deleted = false;
+
+      await tester.pumpWidget(
+        _harness(
+          child: Align(
+            alignment: const Alignment(0, 0.35),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: GlassMorphTrigger(
+                builder: (context, anchor) {
+                  capturedAnchor = anchor;
+                  return SizedBox(
+                    width: double.infinity,
+                    height: 52,
+                    child: CupertinoButton(
+                      padding: EdgeInsets.zero,
+                      onPressed: () => showGlassConfirmationDialog<void>(
+                        context: context,
+                        morphFrom: anchor,
+                        showArrow: true,
+                        title: 'Delete Entry?',
+                        message: 'This action cannot be undone.',
+                        actions: [
+                          GlassConfirmationDialogAction(
+                            label: 'Delete Entry',
+                            isDestructive: true,
+                            onPressed: () => deleted = true,
+                          ),
+                        ],
+                      ),
+                      child: const Text('Delete Row'),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final triggerRect = tester.getRect(find.byType(GlassMorphTrigger));
+      expect(triggerRect.width, closeTo(370.0, 1.0));
+      expect(capturedAnchor!.isPresenting, isFalse);
+
+      await tester.tap(find.text('Delete Row'));
+      await tester.pumpAndSettle();
+
+      // Trigger remains visible (never emptied) while arrowed popover is open.
+      expect(capturedAnchor!.isPresenting, isFalse);
+      expect(find.text('Delete Row'), findsOneWidget);
+      expect(find.text('Delete Entry?'), findsOneWidget);
+      expect(find.text('Delete Entry'), findsOneWidget);
+      expect(find.text('Cancel'), findsNothing);
+
+      final container = findArrowedContainer(tester);
+      final shape = container.shape as LiquidArrowedRoundedSuperellipse;
+      expect(shape.borderRadius, kGlassAlertPlatterCornerRadius);
+      expect(shape.arrowDirection, AxisDirection.down);
+
+      final outerRect = tester.getRect(find.byWidget(container));
+      final bodyRect = tester.getRect(find.byType(GlassAlertPlatterCard));
+
+      // Popover sits completely above triggerRect with exact arrow clearance.
+      expect(outerRect.bottom, lessThanOrEqualTo(triggerRect.top + 0.5));
+      expect(outerRect.overlaps(triggerRect), isFalse);
+      expect(
+        bodyRect.bottom,
+        closeTo(
+          triggerRect.top - LiquidArrowedRoundedSuperellipse.defaultArrowHeight,
+          0.5,
+        ),
+      );
+      expect(bodyRect.width, closeTo(kGlassConfirmationPopoverWidth, 1.0));
+      // Arrow points directly at the horizontal center of the wide row.
+      expect(
+        shape.arrowCenter,
+        closeTo(triggerRect.center.dx - outerRect.left, 0.5),
+      );
+
+      // Tapping action runs callback and dismisses cleanly.
+      await tester.tap(find.text('Delete Entry'));
+      await tester.pumpAndSettle();
+
+      expect(deleted, isTrue);
+      expect(find.text('Delete Entry?'), findsNothing);
+      expect(capturedAnchor!.isPresenting, isFalse);
+    });
+
+    testWidgets(
+        'auto-flips below (arrowDirection: up) when trigger is near the top edge',
+        (tester) async {
+      _setPhoneViewport(tester);
+
+      await tester.pumpWidget(
+        _harness(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 76, left: 16, right: 16),
+              child: GlassMorphTrigger(
+                builder: (context, anchor) => SizedBox(
+                  width: double.infinity,
+                  height: 48,
+                  child: CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => showGlassConfirmationDialog<void>(
+                      context: context,
+                      morphFrom: anchor,
+                      showArrow: true,
+                      title: 'Top Row Action',
+                      message: 'Not enough room above the trigger.',
+                      actions: [
+                        GlassConfirmationDialogAction(
+                          label: 'Confirm',
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                    child: const Text('Top Row'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final triggerRect = tester.getRect(find.byType(GlassMorphTrigger));
+      await tester.tap(find.text('Top Row'));
+      await tester.pumpAndSettle();
+
+      final container = findArrowedContainer(tester);
+      final shape = container.shape as LiquidArrowedRoundedSuperellipse;
+      expect(shape.arrowDirection, AxisDirection.up);
+
+      final outerRect = tester.getRect(find.byWidget(container));
+      final bodyRect = tester.getRect(find.byType(GlassAlertPlatterCard));
+
+      expect(outerRect.top, greaterThanOrEqualTo(triggerRect.bottom - 0.5));
+      expect(outerRect.overlaps(triggerRect), isFalse);
+      expect(
+        bodyRect.top,
+        closeTo(
+          triggerRect.bottom +
+              LiquidArrowedRoundedSuperellipse.defaultArrowHeight,
+          0.5,
+        ),
+      );
+    });
+
+    testWidgets(
+        'respects explicit arrowEdge (top, bottom, leading, trailing) in LTR and RTL',
+        (tester) async {
+      // Wide landscape viewport so horizontal edges also have plenty of room.
+      _setPhoneViewport(
+        tester,
+        size: const Size(874, 600),
+        padding: EdgeInsets.zero,
+      );
+
+      Future<AxisDirection> openWith({
+        required GlassPopoverArrowEdge edge,
+        required TextDirection direction,
+      }) async {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: direction,
+            child: _harness(
+              child: Directionality(
+                textDirection: direction,
+                child: Center(
+                  child: Builder(
+                    builder: (context) => CupertinoButton(
+                      onPressed: () => showGlassConfirmationDialog<void>(
+                        context: context,
+                        morphFromRect: const Rect.fromLTWH(415, 278, 44, 44),
+                        showArrow: true,
+                        arrowEdge: edge,
+                        title: 'Explicit Edge',
+                        actions: [
+                          GlassConfirmationDialogAction(
+                            label: 'Done',
+                            onPressed: () {},
+                          ),
+                        ],
+                      ),
+                      child: const Text('Open'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final container = findArrowedContainer(tester);
+        final shape = container.shape as LiquidArrowedRoundedSuperellipse;
+        final outerRect = tester.getRect(find.byWidget(container));
+        const trigger = Rect.fromLTWH(415, 278, 44, 44);
+        expect(outerRect.overlaps(trigger), isFalse);
+
+        final resolved = shape.arrowDirection;
+        await tester.tap(find.text('Done'));
+        await tester.pumpAndSettle();
+        return resolved;
+      }
+
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.top,
+          direction: TextDirection.ltr,
+        ),
+        AxisDirection.up,
+      );
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.bottom,
+          direction: TextDirection.ltr,
+        ),
+        AxisDirection.down,
+      );
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.leading,
+          direction: TextDirection.ltr,
+        ),
+        AxisDirection.left,
+      );
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.trailing,
+          direction: TextDirection.ltr,
+        ),
+        AxisDirection.right,
+      );
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.leading,
+          direction: TextDirection.rtl,
+        ),
+        AxisDirection.right,
+      );
+      expect(
+        await openWith(
+          edge: GlassPopoverArrowEdge.trailing,
+          direction: TextDirection.rtl,
+        ),
+        AxisDirection.left,
+      );
+    });
+
+    testWidgets(
+        'clamps arrow offset safely inside flat span near left and right screen edges',
+        (tester) async {
+      _setPhoneViewport(tester);
+
+      Future<void> verifyEdgeClamp(
+        Rect triggerRect, {
+        required double expectedCenter,
+      }) async {
+        await tester.pumpWidget(
+          _harness(
+            child: Center(
+              child: Builder(
+                builder: (context) => CupertinoButton(
+                  onPressed: () => showGlassConfirmationDialog<void>(
+                    context: context,
+                    morphFromRect: triggerRect,
+                    showArrow: true,
+                    title: 'Edge Clamp',
+                    actions: [
+                      GlassConfirmationDialogAction(
+                        label: 'OK',
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        final container = findArrowedContainer(tester);
+        final shape = container.shape as LiquidArrowedRoundedSuperellipse;
+        final outerRect = tester.getRect(find.byWidget(container));
+
+        expect(outerRect.left, greaterThanOrEqualTo(10.0 - 0.5));
+        expect(outerRect.right, lessThanOrEqualTo(402.0 - 10.0 + 0.5));
+        // Straight-run minimum inset = cornerRadius (34) + halfBaseWithFillet (16) = 50.
+        expect(shape.arrowCenter, closeTo(expectedCenter, 0.5));
+        expect(shape.arrowCenter, greaterThanOrEqualTo(50.0 - 0.1));
+        expect(
+          shape.arrowCenter,
+          lessThanOrEqualTo(outerRect.width - 50.0 + 0.1),
+        );
+
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+      }
+
+      // Near left edge (center.dx = 34 -> raw offset = 24 -> clamped to 50).
+      await verifyEdgeClamp(
+        const Rect.fromLTWH(12, 500, 44, 44),
+        expectedCenter: 50.0,
+      );
+      // Near right edge (center.dx = 368 -> raw offset = 216 -> clamped to 190).
+      await verifyEdgeClamp(
+        const Rect.fromLTWH(346, 500, 44, 44),
+        expectedCenter: 190.0,
+      );
+    });
+
+    testWidgets(
+        'falls back cleanly to centered 320 pt platter with no arrow when unanchored',
+        (tester) async {
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  showArrow: true,
+                  arrowEdge: GlassPopoverArrowEdge.bottom,
+                  title: 'Unanchored Arrow Flag',
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'Proceed',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Unanchored Arrow Flag'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      final container = tester.widget<GlassContainer>(
+        find.byType(GlassContainer),
+      );
+      expect(container.shape, isNot(isA<LiquidArrowedRoundedSuperellipse>()));
+      expect(
+        tester.getRect(find.byType(GlassContainer)).width,
+        closeTo(kGlassAlertPlatterWidth, 1.0),
+      );
+    });
+
+    testWidgets(
+        'respects Reduce Motion, ESC dismissal, and re-anchors on viewport rotation / resize',
+        (tester) async {
+      _setPhoneViewport(
+        tester,
+        size: const Size(874, 402),
+        padding: const EdgeInsets.only(left: 59, right: 59, bottom: 21),
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          disableAnimations: true,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 40),
+              child: GlassMorphTrigger(
+                builder: (context, anchor) => SizedBox(
+                  width: 120,
+                  height: 44,
+                  child: CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    onPressed: () => showGlassConfirmationDialog<void>(
+                      context: context,
+                      morphFrom: anchor,
+                      showArrow: true,
+                      title: 'Reduced Arrow',
+                      actions: [
+                        GlassConfirmationDialogAction(
+                          label: 'OK',
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                    child: const Text('Anchor'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Anchor'));
+      // Frame 0 measures; frame 1 settles immediately under Reduce Motion.
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Reduced Arrow'), findsOneWidget);
+      final beforeRect = tester.getRect(
+        find.byWidget(findArrowedContainer(tester)),
+      );
+      expect(beforeRect.center.dx, closeTo(437.0, 1.5));
+
+      // Rotate to portrait (402×874) — arrowed popover re-anchors to new center.
+      tester.view.physicalSize = const Size(402, 874);
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      await tester.pump();
+      await tester.pump();
+
+      final afterRect = tester.getRect(
+        find.byWidget(findArrowedContainer(tester)),
+      );
+      expect(afterRect.center.dx, closeTo(201.0, 1.5));
+      expect(afterRect.right, lessThanOrEqualTo(402.0 - 10.0 + 0.5));
+      expect(afterRect.left, greaterThanOrEqualTo(10.0 - 0.5));
+
+      // Escape dismisses cleanly under Reduce Motion.
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.text('Reduced Arrow'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'renders cleanly across standard, minimal, dark mode, and platformViewBackdrop',
+        (tester) async {
+      _setPhoneViewport(tester);
+
+      for (final (quality, pvb, dark) in const [
+        (GlassQuality.standard, false, false),
+        (GlassQuality.standard, false, true),
+        (GlassQuality.minimal, false, false),
+        (GlassQuality.premium, true, true),
+      ]) {
+        await tester.pumpWidget(
+          _harness(
+            brightness: dark ? Brightness.dark : Brightness.light,
+            child: Center(
+              child: Builder(
+                builder: (context) => CupertinoButton(
+                  onPressed: () => showGlassConfirmationDialog<void>(
+                    context: context,
+                    morphFromRect: const Rect.fromLTWH(160, 480, 80, 44),
+                    showArrow: true,
+                    quality: quality,
+                    platformViewBackdrop: pvb,
+                    title: 'Tier Check',
+                    actions: [
+                      GlassConfirmationDialogAction(
+                        label: 'Close',
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  child: const Text('Open'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Tier Check'), findsOneWidget);
+        expect(
+          findArrowedContainer(tester).shape,
+          isA<LiquidArrowedRoundedSuperellipse>(),
+        );
+
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.text('Tier Check'), findsNothing);
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets(
+        'respects custom shape override and mounts zero idle Opacity/OverflowBox/ImageFiltered wrappers',
+        (tester) async {
+      _setPhoneViewport(tester);
+      const customShape = LiquidRoundedRectangle(borderRadius: 18);
+
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  morphFromRect: const Rect.fromLTWH(160, 480, 80, 44),
+                  showArrow: true,
+                  shape: customShape,
+                  title: 'Custom Shape',
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'OK',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final container = tester.widget<GlassContainer>(
+        find.byType(GlassContainer),
+      );
+      expect(container.shape, customShape);
+
+      final platterElement = tester.element(find.byType(GlassAlertPlatterCard));
+      final foundIdleMorphWrappers = <String>[];
+      platterElement.visitAncestorElements((ancestor) {
+        if (ancestor.widget is GlassContainer) return false;
+        final w = ancestor.widget;
+        if (w is Opacity ||
+            w is OverflowBox ||
+            (w is ImageFiltered && w.enabled)) {
+          foundIdleMorphWrappers.add(w.toStringShort());
+        }
+        return true;
+      });
+      expect(foundIdleMorphWrappers, isEmpty);
+    });
+
+    testWidgets(
+        'stays within nested Navigator bounds when useRootNavigator is false',
+        (tester) async {
+      _setPhoneViewport(
+        tester,
+        size: const Size(800, 800),
+        padding: EdgeInsets.zero,
+      );
+
+      final nestedNavKey = GlobalKey();
+      await tester.pumpWidget(
+        _harness(
+          child: Align(
+            alignment: Alignment.topLeft,
+            child: Padding(
+              padding: const EdgeInsets.only(left: 100, top: 80),
+              child: SizedBox(
+                key: nestedNavKey,
+                width: 340,
+                height: 480,
+                child: Navigator(
+                  onGenerateRoute: (_) => CupertinoPageRoute<void>(
+                    builder: (nestedContext) => Align(
+                      alignment: Alignment.bottomRight,
+                      child: Padding(
+                        padding: const EdgeInsets.only(right: 12, bottom: 24),
+                        child: GlassMorphTrigger(
+                          builder: (ctx, anchor) => SizedBox(
+                            width: 60,
+                            height: 44,
+                            child: CupertinoButton(
+                              padding: EdgeInsets.zero,
+                              onPressed: () =>
+                                  showGlassConfirmationDialog<void>(
+                                context: ctx,
+                                morphFrom: anchor,
+                                showArrow: true,
+                                useRootNavigator: false,
+                                title: 'Nested Nav',
+                                message: 'Must stay inside the nested pane.',
+                                actions: [
+                                  GlassConfirmationDialogAction(
+                                    label: 'OK',
+                                    onPressed: () {},
+                                  ),
+                                ],
+                              ),
+                              child: const Text('Nested'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final paneRect = tester.getRect(find.byKey(nestedNavKey));
+      expect(paneRect, const Rect.fromLTWH(100, 80, 340, 480));
+
+      await tester.tap(find.text('Nested'));
+      await tester.pumpAndSettle();
+
+      final container = findArrowedContainer(tester);
+      final outerRect = tester.getRect(find.byWidget(container));
+      expect(outerRect.left, greaterThanOrEqualTo(paneRect.left + 10.0 - 0.5));
+      expect(outerRect.right, lessThanOrEqualTo(paneRect.right - 10.0 + 0.5));
+      expect(outerRect.top, greaterThanOrEqualTo(paneRect.top + 10.0 - 0.5));
+      expect(outerRect.bottom, lessThanOrEqualTo(paneRect.bottom - 10.0 + 0.5));
+    });
+
+    testWidgets(
+        'syncs custom LiquidArrowedRoundedSuperellipse arrowDirection, arrowCenter, and fillet half-base',
+        (tester) async {
+      _setPhoneViewport(tester);
+      const customArrowed = LiquidArrowedRoundedSuperellipse(
+        borderRadius: 24,
+        arrowDirection: AxisDirection.down,
+        arrowCenter: 10,
+        arrowHeight: 18,
+        arrowSlope: 1.1,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  // Near top-left edge: cannot fit above (must flip to up) and
+                  // arrowCenter must clamp to borderRadius + arrowFilletHalfBase.
+                  morphFromRect: const Rect.fromLTWH(12, 76, 44, 44),
+                  showArrow: true,
+                  shape: customArrowed,
+                  title: 'Custom Arrowed',
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'OK',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final container = findArrowedContainer(tester);
+      final shape = container.shape as LiquidArrowedRoundedSuperellipse;
+      expect(shape.borderRadius, 24.0);
+      expect(shape.arrowHeight, 18.0);
+      expect(shape.arrowSlope, 1.1);
+      expect(shape.arrowDirection, AxisDirection.up);
+      expect(
+        shape.arrowCenter,
+        closeTo(24.0 + customArrowed.arrowFilletHalfBase, 0.5),
+      );
+    });
+
+    testWidgets(
+        'horizontal arrow wraps cleanly on first open and live width resize grows and shrinks height without overflow',
+        (tester) async {
+      // Part A: Narrow viewport with horizontal arrow forcing narrower body.
+      _setPhoneViewport(
+        tester,
+        size: const Size(250, 600),
+        padding: EdgeInsets.zero,
+      );
+
+      await tester.pumpWidget(
+        _harness(
+          child: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(250, 600),
+              textScaler: TextScaler.linear(1.45),
+            ),
+            child: Center(
+              child: Builder(
+                builder: (context) => CupertinoButton(
+                  onPressed: () => showGlassConfirmationDialog<void>(
+                    context: context,
+                    morphFromRect: const Rect.fromLTWH(4, 280, 12, 44),
+                    showArrow: true,
+                    arrowEdge: GlassPopoverArrowEdge.leading,
+                    title: 'Confirm Horizontal Wrapping Action',
+                    message:
+                        'Longer explanatory copy that wraps across extra lines when the horizontal arrow narrows the body.',
+                    actions: [
+                      GlassConfirmationDialogAction(
+                        label: 'Delete Permanently Now',
+                        isDestructive: true,
+                        onPressed: () {},
+                      ),
+                    ],
+                  ),
+                  child: const Text('Open Narrow'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Narrow'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final narrowBody = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(narrowBody.width, lessThanOrEqualTo(250.0 - 20.0 - 13.0 + 0.5));
+      await tester.tap(find.text('Delete Permanently Now'));
+      await tester.pumpAndSettle();
+
+      // Part B: Live viewport resize narrower -> taller, then wider -> shorter.
+      tester.view.physicalSize = const Size(402, 700);
+      tester.view.padding = FakeViewPadding.zero;
+
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  morphFromRect: const Rect.fromLTWH(160, 560, 80, 44),
+                  showArrow: true,
+                  title: 'Resize Height Test Title',
+                  message:
+                      'One two three four five six seven eight nine ten eleven twelve thirteen fourteen.',
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'Confirm',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open Resize'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Resize'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final wideBodyRect = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(wideBodyRect.width, closeTo(kGlassConfirmationPopoverWidth, 1.0));
+
+      // Shrink viewport so platter width drops from 240 -> 180 and text wraps.
+      tester.view.physicalSize = const Size(200, 700);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final shrunkBodyRect = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(shrunkBodyRect.width, closeTo(180.0, 1.0));
+      expect(shrunkBodyRect.height, greaterThan(wideBodyRect.height + 10.0));
+
+      // Expand back to 402 -> platter height must shrink back to original height.
+      tester.view.physicalSize = const Size(402, 700);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      final restoredBodyRect =
+          tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(restoredBodyRect.width, closeTo(wideBodyRect.width, 1.0));
+      expect(restoredBodyRect.height, closeTo(wideBodyRect.height, 1.0));
+    });
+
+    testWidgets(
+        'GlassQuality.standard keeps GlassContainer Element mounted across visibility <= 0.01 -> > 0.01',
+        (tester) async {
+      _setPhoneViewport(tester);
+
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  morphFromRect: const Rect.fromLTWH(160, 480, 80, 44),
+                  showArrow: true,
+                  quality: GlassQuality.standard,
+                  title: 'Stable Element',
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'OK',
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final arrowedFinder = find.byWidgetPredicate(
+        (w) =>
+            w is GlassContainer && w.shape is LiquidArrowedRoundedSuperellipse,
+      );
+
+      await tester.tap(find.text('Open'));
+      // Frame 0: offstage measurement completes and starts spring at value 0.0.
+      await tester.pump();
+      // Frame 1: builds arrowed GlassContainer at visibility == 0.0 (<= 0.01).
+      await tester.pump();
+      expect(arrowedFinder, findsOneWidget);
+      final elementAtFrame1 = tester.element(arrowedFinder);
+
+      // Advance 16 ms so visibility crosses > 0.01 and contour rim appears.
+      await tester.pump(const Duration(milliseconds: 16));
+      final elementAt16ms = tester.element(arrowedFinder);
+      expect(identical(elementAtFrame1, elementAt16ms), isTrue);
+
+      await tester.pumpAndSettle();
+      final elementAtSettled = tester.element(arrowedFinder);
+      expect(identical(elementAtFrame1, elementAtSettled), isTrue);
+    });
+
+    testWidgets(
+        'opts out of enclosing GlassBackdropGroup (GlassBackdropGroup.keyOf == null)',
+        (tester) async {
+      _setPhoneViewport(tester);
+      const triggerKey = Key('grouped-trigger');
+
+      await tester.pumpWidget(
+        _harness(
+          child: GlassBackdropGroup(
+            child: Navigator(
+              onGenerateRoute: (_) => CupertinoPageRoute<void>(
+                builder: (nestedContext) => Center(
+                  child: CupertinoButton(
+                    key: triggerKey,
+                    onPressed: () => showGlassConfirmationDialog<void>(
+                      context: nestedContext,
+                      morphFromRect: const Rect.fromLTWH(160, 480, 80, 44),
+                      showArrow: true,
+                      useRootNavigator: false,
+                      title: 'Opted Out',
+                      actions: [
+                        GlassConfirmationDialogAction(
+                          label: 'OK',
+                          onPressed: () {},
+                        ),
+                      ],
+                    ),
+                    child: const Text('Open'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Confirm trigger sits inside an active GlassBackdropGroup.
+      expect(
+        GlassBackdropGroup.keyOf(tester.element(find.byKey(triggerKey))),
+        isNotNull,
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final containerElement = tester.element(
+        find.byWidgetPredicate(
+          (w) =>
+              w is GlassContainer &&
+              w.shape is LiquidArrowedRoundedSuperellipse,
+        ),
+      );
+      expect(GlassBackdropGroup.keyOf(containerElement), isNull);
+    });
+
+    testWidgets(
+        'width resize while keyboard is open does not permanently crush height after keyboard dismisses',
+        (tester) async {
+      _setPhoneViewport(tester, size: const Size(402, 874));
+      addTearDown(tester.view.resetViewInsets);
+
+      final longMessage = List.filled(
+        3,
+        'Detailed confirmation body line for keyboard resize.',
+      ).join(' ');
+
+      await tester.pumpWidget(
+        _harness(
+          child: Center(
+            child: Builder(
+              builder: (context) => CupertinoButton(
+                onPressed: () => showGlassConfirmationDialog<void>(
+                  context: context,
+                  morphFromRect: const Rect.fromLTWH(80, 720, 80, 44),
+                  showArrow: true,
+                  title: 'Tall Keyboard Test',
+                  message: longMessage,
+                  actions: [
+                    GlassConfirmationDialogAction(
+                      label: 'Confirm',
+                      onPressed: () {},
+                    ),
+                    GlassConfirmationDialogAction(
+                      label: 'Delete',
+                      isDestructive: true,
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+
+      final initialBody = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(initialBody.height, greaterThan(420.0));
+
+      // Open keyboard (viewInsets.bottom = 450) -> platter clamps above keyboard.
+      tester.view.viewInsets = const FakeViewPadding(bottom: 450);
+      await tester.pumpAndSettle();
+      final keyboardBody = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(keyboardBody.height, lessThan(360.0));
+
+      // Narrow width while keyboard is still open (402 -> 240, body 240 -> 220).
+      tester.view.physicalSize = const Size(240, 874);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final narrowKeyboardBody =
+          tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(narrowKeyboardBody.width, closeTo(220.0, 1.0));
+      expect(narrowKeyboardBody.height, lessThan(360.0));
+
+      // Dismiss keyboard -> height must restore to natural tall height (not stay crushed).
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final restoredBody = tester.getRect(find.byType(GlassAlertPlatterCard));
+      expect(restoredBody.height, greaterThan(initialBody.height));
+    });
+  });
 }
