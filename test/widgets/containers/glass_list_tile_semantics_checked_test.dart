@@ -1,10 +1,11 @@
 import 'dart:ui' show CheckedState, PointerDeviceKind, Tristate;
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_materialize_scope.dart';
 
 /// A row that is one choice among several (a checkmark list) must tell a
 /// screen reader which row is chosen. macOS gives `button` its role before
@@ -239,9 +240,9 @@ void main() {
       expect(initCount, 1);
       final opacityFinder = find.descendant(
         of: find.byType(GlassListTile),
-        matching: find.byType(Opacity),
+        matching: find.byType(GlassControlledOpacity),
       );
-      expect(tester.widget<Opacity>(opacityFinder).opacity, 1.0);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 1.0);
       expect(
           row(tester, 'Sync Now').flagsCollection.isEnabled, Tristate.isTrue);
 
@@ -261,7 +262,7 @@ void main() {
       expect(initCount, 1, reason: 'Child State must survive enabled toggle');
       expect(taps, 0, reason: 'Mid-press disable must not fire onTap');
       expect(longPresses, 0);
-      expect(tester.widget<Opacity>(opacityFinder).opacity, 0.4);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 0.4);
 
       final disabledData = row(tester, 'Sync Now');
       expect(disabledData.flagsCollection.isEnabled, Tristate.isFalse);
@@ -280,7 +281,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(initCount, 1, reason: 'Child State must survive re-enabling');
-      expect(tester.widget<Opacity>(opacityFinder).opacity, 1.0);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 1.0);
       expect(
           row(tester, 'Sync Now').flagsCollection.isEnabled, Tristate.isTrue);
 
@@ -322,9 +323,9 @@ void main() {
       expect(initCount, 1);
       final opacityFinder = find.descendant(
         of: find.byType(GlassListTile),
-        matching: find.byType(Opacity),
+        matching: find.byType(GlassControlledOpacity),
       );
-      expect(tester.widget<Opacity>(opacityFinder).opacity, 0.4);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 0.4);
 
       final data = row(tester, 'System Default');
       expect(data.flagsCollection.isEnabled, Tristate.isFalse);
@@ -335,8 +336,111 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(initCount, 1);
-      expect(tester.widget<Opacity>(opacityFinder).opacity, 1.0);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 1.0);
       semantics.dispose();
+    });
+
+    testWidgets(
+        'enabled tile has no RenderOpacity forcing alwaysNeedsCompositing and '
+        'standalone disabled tile dims content inside AdaptiveGlass',
+        (tester) async {
+      final enabled = ValueNotifier<bool>(true);
+      addTearDown(enabled.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: ListView(
+              children: [
+                ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GlassListTile(
+                        key: const ValueKey('grouped'),
+                        title: const Text('Grouped Row'),
+                        enabled: isEnabled,
+                        onTap: () {},
+                      ),
+                      GlassListTile.standalone(
+                        key: const ValueKey('standalone'),
+                        title: const Text('Standalone Row'),
+                        enabled: isEnabled,
+                        onTap: () {},
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Enabled grouped and standalone rows must not have any RenderOpacity
+      // with alwaysNeedsCompositing == true.
+      for (final tileKey in const [
+        ValueKey('grouped'),
+        ValueKey('standalone'),
+      ]) {
+        final root = tester.renderObject(find.byKey(tileKey));
+        final compositingOpacities = <RenderOpacity>[];
+        void visit(RenderObject ro) {
+          // ignore: invalid_use_of_protected_member
+          if (ro is RenderOpacity && ro.alwaysNeedsCompositing) {
+            compositingOpacities.add(ro);
+          }
+          ro.visitChildren(visit);
+        }
+
+        visit(root);
+        expect(
+          compositingOpacities,
+          isEmpty,
+          reason:
+              'Enabled $tileKey must not force a compositing boundary via RenderOpacity.',
+        );
+      }
+
+      // Disable both tiles.
+      enabled.value = false;
+      await tester.pumpAndSettle();
+
+      final standaloneFinder = find.byKey(const ValueKey('standalone'));
+      final adaptiveGlassFinder = find.descendant(
+        of: standaloneFinder,
+        matching: find.byType(AdaptiveGlass),
+      );
+      expect(adaptiveGlassFinder, findsOneWidget);
+
+      // AdaptiveGlass must NOT have an Opacity or GlassControlledOpacity
+      // ancestor (a saveLayer above AdaptiveGlass breaks Impeller glass).
+      expect(
+        find.ancestor(
+          of: adaptiveGlassFinder,
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.ancestor(
+          of: adaptiveGlassFinder,
+          matching: find.byType(GlassControlledOpacity),
+        ),
+        findsNothing,
+      );
+
+      // Instead, interior content inside AdaptiveGlass is dimmed to 0.4
+      // (AdaptiveGlass itself may also mount an internal 1.0 wrapper).
+      final interiorOpacityFinder = find.descendant(
+        of: adaptiveGlassFinder,
+        matching: find.byWidgetPredicate(
+          (w) => w is GlassControlledOpacity && w.opacity == 0.4,
+        ),
+      );
+      expect(interiorOpacityFinder, findsOneWidget);
     });
 
     testWidgets(
@@ -435,8 +539,9 @@ void main() {
       expect(inserted, 0);
     });
 
-    testWidgets('disabling tile mid-delete animation does not invoke onDelete',
-        (tester) async {
+    testWidgets(
+        'disabling tile mid-delete animation cancels removal without invoking '
+        'onDelete or leaving a zero-height zombie row', (tester) async {
       var deleted = 0;
       final enabled = ValueNotifier<bool>(true);
       addTearDown(enabled.dispose);
@@ -462,6 +567,9 @@ void main() {
         ),
       );
 
+      final initialHeight = tester.getSize(find.byType(GlassListTile)).height;
+      expect(initialHeight, greaterThan(0));
+
       // Reveal the Delete confirmation button.
       await tester.tap(find.byIcon(CupertinoIcons.minus_circle_fill));
       await tester.pumpAndSettle();
@@ -474,6 +582,33 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(deleted, 0);
+      expect(
+        tester.getSize(find.byType(GlassListTile)).height,
+        initialHeight,
+        reason: 'Disabling mid-delete must reset removal height, not collapse '
+            'the row to 0 height.',
+      );
+      final opacityFinder = find.descendant(
+        of: find.byType(GlassListTile),
+        matching: find.byType(GlassControlledOpacity),
+      );
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 0.4);
+      expect(
+        find.descendant(
+          of: find.byType(GlassListTile),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+
+      // Re-enabling keeps the row visible at full height and full opacity.
+      enabled.value = true;
+      await tester.pumpAndSettle();
+
+      expect(deleted, 0);
+      expect(tester.getSize(find.byType(GlassListTile)).height, initialHeight);
+      expect(tester.widget<GlassControlledOpacity>(opacityFinder).opacity, 1.0);
+      expect(find.text('Deleting Row'), findsOneWidget);
     });
   });
 }

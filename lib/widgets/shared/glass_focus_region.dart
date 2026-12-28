@@ -688,7 +688,11 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           onShowFocusHighlight: (v) => _isFocusedNotifier.value = v,
-          onShowHoverHighlight: (v) => _isHoveredNotifier.value = v,
+          onShowHoverHighlight: (isHovered) {
+            if (widget.canRequestFocus) {
+              _isHoveredNotifier.value = isHovered;
+            }
+          },
           child: ValueListenableBuilder<bool>(
             valueListenable: _isFocusedNotifier,
             builder: (context, isFocused, child) =>

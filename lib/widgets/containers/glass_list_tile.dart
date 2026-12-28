@@ -534,6 +534,8 @@ class _GlassListTileState extends State<GlassListTile>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
       isPressed.value = false;
+      _removeController?.stop();
+      _removeController?.value = 0.0;
     }
     _resetConfirmIfNotEditing(
         widget.enabled && (widget.isEditing ?? _ambientIsEditing));
@@ -561,7 +563,7 @@ class _GlassListTileState extends State<GlassListTile>
     final controller = _ensureRemoveController();
     setState(() {
       controller.forward().then((_) {
-        if (mounted && widget.enabled) {
+        if (mounted && widget.enabled && controller.isCompleted) {
           widget.onDelete?.call();
         }
       });
@@ -1123,7 +1125,12 @@ class _GlassListTileState extends State<GlassListTile>
       );
     }
 
-    return Opacity(
+    // Dim interior content via GlassControlledOpacity so enabled rows carry
+    // zero compositing boundary (alwaysNeedsCompositing == false at 1.0),
+    // child State stays stably mounted across enabled transitions, and
+    // GlassListTile.standalone never wraps its outer AdaptiveGlass in an
+    // Impeller-breaking Opacity saveLayer.
+    return GlassControlledOpacity(
       opacity: widget.enabled ? 1.0 : 0.4,
       child: tile,
     );

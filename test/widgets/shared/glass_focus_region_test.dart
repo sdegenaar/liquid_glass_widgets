@@ -408,6 +408,74 @@ void main() {
       expect(isHovered.value, isTrue);
     });
 
+    testWidgets(
+        'flipping canRequestFocus true -> false under a stationary cursor '
+        'keeps hover active and clears on exit', (tester) async {
+      FocusManager.instance.highlightStrategy =
+          FocusHighlightStrategy.alwaysTraditional;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+      var initCount = 0;
+      final canRequestFocus = ValueNotifier<bool>(true);
+      final isHovered = ValueNotifier<bool>(false);
+      addTearDown(canRequestFocus.dispose);
+      addTearDown(isHovered.dispose);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: Center(
+            child: SizedBox(
+              width: 120,
+              height: 44,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: canRequestFocus,
+                builder: (_, focusable, __) => GlassFocusRegion(
+                  enabled: true,
+                  canRequestFocus: focusable,
+                  isHoveredNotifier: isHovered,
+                  child: _StateProbe(
+                    onInit: () => initCount++,
+                    onLayout: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(initCount, 1);
+      expect(isHovered.value, isFalse);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: Offset.zero);
+      await tester.pump();
+
+      await mouse.moveTo(tester.getCenter(find.byType(GlassFocusRegion)));
+      await tester.pump();
+      expect(isHovered.value, isTrue);
+
+      // Flip canRequestFocus true -> false while the cursor stays inside.
+      canRequestFocus.value = false;
+      await tester.pump();
+      expect(initCount, 1);
+      expect(
+        isHovered.value,
+        isTrue,
+        reason: 'FocusableActionDetector.onShowHoverHighlight(false) must not '
+            'clobber hover when canRequestFocus flips true -> false under a '
+            'stationary cursor.',
+      );
+
+      // Moving the cursor out must reset hover to false.
+      await mouse.moveTo(Offset.zero);
+      await tester.pump();
+      expect(isHovered.value, isFalse);
+    });
+
     test('asserts when both isLink and checked are set', () {
       expect(
         () => GlassFocusRegion(
