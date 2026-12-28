@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_materialize_scope.dart'
+    show GlassControlledOpacity;
 
 import '../../shared/test_helpers.dart';
 
@@ -339,10 +341,17 @@ void main() {
           findsNothing,
         );
         expect(
+          find.ancestor(
+            of: find.byType(AdaptiveGlass),
+            matching: find.byType(GlassControlledOpacity),
+          ),
+          findsNothing,
+        );
+        expect(
           find.descendant(
             of: find.byType(AdaptiveGlass),
             matching: find.byWidgetPredicate(
-              (w) => w is Opacity && w.opacity == 0.5,
+              (w) => w is GlassControlledOpacity && w.opacity == 0.5,
             ),
           ),
           findsOneWidget,

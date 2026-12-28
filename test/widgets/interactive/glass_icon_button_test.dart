@@ -536,10 +536,10 @@ void main() {
         ),
       );
       expect(innerIconThemeOf(tester).color, equals(CupertinoColors.white));
-      final opacities = tester.widgetList<Opacity>(
+      final opacities = tester.widgetList<GlassControlledOpacity>(
         find.descendant(
           of: find.byType(GlassIconButton),
-          matching: find.byType(Opacity),
+          matching: find.byType(GlassControlledOpacity),
         ),
       );
       expect(opacities.any((o) => o.opacity == 0.5), isTrue);

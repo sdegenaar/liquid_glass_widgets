@@ -128,6 +128,7 @@ class _GlassGlowState extends State<GlassGlow> {
   final GlobalKey<GlassGlowLayerState> _layerKey =
       GlobalKey<GlassGlowLayerState>();
   Offset? _initialPointerDown;
+  bool _pointerActive = false;
   bool _glowSuppressed = false;
 
   // BUG 3 FIX: Reset suppression flag when glowOnTapOnly is toggled off at
@@ -140,6 +141,7 @@ class _GlassGlowState extends State<GlassGlow> {
       _glowSuppressed = false;
     }
     if (oldWidget.enabled && !widget.enabled) {
+      _pointerActive = false;
       _initialPointerDown = null;
       _glowSuppressed = false;
       _layerKey.currentState?.removeTouch();
@@ -154,18 +156,21 @@ class _GlassGlowState extends State<GlassGlow> {
     return GlassGlowLayer(
       key: _layerKey,
       clipper: widget.clipper,
-      pulse: widget.pulse,
+      pulse: widget.enabled ? widget.pulse : 0.0,
       child: Builder(
         builder: (innerContext) => Listener(
-          behavior: widget.hitTestBehavior,
+          behavior: widget.enabled
+              ? widget.hitTestBehavior
+              : HitTestBehavior.deferToChild,
           onPointerDown: (event) {
             if (!widget.enabled) return;
+            _pointerActive = true;
             _initialPointerDown = event.localPosition;
             _glowSuppressed = false;
             _handlePointer(innerContext, event);
           },
           onPointerMove: (event) {
-            if (!widget.enabled) return;
+            if (!widget.enabled || !_pointerActive) return;
             if (widget.glowOnTapOnly && !_glowSuppressed) {
               final delta =
                   event.localPosition - (_initialPointerDown ?? Offset.zero);
@@ -178,10 +183,16 @@ class _GlassGlowState extends State<GlassGlow> {
             if (!_glowSuppressed) _handlePointer(innerContext, event);
           },
           onPointerUp: (event) {
+            if (!_pointerActive) return;
+            _pointerActive = false;
+            _initialPointerDown = null;
             if (!widget.enabled) return;
             _removeTouch(innerContext);
           },
           onPointerCancel: (event) {
+            if (!_pointerActive) return;
+            _pointerActive = false;
+            _initialPointerDown = null;
             if (!widget.enabled) return;
             _removeTouch(innerContext);
           },

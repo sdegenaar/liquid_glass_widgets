@@ -1,7 +1,9 @@
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_backdrop_group_boundary.dart';
 import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -99,10 +101,10 @@ void main() {
         ),
       );
 
-      final opacities = tester.widgetList<Opacity>(
+      final opacities = tester.widgetList<GlassControlledOpacity>(
         find.descendant(
           of: find.byType(GlassButton),
-          matching: find.byType(Opacity),
+          matching: find.byType(GlassControlledOpacity),
         ),
       );
 
@@ -1431,10 +1433,10 @@ void main() {
         ),
       );
 
-      final opacities = tester.widgetList<Opacity>(
+      final opacities = tester.widgetList<GlassControlledOpacity>(
         find.descendant(
           of: find.byType(GlassButton),
-          matching: find.byType(Opacity),
+          matching: find.byType(GlassControlledOpacity),
         ),
       );
       expect(opacities.any((o) => o.opacity == 0.5), isTrue);
@@ -1483,10 +1485,12 @@ void main() {
       expect(solidDecorationOf(tester).color!.a, equals(0.0));
 
       final controlledOpacityAt0 = tester.widget<GlassControlledOpacity>(
-        find.descendant(
-          of: find.byType(GlassButton),
-          matching: find.byType(GlassControlledOpacity),
-        ),
+        find
+            .ancestor(
+              of: find.byType(_MountCounterChild),
+              matching: find.byType(GlassControlledOpacity),
+            )
+            .first,
       );
       expect(controlledOpacityAt0.opacity, equals(0.0));
 
@@ -1502,10 +1506,12 @@ void main() {
       expect(solidDecorationOf(tester).color!.a, closeTo(0.5, 0.005));
 
       final controlledOpacityAtHalf = tester.widget<GlassControlledOpacity>(
-        find.descendant(
-          of: find.byType(GlassButton),
-          matching: find.byType(GlassControlledOpacity),
-        ),
+        find
+            .ancestor(
+              of: find.byType(_MountCounterChild),
+              matching: find.byType(GlassControlledOpacity),
+            )
+            .first,
       );
       expect(controlledOpacityAtHalf.opacity, closeTo(0.4, 0.005));
 
@@ -2314,6 +2320,155 @@ void main() {
 
       await gesture.cancel();
       await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'enabled GlassButton and GlassIconButton use GlassControlledOpacity with alwaysNeedsCompositing == false and no stock Opacity',
+        (tester) async {
+      for (final surfaceStyle in GlassSurfaceStyle.values) {
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  GlassButton(
+                    key: ValueKey('btn_${surfaceStyle.name}'),
+                    icon: const Icon(CupertinoIcons.heart),
+                    surfaceStyle: surfaceStyle,
+                    onTap: () {},
+                  ),
+                  GlassIconButton(
+                    key: ValueKey('icon_btn_${surfaceStyle.name}'),
+                    icon: const Icon(CupertinoIcons.star),
+                    surfaceStyle: surfaceStyle,
+                    onPressed: () {},
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        for (final key in [
+          ValueKey('btn_${surfaceStyle.name}'),
+          ValueKey('icon_btn_${surfaceStyle.name}'),
+        ]) {
+          final scope = find.byKey(key);
+          expect(
+            find.descendant(of: scope, matching: find.byType(Opacity)),
+            findsNothing,
+            reason:
+                '$key must use GlassControlledOpacity rather than stock Opacity',
+          );
+
+          final controlledFinder = find.descendant(
+            of: scope,
+            matching: find.byType(GlassControlledOpacity),
+          );
+          expect(controlledFinder, findsWidgets, reason: '$key');
+          for (final element in controlledFinder.evaluate()) {
+            final ro = element.renderObject! as RenderOpacity;
+            expect(
+              ro.alwaysNeedsCompositing,
+              isFalse,
+              reason: '$key: enabled GlassControlledOpacity must not force '
+                  'compositing at opacity 1.0',
+            );
+            expect(
+              ro.isRepaintBoundary,
+              isFalse,
+              reason: '$key: enabled GlassControlledOpacity must not open a '
+                  'repaint boundary at opacity 1.0',
+            );
+          }
+
+          final rootRo = tester.renderObject(scope);
+          if (surfaceStyle == GlassSurfaceStyle.glass) {
+            final glassRo = tester.renderObject(
+              find.descendant(
+                of: scope,
+                matching: find.byType(AdaptiveGlass),
+              ),
+            );
+            RenderObject? cursor = glassRo.parent;
+            while (cursor != null && cursor != rootRo) {
+              expect(
+                opensRenderPassBelow(cursor),
+                isFalse,
+                reason: '$key: ancestor $cursor above AdaptiveGlass must not '
+                    'trip opensRenderPassBelow()',
+              );
+              cursor = cursor.parent;
+            }
+          } else {
+            var repaintBoundaries = 0;
+            void walk(RenderObject node) {
+              if (node.isRepaintBoundary) repaintBoundaries++;
+              node.visitChildren(walk);
+            }
+
+            walk(rootRo);
+            expect(
+              repaintBoundaries,
+              0,
+              reason: '$key: enabled solid button must preserve skipBoundary '
+                  'with 0 repaint boundaries',
+            );
+          }
+        }
+      }
+    });
+
+    testWidgets(
+        'toggling enabled on solid GlassButton preserves child State and restores alwaysNeedsCompositing == false',
+        (tester) async {
+      final enabled = ValueNotifier<bool>(true);
+      addTearDown(enabled.dispose);
+      var childMounts = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: ValueListenableBuilder<bool>(
+            valueListenable: enabled,
+            builder: (_, isEnabled, __) => GlassButton.custom(
+              width: 120,
+              height: 44,
+              surfaceStyle: GlassSurfaceStyle.solid,
+              enabled: isEnabled,
+              onTap: () {},
+              child: _MountCounterChild(onInit: () => childMounts++),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(childMounts, 1);
+
+      RenderOpacity controlledRo() => tester.renderObject<RenderOpacity>(
+            find
+                .descendant(
+                  of: find.byType(GlassButton),
+                  matching: find.byType(GlassControlledOpacity),
+                )
+                .first,
+          );
+
+      expect(controlledRo().alwaysNeedsCompositing, isFalse);
+
+      enabled.value = false;
+      await tester.pumpAndSettle();
+      expect(childMounts, 1);
+      expect(controlledRo().opacity, equals(0.5));
+      expect(controlledRo().alwaysNeedsCompositing, isTrue);
+
+      enabled.value = true;
+      await tester.pumpAndSettle();
+      expect(childMounts, 1);
+      expect(controlledRo().opacity, equals(1.0));
+      expect(controlledRo().alwaysNeedsCompositing, isFalse);
     });
   });
 }

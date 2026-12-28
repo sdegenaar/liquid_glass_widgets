@@ -1108,7 +1108,9 @@ class _GlassTextFieldState extends State<GlassTextField> {
             onChanged: (value) {
               _latestText = value;
               widget.onChanged?.call(value);
-              _scheduleLineCountCheck();
+              if (widget.onLineCountChanged != null) {
+                _scheduleLineCountCheck();
+              }
             },
             onEditingComplete: widget.onEditingComplete,
             onSubmitted: widget.onSubmitted,

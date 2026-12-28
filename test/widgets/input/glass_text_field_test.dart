@@ -1338,6 +1338,54 @@ void main() {
     );
 
     testWidgets(
+      'late-attached onLineCountChanged fires with actual line count after typing while callback was null',
+      (tester) async {
+        final attachCallback = ValueNotifier<bool>(false);
+        addTearDown(attachCallback.dispose);
+        final lineCounts = <int>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: attachCallback,
+                  builder: (_, attached, __) => GlassTextField(
+                    maxLines: null,
+                    minLines: 1,
+                    onLineCountChanged: attached ? lineCounts.add : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Type multi-line text while onLineCountChanged is null.
+        await tester.enterText(
+          find.byType(CupertinoTextField),
+          'line one\nline two\nline three',
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts, isEmpty);
+
+        // Attach onLineCountChanged on rebuild — must measure and fire.
+        attachCallback.value = true;
+        await tester.pumpAndSettle();
+        expect(
+          lineCounts,
+          isNotEmpty,
+          reason:
+              'Attaching onLineCountChanged after typing while null must report the current line count',
+        );
+        expect(lineCounts.last, greaterThan(1));
+      },
+    );
+
+    testWidgets(
       'toggling enabled preserves stateful bottom and suffixIcon child State and clears glow',
       (tester) async {
         final enabled = ValueNotifier<bool>(true);

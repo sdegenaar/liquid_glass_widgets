@@ -391,9 +391,10 @@ class _RenderBoundedLabelRow extends RenderBox
     final icon = firstChild;
     final label = icon == null ? null : childAfter(icon);
     if (icon == null || label == null) return 0.0;
-    return icon.getMinIntrinsicWidth(height) +
-        _spacing +
-        label.getMinIntrinsicWidth(height);
+    final iconW = icon.getMinIntrinsicWidth(height);
+    final labelW = label.getMinIntrinsicWidth(height);
+    final gap = (iconW > 0 && labelW > 0) ? _spacing : 0.0;
+    return iconW + gap + labelW;
   }
 
   @override
@@ -401,9 +402,10 @@ class _RenderBoundedLabelRow extends RenderBox
     final icon = firstChild;
     final label = icon == null ? null : childAfter(icon);
     if (icon == null || label == null) return 0.0;
-    return icon.getMaxIntrinsicWidth(height) +
-        _spacing +
-        label.getMaxIntrinsicWidth(height);
+    final iconW = icon.getMaxIntrinsicWidth(height);
+    final labelW = label.getMaxIntrinsicWidth(height);
+    final gap = (iconW > 0 && labelW > 0) ? _spacing : 0.0;
+    return iconW + gap + labelW;
   }
 
   @override
@@ -413,7 +415,7 @@ class _RenderBoundedLabelRow extends RenderBox
     if (icon == null || label == null) return 0.0;
     final iconW = icon.getMaxIntrinsicWidth(double.infinity);
     final labelW = width.isFinite
-        ? math.max(0.0, width - iconW - _spacing)
+        ? math.max(0.0, width - iconW - (iconW > 0 ? _spacing : 0.0))
         : double.infinity;
     return math.max(
       icon.getMinIntrinsicHeight(width),
@@ -428,7 +430,7 @@ class _RenderBoundedLabelRow extends RenderBox
     if (icon == null || label == null) return 0.0;
     final iconW = icon.getMaxIntrinsicWidth(double.infinity);
     final labelW = width.isFinite
-        ? math.max(0.0, width - iconW - _spacing)
+        ? math.max(0.0, width - iconW - (iconW > 0 ? _spacing : 0.0))
         : double.infinity;
     return math.max(
       icon.getMaxIntrinsicHeight(width),
@@ -439,6 +441,37 @@ class _RenderBoundedLabelRow extends RenderBox
   @override
   double? computeDistanceToActualBaseline(TextBaseline baseline) {
     return defaultComputeDistanceToFirstActualBaseline(baseline);
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) {
+    final icon = firstChild;
+    final label = icon == null ? null : childAfter(icon);
+    if (icon == null || label == null) {
+      return constraints.smallest;
+    }
+
+    final maxW = constraints.maxWidth;
+    final maxH = constraints.maxHeight;
+
+    final iconSize = icon.getDryLayout(
+      BoxConstraints(maxWidth: maxW, maxHeight: maxH),
+    );
+
+    final remainingW = maxW.isFinite
+        ? math.max(
+            0.0,
+            maxW - iconSize.width - (iconSize.width > 0 ? _spacing : 0.0),
+          )
+        : double.infinity;
+    final labelSize = label.getDryLayout(
+      BoxConstraints(maxWidth: remainingW, maxHeight: maxH),
+    );
+
+    final gap = (iconSize.width > 0 && labelSize.width > 0) ? _spacing : 0.0;
+    final contentW = iconSize.width + gap + labelSize.width;
+    final contentH = math.max(iconSize.height, labelSize.height);
+    return constraints.constrain(Size(contentW, contentH));
   }
 
   @override
@@ -460,7 +493,10 @@ class _RenderBoundedLabelRow extends RenderBox
     final iconSize = icon.size;
 
     final remainingW = maxW.isFinite
-        ? math.max(0.0, maxW - iconSize.width - _spacing)
+        ? math.max(
+            0.0,
+            maxW - iconSize.width - (iconSize.width > 0 ? _spacing : 0.0),
+          )
         : double.infinity;
     label.layout(
       BoxConstraints(maxWidth: remainingW, maxHeight: maxH),
@@ -468,7 +504,8 @@ class _RenderBoundedLabelRow extends RenderBox
     );
     final labelSize = label.size;
 
-    final contentW = iconSize.width + _spacing + labelSize.width;
+    final gap = (iconSize.width > 0 && labelSize.width > 0) ? _spacing : 0.0;
+    final contentW = iconSize.width + gap + labelSize.width;
     final contentH = math.max(iconSize.height, labelSize.height);
     size = constraints.constrain(Size(contentW, contentH));
 
@@ -480,10 +517,10 @@ class _RenderBoundedLabelRow extends RenderBox
     final labelData = label.parentData! as _BoundedLabelRowParentData;
     if (_textDirection == TextDirection.rtl) {
       labelData.offset = Offset(startX, labelY);
-      iconData.offset = Offset(startX + labelSize.width + _spacing, iconY);
+      iconData.offset = Offset(startX + labelSize.width + gap, iconY);
     } else {
       iconData.offset = Offset(startX, iconY);
-      labelData.offset = Offset(startX + iconSize.width + _spacing, labelY);
+      labelData.offset = Offset(startX + iconSize.width + gap, labelY);
     }
   }
 
