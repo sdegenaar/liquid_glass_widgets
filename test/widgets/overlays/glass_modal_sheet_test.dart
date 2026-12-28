@@ -1851,6 +1851,305 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'non-fitted sheet snaps back to settled detent on pointer cancel mid-drag '
+      'and allows subsequent upward drag',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final reportedStates = <GlassSheetState>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  detents: const {
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  initialState: GlassSheetState.half,
+                  halfSize: 0.5,
+                  fullSize: 0.9,
+                  onStateChanged: reportedStates.add,
+                  child: const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.half);
+        expect(controller.value, closeTo(0.5, 0.02));
+
+        // Drag upward past the snap threshold into mid-air, then cancel the
+        // pointer before release.
+        final gesture = await tester.startGesture(const Offset(400, 450));
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await gesture.moveBy(const Offset(0, -30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(controller.value, greaterThan(0.65));
+
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+
+        // Must spring back to the settled `half` detent — never stay frozen
+        // mid-air or dismiss on cancel.
+        expect(controller.currentState, GlassSheetState.half);
+        expect(controller.value, closeTo(0.5, 0.02));
+        expect(reportedStates, isEmpty);
+
+        // Subsequent upward drag must still expand cleanly to `full` (proving
+        // `_currentState` was not left desynced from `_settledState`).
+        final expand = await tester.startGesture(const Offset(400, 450));
+        await tester.pump();
+        for (var i = 0; i < 8; i++) {
+          await expand.moveBy(const Offset(0, -30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await expand.up();
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.full);
+        expect(controller.value, closeTo(0.9, 0.02));
+      },
+    );
+
+    testWidgets(
+      'GlassModalSheet.show hides only its own route when a child route covers it',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        late BuildContext sheetContext;
+        late BuildContext coveringContext;
+        late Future<String?> sheetFuture;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () {
+                    sheetFuture = GlassModalSheet.show<String>(
+                      context: context,
+                      controller: controller,
+                      builder: (ctx) {
+                        sheetContext = ctx;
+                        return const Center(child: Text('Sheet Content'));
+                      },
+                    );
+                  },
+                  child: const Text('Open Sheet'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+        expect(find.text('Sheet Content'), findsOneWidget);
+
+        // Push another route on top of the modal sheet route.
+        Navigator.of(sheetContext).push<void>(
+          MaterialPageRoute<void>(
+            builder: (ctx) {
+              coveringContext = ctx;
+              return const Scaffold(
+                body: Center(child: Text('Covering Child Route')),
+              );
+            },
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Covering Child Route'), findsOneWidget);
+
+        // Dismissing the sheet programmatically must remove ONLY the sheet
+        // route, completing its Future with null while leaving the covering
+        // child route visible and intact.
+        controller.snapToState(GlassSheetState.hidden);
+        await tester.pumpAndSettle();
+
+        expect(await sheetFuture, isNull);
+        expect(find.text('Covering Child Route'), findsOneWidget);
+        expect(find.byType(GlassModalSheet), findsNothing);
+
+        // Popping the covering child route afterwards must cleanly return to
+        // the root route with no Navigator assertion or exception.
+        Navigator.of(coveringContext).pop();
+        await tester.pumpAndSettle();
+        expect(find.text('Open Sheet'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'non-dragging child tap cancel after controller.jumpTo leaves sheet in place',
+      (tester) async {
+        final controller = GlassModalSheetController();
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  mode: GlassSheetMode.dismissible,
+                  detents: const {
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  initialState: GlassSheetState.full,
+                  halfSize: 0.5,
+                  fullSize: 0.9,
+                  child: Center(
+                    child: ElevatedButton(
+                      key: const ValueKey('sheet-child-btn'),
+                      onPressed: () {},
+                      child: const Text('Child Action'),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.currentState, GlassSheetState.full);
+
+        // Reposition programmatically via controller.value (jumpTo) without
+        // changing settled state.
+        controller.value = 0.5;
+        await tester.pump();
+        expect(controller.value, closeTo(0.5, 0.01));
+
+        // Tap down on child button (outside handle zone) and cancel without
+        // dragging: must neither snap back to full nor dismiss.
+        final btnCenter =
+            tester.getCenter(find.byKey(const ValueKey('sheet-child-btn')));
+        final tap = await tester.startGesture(btnCenter);
+        await tester.pump();
+        await tap.cancel();
+        await tester.pumpAndSettle();
+
+        expect(controller.value, closeTo(0.5, 0.02));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'multi-touch cancel on pointer 2 does not yank pointer 1 active drag',
+      (tester) async {
+        final controller = GlassModalSheetController();
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  detents: const {
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  initialState: GlassSheetState.half,
+                  halfSize: 0.5,
+                  fullSize: 0.9,
+                  child: const SizedBox.expand(),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.value, closeTo(0.5, 0.02));
+
+        // Pointer 1 drags upward into mid-air.
+        final p1 =
+            await tester.startGesture(const Offset(400, 450), pointer: 1);
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await p1.moveBy(const Offset(0, -30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        final valueBeforePalm = controller.value;
+        expect(valueBeforePalm, greaterThan(0.65));
+
+        // Pointer 2 touches down and cancels (palm rejection).
+        final p2 =
+            await tester.startGesture(const Offset(250, 450), pointer: 2);
+        await tester.pump();
+        await p2.cancel();
+        await tester.pump(const Duration(milliseconds: 50));
+
+        // Pointer 1's drag must remain undisturbed.
+        expect(controller.value, closeTo(valueBeforePalm, 0.02));
+
+        // Pointer 1 finishes the upward drag cleanly to full.
+        await p1.moveBy(const Offset(0, -40));
+        await tester.pump(const Duration(milliseconds: 16));
+        await p1.up();
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.full);
+        expect(controller.value, closeTo(0.9, 0.02));
+      },
+    );
+
+    testWidgets(
+      'fitted sheet pointer cancel mid-drag snaps back cleanly without dismissing',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final reportedStates = <GlassSheetState>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  mode: GlassSheetMode.dismissible,
+                  detents: const {GlassSheetDetent.fitted},
+                  initialState: GlassSheetState.half,
+                  onStateChanged: reportedStates.add,
+                  child: const SizedBox(
+                    width: double.infinity,
+                    height: 260,
+                    child: Center(child: Text('Fitted Content')),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final settledValue = controller.value;
+        expect(settledValue, greaterThan(0.2));
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Drag the fitted sheet downward past the dismiss threshold, then cancel.
+        final contentCenter = tester.getCenter(find.text('Fitted Content'));
+        final gesture = await tester.startGesture(contentCenter);
+        await tester.pump();
+        for (var i = 0; i < 6; i++) {
+          await gesture.moveBy(const Offset(0, 30));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(controller.value, lessThan(settledValue - 0.1));
+
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.half);
+        expect(controller.value, closeTo(settledValue, 0.02));
+        expect(reportedStates, isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
