@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter/physics.dart';
 
 /// The [GlassLargeTitleController.collapseProgress] at or above which the
@@ -103,4 +104,56 @@ bool resetLargeTitleInlineVisible(Object controller, double progress) {
   final next = progress >= largeTitleHandoverRevealProgress;
   _inlineVisibleState[controller] = next;
   return next;
+}
+
+/// Internal per-controller synchronous attachment/reset listeners used by
+/// [GlassAppBar] so [GlassLargeTitleController] does not expose internal
+/// coordination hooks on the frozen 1.x public API.
+final Expando<List<VoidCallback>> _attachmentListenersState =
+    Expando<List<VoidCallback>>('largeTitleAttachmentListeners');
+
+/// Internal monotonic counter incremented whenever a fresh [ScrollPosition]
+/// attaches and resets [GlassLargeTitleController.collapseProgress].
+final Expando<int> _resetEpochState = Expando<int>('largeTitleResetEpoch');
+
+/// Registers a synchronous attachment/reset listener for [controller].
+void addLargeTitleAttachmentListener(Object controller, VoidCallback listener) {
+  final listeners = _attachmentListenersState[controller] ??= <VoidCallback>[];
+  listeners.add(listener);
+}
+
+/// Removes a synchronous attachment/reset listener for [controller].
+void removeLargeTitleAttachmentListener(
+  Object controller,
+  VoidCallback listener,
+) {
+  _attachmentListenersState[controller]?.remove(listener);
+}
+
+/// Invokes all registered synchronous attachment/reset listeners for
+/// [controller].
+void notifyLargeTitleAttachmentListeners(Object controller) {
+  final listeners = _attachmentListenersState[controller];
+  if (listeners == null || listeners.isEmpty) return;
+  for (final listener in List<VoidCallback>.of(listeners)) {
+    listener();
+  }
+}
+
+/// Returns the current reset epoch for [controller].
+int largeTitleResetEpoch(Object controller) =>
+    _resetEpochState[controller] ?? 0;
+
+/// Increments and returns the reset epoch for [controller].
+int bumpLargeTitleResetEpoch(Object controller) {
+  final next = (_resetEpochState[controller] ?? 0) + 1;
+  _resetEpochState[controller] = next;
+  return next;
+}
+
+/// Releases all internal handover state associated with [controller].
+void disposeLargeTitleHandoverState(Object controller) {
+  _inlineVisibleState[controller] = null;
+  _attachmentListenersState[controller] = null;
+  _resetEpochState[controller] = null;
 }

@@ -86,7 +86,10 @@ class GlassLargeTitleController extends ChangeNotifier {
     this.showInlineTitleWhenDetached = false,
   })  : _collapseTitleHeight = collapseTitleHeight,
         _searchBarHeight = searchBarHeight {
-    _scrollController = ScrollController(onAttach: _onPositionAttached);
+    _scrollController = ScrollController(
+      onAttach: _onPositionAttached,
+      onDetach: _onPositionDetached,
+    );
     _scrollController.addListener(_onScroll);
   }
 
@@ -96,29 +99,15 @@ class GlassLargeTitleController extends ChangeNotifier {
 
   late final ScrollController _scrollController;
   final Set<Object> _attachedTitles = {};
-  final List<VoidCallback> _attachmentListeners = [];
   bool _disposed = false;
 
   /// Whether at least one [GlassLargeTitle] is currently mounted for this
   /// controller.
   bool get hasAttachedTitle => _attachedTitles.isNotEmpty;
 
-  /// Registers a synchronous attachment listener (used by [GlassAppBar]'s
-  /// render object to avoid a 1-frame title flash on mount/unmount).
-  void addAttachmentListener(VoidCallback listener) {
-    _attachmentListeners.add(listener);
-  }
-
-  /// Removes a listener registered with [addAttachmentListener].
-  void removeAttachmentListener(VoidCallback listener) {
-    _attachmentListeners.remove(listener);
-  }
-
   void _notifyAttachmentListeners() {
-    if (_disposed || _attachmentListeners.isEmpty) return;
-    for (final listener in List<VoidCallback>.of(_attachmentListeners)) {
-      listener();
-    }
+    if (_disposed) return;
+    notifyLargeTitleAttachmentListeners(this);
   }
 
   void _attachTitle(Object owner) {
@@ -144,17 +133,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   // Raw offset for overscroll rubber-band stretch. May be negative on iOS.
   double _rawScrollOffset = 0.0;
 
-  int _resetEpoch = 0;
-
   bool _searchPresented = false;
-
-  /// Monotonic counter incremented whenever a fresh [ScrollPosition] attaches
-  /// and resets [collapseProgress] (for example, remounting a
-  /// [CustomScrollView] at offset `0.0`).
-  ///
-  /// Used by [GlassAppBar] to snap inline title visibility on the same frame
-  /// instead of leaking a stale heading or running the dismiss spring.
-  int get resetEpoch => _resetEpoch;
 
   /// The [ScrollController] to attach to your [CustomScrollView].
   ScrollController get scrollController => _scrollController;
@@ -246,7 +225,7 @@ class GlassLargeTitleController extends ChangeNotifier {
     _collapseProgress = newTitleProgress;
     _searchBarCollapseProgress = newSearchProgress;
     if (!changed) return;
-    _resetEpoch++;
+    bumpLargeTitleResetEpoch(this);
     _notifyAttachmentListeners();
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks ||
@@ -259,6 +238,27 @@ class GlassLargeTitleController extends ChangeNotifier {
     }
   }
 
+  void _onPositionDetached(ScrollPosition position) {
+    if (_disposed) return;
+    // ScrollController.detach invokes onDetach BEFORE removing `position`
+    // from `positions`, so a 2 -> 1 transition observes 2 positions here.
+    final remaining = _scrollController.positions
+        .where((p) => !identical(p, position))
+        .toList(growable: false);
+    if (remaining.length != 1) return;
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && _scrollController.positions.length == 1) {
+          _updateState();
+        }
+      });
+    } else {
+      _updateStateForPosition(remaining.single);
+    }
+  }
+
   void _onScroll() {
     // Fires in the gesture/animation phase — always before the build phase.
     // Safe to call notifyListeners() synchronously here.
@@ -267,7 +267,12 @@ class GlassLargeTitleController extends ChangeNotifier {
 
   void _updateState() {
     if (_scrollController.positions.length != 1) return;
-    final offset = _scrollController.offset;
+    _updateStateForPosition(_scrollController.positions.single);
+  }
+
+  void _updateStateForPosition(ScrollPosition position) {
+    if (!position.hasPixels) return;
+    final offset = position.pixels;
 
     // Phase 1: large title collapses over first window.
     final newTitleProgress = (offset / _collapseTitleHeight).clamp(0.0, 1.0);
@@ -298,7 +303,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _attachedTitles.clear();
-    _attachmentListeners.clear();
+    disposeLargeTitleHandoverState(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -496,7 +501,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
   void initState() {
     super.initState();
     widget.controller._attachTitle(this);
-    _seenResetEpoch = widget.controller.resetEpoch;
+    _seenResetEpoch = largeTitleResetEpoch(widget.controller);
     _inlineVisible = isLargeTitleInlineVisible(
       widget.controller,
       widget.controller.collapseProgress,
@@ -530,7 +535,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
       oldWidget.controller.removeListener(_onProgressChanged);
       widget.controller._attachTitle(this);
       widget.controller.addListener(_onProgressChanged);
-      _seenResetEpoch = widget.controller.resetEpoch;
+      _seenResetEpoch = largeTitleResetEpoch(widget.controller);
       final next = isLargeTitleInlineVisible(
         widget.controller,
         widget.controller.collapseProgress,
@@ -581,8 +586,9 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
 
   void _onProgressChanged() {
     if (!mounted) return;
-    final resetChanged = widget.controller.resetEpoch != _seenResetEpoch;
-    _seenResetEpoch = widget.controller.resetEpoch;
+    final currentEpoch = largeTitleResetEpoch(widget.controller);
+    final resetChanged = currentEpoch != _seenResetEpoch;
+    _seenResetEpoch = currentEpoch;
     final next = isLargeTitleInlineVisible(
       widget.controller,
       widget.controller.collapseProgress,
@@ -787,9 +793,13 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
     final searchHeightFactor = (1.0 - searchProgress).clamp(0.0, 1.0);
 
     final horizontalSafe = MediaQuery.paddingOf(context);
-    final effectivePadding = widget.padding.add(
-      EdgeInsets.only(left: horizontalSafe.left, right: horizontalSafe.right),
+    final horizontalSafeInsets = EdgeInsets.only(
+      left: horizontalSafe.left,
+      right: horizontalSafe.right,
     );
+    final effectivePadding = widget.padding.add(horizontalSafeInsets);
+    final effectiveSearchBarPadding =
+        widget.searchBarPadding.add(horizontalSafeInsets);
 
     return SliverToBoxAdapter(
       child: Transform.scale(
@@ -866,7 +876,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
                     opacity: searchFadeOut,
                     child: Padding(
                       key: _searchBarKey,
-                      padding: widget.searchBarPadding,
+                      padding: effectiveSearchBarPadding,
                       child: widget.searchBar,
                     ),
                   ),

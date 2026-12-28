@@ -1,6 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/widgets/surfaces/large_title_handover.dart';
@@ -402,6 +402,47 @@ void main() {
       );
     }
 
+    RenderObject inlineGateRenderObject(WidgetTester tester, Finder barTitle) {
+      RenderObject? current = tester.renderObject(barTitle);
+      while (current != null) {
+        if (current.runtimeType.toString() == '_RenderLargeTitleInlineGate') {
+          return current;
+        }
+        current = current.parent;
+      }
+      fail('Expected an ancestor _RenderLargeTitleInlineGate for $barTitle');
+    }
+
+    double gateDoubleProperty(
+      WidgetTester tester,
+      Finder barTitle,
+      String name,
+    ) {
+      final ro = inlineGateRenderObject(tester, barTitle);
+      final prop = ro
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == name);
+      return prop.value! as double;
+    }
+
+    List<T> collectLayers<T extends Layer>(Layer root) {
+      final result = <T>[];
+      void visit(Layer layer) {
+        if (layer is T) result.add(layer);
+        if (layer is ContainerLayer) {
+          var child = layer.firstChild;
+          while (child != null) {
+            visit(child);
+            child = child.nextSibling;
+          }
+        }
+      }
+
+      visit(root);
+      return result;
+    }
+
     testWidgets('renders normally without controller — no regression',
         (tester) async {
       await tester.pumpWidget(buildApp());
@@ -413,46 +454,39 @@ void main() {
       await tester.pumpWidget(buildApp(ctrl: controller));
       await tester.pump();
 
-      // collapseProgress == 0 → barProgress = (0 - 0.5) / 0.5 = -1 → clamped to 0
-      // → Opacity wraps title at 0.0
-      final opacityFinder = find.ancestor(
-        of: find.text('bar_title'),
-        matching: find.byType(Opacity),
+      expect(
+        gateDoubleProperty(tester, find.text('bar_title'), 'effectiveOpacity'),
+        closeTo(0.0, 0.01),
       );
-      expect(opacityFinder, findsWidgets);
-      final opacity = tester.widgetList<Opacity>(opacityFinder).first;
-      expect(opacity.opacity, closeTo(0.0, 0.01));
     });
 
     testWidgets('bar title stays invisible below 50% collapse progress',
         (tester) async {
-      // The delayed fade means bar title only starts appearing after progress >= 0.5.
+      // The delayed fade means bar title only starts appearing after handover.
       await tester.pumpWidget(buildApp(ctrl: controller));
       await tester.pump();
 
-      final opacityFinder = find.ancestor(
-        of: find.text('bar_title'),
-        matching: find.byType(Opacity),
+      expect(
+        gateDoubleProperty(tester, find.text('bar_title'), 'effectiveOpacity'),
+        closeTo(0.0, 0.01),
       );
-      final opacity = tester.widgetList<Opacity>(opacityFinder).first;
-      // progress=0.0 → barProgress=(0-0.5)/0.5=-1→0.0 → easeOut(0.0)=0.0
-      expect(opacity.opacity, closeTo(0.0, 0.01));
     });
 
-    testWidgets('without controller, no Opacity wrapper around title',
+    testWidgets('without controller, no inline render gate wraps the title',
         (tester) async {
       await tester.pumpWidget(buildApp());
       await tester.pump();
 
-      // With no controller, title should NOT be wrapped in a zero-opacity Opacity.
-      final zeroOpacities = tester
-          .widgetList<Opacity>(find.ancestor(
-            of: find.text('bar_title'),
-            matching: find.byType(Opacity),
-          ))
-          .where((o) => o.opacity < 1.0)
-          .toList();
-      expect(zeroOpacities, isEmpty);
+      RenderObject? current = tester.renderObject(find.text('bar_title'));
+      var foundGate = false;
+      while (current != null) {
+        if (current.runtimeType.toString() == '_RenderLargeTitleInlineGate') {
+          foundGate = true;
+          break;
+        }
+        current = current.parent;
+      }
+      expect(foundGate, isFalse);
     });
 
     testWidgets(
@@ -489,59 +523,53 @@ void main() {
               matching: find.text('Inbox'),
             );
 
-        Opacity barOpacity() => tester
-            .widgetList<Opacity>(
-              find.ancestor(of: barTitle(), matching: find.byType(Opacity)),
-            )
-            .first;
-
-        Transform barTransform() => tester
-            .widgetList<Transform>(
-              find.ancestor(of: barTitle(), matching: find.byType(Transform)),
-            )
-            .first;
-
-        ImageFiltered barBlur() => tester
-            .widgetList<ImageFiltered>(
-              find.ancestor(
-                of: barTitle(),
-                matching: find.byType(ImageFiltered),
-              ),
-            )
-            .first;
+        double barOpacity() =>
+            gateDoubleProperty(tester, barTitle(), 'effectiveOpacity');
+        double barDy() =>
+            gateDoubleProperty(tester, barTitle(), 'effectiveOffsetY');
+        double barSigma() =>
+            gateDoubleProperty(tester, barTitle(), 'effectiveBlurSigma');
 
         // Resting expanded: hidden with zero blur filter and zero translation.
-        expect(barOpacity().opacity, 0.0);
-        expect(barBlur().enabled, isFalse);
-        expect(barTransform().transform.getTranslation().y, 0.0);
+        expect(barOpacity(), 0.0);
+        expect(barSigma(), 0.0);
+        expect(barDy(), 0.0);
 
         // Jump past collapse threshold — reveal must animate, not snap to 1.0.
         controller.scrollController.jumpTo(120);
         await tester.pump();
-        expect(barOpacity().opacity, lessThan(0.1));
+        expect(barOpacity(), lessThan(0.1));
 
         // Mid-reveal (~100 ms): partial opacity, upward glide from +15 pt,
         // and active gaussian blur matching live iOS 27.0 HostedViewWrapper.
         await tester.pump(const Duration(milliseconds: 100));
-        final midOpacity = barOpacity().opacity;
-        final midDy = barTransform().transform.getTranslation().y;
+        final midOpacity = barOpacity();
+        final midDy = barDy();
         expect(midOpacity, greaterThan(0.25));
         expect(midOpacity, lessThan(0.75));
         expect(midDy, greaterThan(2.0));
         expect(midDy, lessThan(14.0));
-        expect(barBlur().enabled, isTrue);
+        expect(barSigma(), greaterThan(largeTitleInlineBlurThreshold));
+
+        final rootLayer = tester.binding.renderView.debugLayer!;
+        expect(
+          collectLayers<OpacityLayer>(rootLayer)
+              .where((l) => l.alpha != null && l.alpha! > 0 && l.alpha! < 255),
+          isNotEmpty,
+        );
+        expect(collectLayers<ImageFilterLayer>(rootLayer), isNotEmpty);
 
         // Progress monotonically toward settled state without overshoot.
         await tester.pump(const Duration(milliseconds: 150));
-        expect(barOpacity().opacity, greaterThan(midOpacity));
-        expect(barOpacity().opacity, lessThanOrEqualTo(1.0));
+        expect(barOpacity(), greaterThan(midOpacity));
+        expect(barOpacity(), lessThanOrEqualTo(1.0));
 
         // Once settled: bit-exact opacity 1.0, offset 0.0, blur disabled, and
         // no active animation callbacks.
         await tester.pumpAndSettle();
-        expect(barOpacity().opacity, 1.0);
-        expect(barTransform().transform.getTranslation().y, 0.0);
-        expect(barBlur().enabled, isFalse);
+        expect(barOpacity(), 1.0);
+        expect(barDy(), 0.0);
+        expect(barSigma(), 0.0);
         expect(tester.binding.transientCallbackCount, 0);
 
         // Scrolling back to top animates both inline dismissal (670 ms) and
@@ -566,17 +594,17 @@ void main() {
         expect(largeTitleAlpha(), lessThan(0.75));
 
         await tester.pump(const Duration(milliseconds: 50));
-        final dismissMidOpacity = barOpacity().opacity;
+        final dismissMidOpacity = barOpacity();
         expect(dismissMidOpacity, greaterThan(0.2));
         expect(dismissMidOpacity, lessThan(0.85));
-        expect(barTransform().transform.getTranslation().y, greaterThan(1.0));
-        expect(barBlur().enabled, isTrue);
+        expect(barDy(), greaterThan(1.0));
+        expect(barSigma(), greaterThan(largeTitleInlineBlurThreshold));
 
         await tester.pumpAndSettle();
         expect(largeTitleAlpha(), 1.0);
-        expect(barOpacity().opacity, 0.0);
-        expect(barTransform().transform.getTranslation().y, 0.0);
-        expect(barBlur().enabled, isFalse);
+        expect(barOpacity(), 0.0);
+        expect(barDy(), 0.0);
+        expect(barSigma(), 0.0);
         expect(tester.binding.transientCallbackCount, 0);
       },
     );
@@ -614,25 +642,22 @@ void main() {
               of: find.byType(GlassAppBar),
               matching: find.text('Mail'),
             );
-        Opacity barOpacity() => tester
-            .widgetList<Opacity>(
-              find.ancestor(of: barTitle(), matching: find.byType(Opacity)),
-            )
-            .first;
+        double barOpacity() =>
+            gateDoubleProperty(tester, barTitle(), 'effectiveOpacity');
 
         controller.scrollController.jumpTo(120);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 120));
-        final peakBeforeReverse = barOpacity().opacity;
+        final peakBeforeReverse = barOpacity();
         expect(peakBeforeReverse, greaterThan(0.3));
         expect(peakBeforeReverse, lessThan(0.9));
 
         // Reverse scroll back to top mid-flight: must not snap immediately.
         controller.scrollController.jumpTo(0);
         await tester.pump();
-        expect(barOpacity().opacity, closeTo(peakBeforeReverse, 0.15));
+        expect(barOpacity(), closeTo(peakBeforeReverse, 0.15));
         await tester.pumpAndSettle();
-        expect(barOpacity().opacity, 0.0);
+        expect(barOpacity(), 0.0);
 
         // 2. Reduce motion uses a plain cross-dissolve (no blur, no Y glide).
         await tester.pumpWidget(
@@ -666,31 +691,122 @@ void main() {
         controller.scrollController.jumpTo(120);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 60));
-        final rmOpacity = barOpacity().opacity;
-        final rmDy = tester
-            .widgetList<Transform>(
-              find.ancestor(of: barTitle(), matching: find.byType(Transform)),
-            )
-            .first
-            .transform
-            .getTranslation()
-            .y;
-        final rmBlur = tester
-            .widgetList<ImageFiltered>(
-              find.ancestor(
-                of: barTitle(),
-                matching: find.byType(ImageFiltered),
-              ),
-            )
-            .first
-            .enabled;
+        final rmOpacity = barOpacity();
+        final rmDy = gateDoubleProperty(tester, barTitle(), 'effectiveOffsetY');
+        final rmSigma =
+            gateDoubleProperty(tester, barTitle(), 'effectiveBlurSigma');
         expect(rmOpacity, greaterThan(0.1));
         expect(rmOpacity, lessThan(1.0));
         expect(rmDy, 0.0);
-        expect(rmBlur, isFalse);
+        expect(rmSigma, 0.0);
 
         await tester.pumpAndSettle();
-        expect(barOpacity().opacity, 1.0);
+        expect(barOpacity(), 1.0);
+      },
+    );
+
+    testWidgets(
+      '_RenderLargeTitleInlineGate composites opacity and blur mid-spring '
+      'under showInlineTitleWhenDetached: true and stops dismiss spring on '
+      'detach',
+      (tester) async {
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('Notes'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showLarge
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 44),
+                            ),
+                            GlassLargeTitle(text: 'Notes', controller: ctrl),
+                            SliverList.builder(
+                              itemCount: 40,
+                              itemBuilder: (_, i) => SizedBox(
+                                height: 44,
+                                child: Text('Note $i'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Empty')),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pump();
+
+        Finder barTitle() => find.descendant(
+              of: find.byType(GlassAppBar),
+              matching: find.text('Notes'),
+            );
+
+        // Scroll past handover -> mid-reveal composites OpacityLayer & blur.
+        ctrl.scrollController.jumpTo(120);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        final midOpacity =
+            gateDoubleProperty(tester, barTitle(), 'effectiveOpacity');
+        final midSigma =
+            gateDoubleProperty(tester, barTitle(), 'effectiveBlurSigma');
+        expect(midOpacity, greaterThan(0.2));
+        expect(midOpacity, lessThan(0.8));
+        expect(midSigma, greaterThan(largeTitleInlineBlurThreshold));
+        final midLayerRoot = tester.binding.renderView.debugLayer!;
+        expect(
+          collectLayers<OpacityLayer>(midLayerRoot)
+              .where((l) => l.alpha != null && l.alpha! > 0 && l.alpha! < 255),
+          isNotEmpty,
+        );
+        expect(collectLayers<ImageFilterLayer>(midLayerRoot), isNotEmpty);
+
+        // Settle visible -> layers cleared.
+        await tester.pumpAndSettle();
+        expect(
+          gateDoubleProperty(tester, barTitle(), 'effectiveOpacity'),
+          1.0,
+        );
+        expect(
+          gateDoubleProperty(tester, barTitle(), 'effectiveBlurSigma'),
+          0.0,
+        );
+
+        // Start dismiss spring back toward 0, then detach GlassLargeTitle
+        // mid-flight: spring ticker must stop cleanly and title stays full 1.0.
+        ctrl.scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+        setState(() => showLarge = false);
+        await tester.pump();
+        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(
+          gateDoubleProperty(tester, barTitle(), 'effectiveOpacity'),
+          1.0,
+        );
+        expect(
+          gateDoubleProperty(tester, barTitle(), 'effectiveBlurSigma'),
+          0.0,
+        );
+        expect(tester.binding.transientCallbackCount, 0);
       },
     );
 
@@ -1065,8 +1181,14 @@ void main() {
     );
 
     testWidgets(
-      'respects horizontal MediaQuery.padding in landscape',
+      'respects horizontal MediaQuery.padding in landscape for both title and '
+      'searchBar without double-padding inside SafeArea',
       (tester) async {
+        tester.view
+          ..physicalSize = const Size(844, 390)
+          ..devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
         final ctrl = GlassLargeTitleController();
         addTearDown(ctrl.dispose);
 
@@ -1090,6 +1212,13 @@ void main() {
                         16,
                         8,
                       ),
+                      searchBarPadding:
+                          const EdgeInsetsDirectional.symmetric(horizontal: 16),
+                      searchBar: const SizedBox(
+                        key: Key('landscape_search'),
+                        width: double.infinity,
+                        height: 44,
+                      ),
                     ),
                   ],
                 ),
@@ -1099,6 +1228,56 @@ void main() {
         );
         await tester.pump();
         expect(tester.getTopLeft(find.text('Landscape')).dx, 75.0);
+        final searchRect =
+            tester.getRect(find.byKey(const Key('landscape_search')));
+        expect(searchRect.left, 75.0);
+        expect(searchRect.right, 844.0 - 75.0);
+
+        // Inside SafeArea (which consumes MediaQuery.padding), neither title
+        // nor searchBar is double-padded.
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(844, 390),
+              padding: EdgeInsets.fromLTRB(59, 0, 59, 21),
+            ),
+            child: CupertinoApp(
+              home: Scaffold(
+                body: SafeArea(
+                  child: CustomScrollView(
+                    controller: ctrl.scrollController,
+                    slivers: [
+                      GlassLargeTitle(
+                        text: 'Landscape',
+                        controller: ctrl,
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          16,
+                          16,
+                          8,
+                        ),
+                        searchBarPadding: const EdgeInsetsDirectional.symmetric(
+                          horizontal: 16,
+                        ),
+                        searchBar: const SizedBox(
+                          key: Key('landscape_search'),
+                          width: double.infinity,
+                          height: 44,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.getTopLeft(find.text('Landscape')).dx, 75.0);
+        final safeSearchRect =
+            tester.getRect(find.byKey(const Key('landscape_search')));
+        expect(safeSearchRect.left, 75.0);
+        expect(safeSearchRect.right, 844.0 - 75.0);
       },
       variant: apple,
     );
@@ -1468,18 +1647,199 @@ void main() {
         expect(ctrl.scrollController.positions.length, 2);
 
         // Trigger scroll updates and height measurement while 2 positions exist.
-        ctrl.scrollController.positions.first.jumpTo(80);
+        ctrl.scrollController.positions.first.jumpTo(150);
         ctrl.reportMeasuredHeight(60.0);
         await tester.pump();
+        // While 2 positions are attached, collapseProgress stays at 0.0.
+        expect(ctrl.collapseProgress, 0.0);
 
-        // Once the outgoing scroll view unmounts, normal tracking resumes.
+        // Once the outgoing scroll view unmounts (2 -> 1), onDetach syncs
+        // collapseProgress to the surviving position's offset (150) immediately
+        // without requiring another scroll event.
         setState(() => showBoth = false);
-        await tester.pumpAndSettle();
+        await tester.pump();
         expect(ctrl.scrollController.positions.length, 1);
-
-        ctrl.scrollController.jumpTo(150);
+        expect(ctrl.collapseProgress, 1.0);
         await tester.pumpAndSettle();
         expect(ctrl.collapseProgress, 1.0);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'remounting CustomScrollView at scrolled offset 200 reveals inline '
+      'title on frame 1 with showInlineTitleWhenDetached: false',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: false,
+        );
+        addTearDown(ctrl.dispose);
+        final bucket = PageStorageBucket();
+        var showList = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: PageStorage(
+              bucket: bucket,
+              child: StatefulBuilder(
+                builder: (context, setter) {
+                  setState = setter;
+                  return GlassScaffold(
+                    appBar: GlassAppBar(
+                      title: const Text('Archive'),
+                      largeTitleController: ctrl,
+                    ),
+                    body: showList
+                        ? CustomScrollView(
+                            key: const PageStorageKey<String>('archive_list'),
+                            controller: ctrl.scrollController,
+                            slivers: [
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 44),
+                              ),
+                              GlassLargeTitle(
+                                text: 'Archive',
+                                controller: ctrl,
+                              ),
+                              SliverList.builder(
+                                itemCount: 40,
+                                itemBuilder: (_, i) => SizedBox(
+                                  height: 50,
+                                  child: Text('Row $i'),
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Center(child: Text('Paused')),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Scroll to 200 so PageStorage records offset 200.0, then unmount.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pumpAndSettle();
+        expect(ctrl.collapseProgress, 1.0);
+
+        // Reset controller state to 0 by mounting a fresh scroll view at 0,
+        // then unmount it and remount the stored scrolled view at 200.
+        setState(() => showList = false);
+        await tester.pumpAndSettle();
+
+        // Simulate a fresh controller whose _visible starts at false while
+        // PageStorage restores the remounted scroll view at offset 200.0.
+        final freshCtrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: false,
+        );
+        addTearDown(freshCtrl.dispose);
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: PageStorage(
+              bucket: bucket,
+              child: GlassScaffold(
+                appBar: GlassAppBar(
+                  title: const Text('Archive'),
+                  largeTitleController: freshCtrl,
+                ),
+                body: CustomScrollView(
+                  key: const PageStorageKey<String>('archive_list'),
+                  controller: freshCtrl.scrollController,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                    GlassLargeTitle(text: 'Archive', controller: freshCtrl),
+                    SliverList.builder(
+                      itemCount: 40,
+                      itemBuilder: (_, i) => SizedBox(
+                        height: 50,
+                        child: Text('Row $i'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Frame 1: inline bar title must already be revealed (no blank bar).
+        expect(freshCtrl.scrollController.offset, 200.0);
+        expect(freshCtrl.collapseProgress, 1.0);
+        final frame1Headings =
+            find.semantics.byLabel('Archive').evaluate().toList();
+        expect(frame1Headings, hasLength(1));
+        final archiveBarTitle = find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('Archive'),
+        );
+        expect(
+          frame1Headings.single.id,
+          tester.getSemantics(archiveBarTitle).id,
+        );
+        expectLevel1Heading(frame1Headings.single.getSemanticsData());
+
+        RenderObject? gate = tester.renderObject(archiveBarTitle);
+        while (gate != null &&
+            gate.runtimeType.toString() != '_RenderLargeTitleInlineGate') {
+          gate = gate.parent;
+        }
+        expect(gate, isNotNull);
+        final opacityProp = gate!
+            .toDiagnosticsNode()
+            .getProperties()
+            .firstWhere((p) => p.name == 'effectiveOpacity');
+        expect(opacityProp.value, 1.0);
+        handle.dispose();
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'swapping largeTitleController between showInlineTitleWhenDetached false '
+      'and true preserves title child State',
+      (tester) async {
+        final ctrlFalse = GlassLargeTitleController(
+          showInlineTitleWhenDetached: false,
+        );
+        final ctrlTrue = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrlFalse.dispose);
+        addTearDown(ctrlTrue.dispose);
+
+        final titleKey = GlobalKey<_TitleStateProbeState>();
+        var initCount = 0;
+        var disposeCount = 0;
+
+        Widget buildWith(GlassLargeTitleController active) => CupertinoApp(
+              home: GlassScaffold(
+                appBar: GlassAppBar(
+                  title: _TitleStateProbe(
+                    key: titleKey,
+                    label: 'Swap',
+                    onInit: () => initCount++,
+                    onDispose: () => disposeCount++,
+                  ),
+                  largeTitleController: active,
+                ),
+                body: const Center(child: Text('Body')),
+              ),
+            );
+
+        await tester.pumpWidget(buildWith(ctrlFalse));
+        final firstState = titleKey.currentState;
+        expect(initCount, 1);
+        expect(disposeCount, 0);
+
+        await tester.pumpWidget(buildWith(ctrlTrue));
+        expect(initCount, 1);
+        expect(disposeCount, 0);
+        expect(identical(titleKey.currentState, firstState), isTrue);
       },
       variant: apple,
     );
