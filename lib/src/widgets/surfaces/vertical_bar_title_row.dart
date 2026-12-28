@@ -154,7 +154,7 @@ class _VerticalBarTitleRowState extends State<VerticalBarTitleRow> {
         controller: controller,
         collapses: widget.collapses,
         collapseProgress: controller.collapseProgress,
-        searchPresented: controller.isSearchPresented,
+        searchHidden: hidden,
         child: widget.child,
       ),
     );
@@ -162,8 +162,8 @@ class _VerticalBarTitleRowState extends State<VerticalBarTitleRow> {
 }
 
 /// Synchronously gates [VerticalBarTitleRow]'s collapse translation, fade
-/// opacity, and pointer hit-testing against live attachment changes so
-/// detaching [GlassLargeTitle] under
+/// opacity, semantics exclusion, and pointer hit-testing against live
+/// attachment changes so detaching [GlassLargeTitle] under
 /// [GlassLargeTitleController.showInlineTitleWhenDetached] restores the row on
 /// Frame 1 with zero blank-title flash.
 class _VerticalBarTitleRowGate extends SingleChildRenderObjectWidget {
@@ -171,14 +171,14 @@ class _VerticalBarTitleRowGate extends SingleChildRenderObjectWidget {
     required this.controller,
     required this.collapses,
     required this.collapseProgress,
-    required this.searchPresented,
+    required this.searchHidden,
     super.child,
   });
 
   final GlassLargeTitleController controller;
   final bool collapses;
   final double collapseProgress;
-  final bool searchPresented;
+  final bool searchHidden;
 
   @override
   _RenderVerticalBarTitleRowGate createRenderObject(BuildContext context) =>
@@ -186,7 +186,7 @@ class _VerticalBarTitleRowGate extends SingleChildRenderObjectWidget {
         controller: controller,
         collapses: collapses,
         collapseProgress: collapseProgress,
-        searchPresented: searchPresented,
+        searchHidden: searchHidden,
       );
 
   @override
@@ -198,7 +198,7 @@ class _VerticalBarTitleRowGate extends SingleChildRenderObjectWidget {
       ..controller = controller
       ..collapses = collapses
       ..collapseProgress = collapseProgress
-      ..searchPresented = searchPresented;
+      ..searchHidden = searchHidden;
   }
 }
 
@@ -207,11 +207,11 @@ class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
     required GlassLargeTitleController controller,
     required bool collapses,
     required double collapseProgress,
-    required bool searchPresented,
+    required bool searchHidden,
   })  : _controller = controller,
         _collapses = collapses,
         _collapseProgress = collapseProgress,
-        _searchPresented = searchPresented {
+        _searchHidden = searchHidden {
     _lastNeedsCompositing = _needsOpacityLayer;
   }
 
@@ -220,7 +220,7 @@ class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
   GlassLargeTitleController _controller;
   bool _collapses;
   double _collapseProgress;
-  bool _searchPresented;
+  bool _searchHidden;
   late bool _lastNeedsCompositing;
 
   set controller(GlassLargeTitleController value) {
@@ -247,9 +247,9 @@ class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
     _syncVisuals();
   }
 
-  set searchPresented(bool value) {
-    if (_searchPresented == value) return;
-    _searchPresented = value;
+  set searchHidden(bool value) {
+    if (_searchHidden == value) return;
+    _searchHidden = value;
     _syncVisuals();
   }
 
@@ -299,13 +299,19 @@ class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
   double get _effectiveOpacity =>
       Curves.easeIn.transform((1.0 - _effectiveProgress).clamp(0.0, 1.0));
 
+  int get _alpha => (_effectiveOpacity * 255.0).round().clamp(0, 255);
+
   double get _effectiveOffsetY =>
       -_effectiveProgress * VerticalBarTitleRow.collapseExtent;
 
-  bool get _ignoringPointers => _effectiveHidden || _effectiveProgress >= 1.0;
+  // Keep hit-testing blocked while the outer AnimatedOpacity is still at 0.0
+  // on the frame a search-hidden large title detaches (until the post-frame
+  // rebuild transitions searchHidden -> false).
+  bool get _ignoringPointers =>
+      _searchHidden || _effectiveHidden || _alpha <= 0;
 
   bool get _needsOpacityLayer {
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     return alpha > 0 && alpha < 255;
   }
 
@@ -313,14 +319,25 @@ class _RenderVerticalBarTitleRowGate extends RenderProxyBox {
   bool get alwaysNeedsCompositing => _needsOpacityLayer;
 
   @override
-  bool paintsChild(RenderObject child) =>
-      (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
+  bool paintsChild(RenderObject child) => _alpha > 0;
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (_alpha <= 0) return;
+    super.visitChildrenForSemantics(visitor);
+  }
+
+  @override
+  void describeSemanticsConfiguration(SemanticsConfiguration config) {
+    super.describeSemanticsConfiguration(config);
+    config.isBlockingUserActions = _ignoringPointers;
+  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     if (alpha <= 0) {
       _opacityLayer.layer = null;
       return;

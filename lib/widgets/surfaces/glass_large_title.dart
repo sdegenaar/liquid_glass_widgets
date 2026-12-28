@@ -1004,6 +1004,7 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
         _syncedResetEpoch = syncedResetEpoch,
         _opacity = opacity {
     _lastNeedsCompositing = _needsOpacityLayer;
+    _lastExcludesSemantics = _alpha <= 0;
   }
 
   final LayerHandle<OpacityLayer> _opacityLayer = LayerHandle<OpacityLayer>();
@@ -1012,6 +1013,7 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
   int _syncedResetEpoch;
   double _opacity;
   late bool _lastNeedsCompositing;
+  late bool _lastExcludesSemantics;
 
   set controller(GlassLargeTitleController value) {
     if (identical(_controller, value)) return;
@@ -1042,6 +1044,7 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
     super.attach(owner);
     addLargeTitleAttachmentListener(_controller, _onAttachmentChanged);
     _lastNeedsCompositing = _needsOpacityLayer;
+    _lastExcludesSemantics = _alpha <= 0;
   }
 
   @override
@@ -1066,6 +1069,11 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
       _lastNeedsCompositing = nextNeeds;
       markNeedsCompositingBitsUpdate();
     }
+    final nextExcludes = _alpha <= 0;
+    if (nextExcludes != _lastExcludesSemantics) {
+      _lastExcludesSemantics = nextExcludes;
+      markNeedsSemanticsUpdate();
+    }
     markNeedsPaint();
   }
 
@@ -1083,8 +1091,10 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
     return _opacity;
   }
 
+  int get _alpha => (_effectiveOpacity * 255.0).round().clamp(0, 255);
+
   bool get _needsOpacityLayer {
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     return alpha > 0 && alpha < 255;
   }
 
@@ -1092,14 +1102,19 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
   bool get alwaysNeedsCompositing => _needsOpacityLayer;
 
   @override
-  bool paintsChild(RenderObject child) =>
-      (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
+  bool paintsChild(RenderObject child) => _alpha > 0;
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (_alpha <= 0) return;
+    super.visitChildrenForSemantics(visitor);
+  }
 
   @override
   void paint(PaintingContext context, Offset offset) {
     final child = this.child;
     if (child == null) return;
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     if (alpha <= 0) {
       _opacityLayer.layer = null;
       return;
@@ -1119,7 +1134,7 @@ class _RenderLargeTitlePaintGate extends RenderProxyBox {
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (_effectiveOpacity <= 0.0) return false;
+    if (_alpha <= 0) return false;
     return super.hitTest(result, position: position);
   }
 

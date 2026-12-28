@@ -1192,6 +1192,136 @@ void main() {
     );
 
     testDuo(
+      'VerticalBarTitleRow excludes collapsed semantics, marks search-hidden '
+      'isBlockingUserActions, and blocks Frame 1 taps on search-hidden detach',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          setScreen(tester);
+          final ctrl = GlassLargeTitleController(
+            showInlineTitleWhenDetached: true,
+          );
+          addTearDown(ctrl.dispose);
+          var showLarge = true;
+          var actionTaps = 0;
+          late StateSetter setState;
+
+          await tester.pumpWidget(
+            shellApp(
+              StatefulBuilder(
+                builder: (context, set) {
+                  setState = set;
+                  return GlassScaffold(
+                    appBar: GlassAppBar.pinned(
+                      title: const Text('DuoTitle'),
+                      largeTitleController: ctrl,
+                      actions: [
+                        GlassBarItem.icon(
+                          icon: const Icon(CupertinoIcons.add),
+                          label: 'DuoAdd',
+                          onTap: () => actionTaps++,
+                        ),
+                      ],
+                    ),
+                    body: showLarge
+                        ? CustomScrollView(
+                            controller: ctrl.scrollController,
+                            slivers: [
+                              GlassLargeTitle(
+                                text: 'DuoTitle',
+                                controller: ctrl,
+                              ),
+                              SliverList.builder(
+                                itemCount: 40,
+                                itemBuilder: (_, i) =>
+                                    SizedBox(height: 60, child: Text('Row $i')),
+                              ),
+                            ],
+                          )
+                        : const Center(child: Text('Empty')),
+                  );
+                },
+              ),
+            ),
+          );
+          await settle(tester);
+
+          bool hasSemanticsLabel(String target) {
+            bool found = false;
+            void walk(SemanticsNode node) {
+              if (node.label.contains(target)) found = true;
+              node.visitChildren((child) {
+                walk(child);
+                return true;
+              });
+            }
+
+            walk(
+              tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!,
+            );
+            return found;
+          }
+
+          // 1. Collapsed at progress == 1.0: strip title excluded from semantics.
+          ctrl.scrollController.jumpTo(200);
+          await tester.pump();
+          expect(ctrl.collapseProgress, 1.0);
+          expect(hasSemanticsLabel('DuoTitle'), isFalse);
+
+          // Return to top so title & action are visible again.
+          ctrl.scrollController.jumpTo(0);
+          await tester.pump();
+          expect(hasSemanticsLabel('DuoTitle'), isTrue);
+
+          // 2. Search presented: describeSemanticsConfiguration immediately sets
+          // isBlockingUserActions = true, stripping SemanticsAction.tap from bar
+          // actions on Frame 0 even before AnimatedOpacity reaches 0.0.
+          expect(
+            tester
+                .getSemantics(find.bySemanticsLabel('DuoAdd'))
+                .getSemanticsData()
+                .hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          ctrl.reportSearchPresented(true);
+          await tester.pump();
+          expect(
+            tester
+                .getSemantics(find.bySemanticsLabel('DuoAdd'))
+                .getSemanticsData()
+                .hasAction(SemanticsAction.tap),
+            isFalse,
+          );
+
+          await settle(tester);
+          await tester.tap(
+            find.byIcon(CupertinoIcons.add),
+            warnIfMissed: false,
+          );
+          expect(actionTaps, 0);
+
+          // 3. Detach while search is presented: on Frame 1 AnimatedOpacity is
+          // still 0.0, so hit-testing must stay blocked until the post-frame
+          // rebuild begins fading the bar back in.
+          setState(() => showLarge = false);
+          await tester.pump();
+          await tester.tap(
+            find.byIcon(CupertinoIcons.add),
+            warnIfMissed: false,
+          );
+          expect(actionTaps, 0);
+
+          // After settling, detached bar is visible and interactive again.
+          await settle(tester);
+          await tester.tap(find.byIcon(CupertinoIcons.add));
+          expect(actionTaps, 1);
+        } finally {
+          semantics.dispose();
+        }
+      },
+    );
+
+    testDuo(
       'VerticalBarBackground and GlassScrollEdgeEffect.topFadeHeight update '
       'on body-only and full-scaffold detach and re-attach onto scrolled list',
       (tester) async {

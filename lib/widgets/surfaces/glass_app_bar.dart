@@ -1204,9 +1204,12 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
   double get _effectiveBlurSigma =>
       (_isDetached || _hasPendingReset) ? 0.0 : _blurSigma;
 
+  int get _alpha =>
+      _isDetached ? 255 : (_effectiveOpacity * 255.0).round().clamp(0, 255);
+
   bool get _needsEffectLayers {
     if (_isDetached || _hasPendingReset) return false;
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     if (alpha <= 0) return false;
     return alpha < 255 || _effectiveBlurSigma > largeTitleInlineBlurThreshold;
   }
@@ -1215,8 +1218,7 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
   bool get alwaysNeedsCompositing => _needsEffectLayers;
 
   @override
-  bool paintsChild(RenderObject child) =>
-      _isDetached || (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
+  bool paintsChild(RenderObject child) => _alpha > 0;
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -1228,7 +1230,7 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
       context.paintChild(child, offset);
       return;
     }
-    final alpha = (_effectiveOpacity * 255.0).round().clamp(0, 255);
+    final alpha = _alpha;
     if (alpha <= 0) {
       _opacityLayer.layer = null;
       _filterLayer.layer = null;
@@ -1268,7 +1270,7 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
 
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
-    if (!_isDetached && _effectiveOpacity <= 0.0) return false;
+    if (_alpha <= 0) return false;
     return super.hitTest(result, position: position);
   }
 

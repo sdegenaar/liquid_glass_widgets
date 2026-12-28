@@ -2583,6 +2583,95 @@ void main() {
       },
       variant: apple,
     );
+
+    testWidgets(
+      '_RenderLargeTitlePaintGate excludes collapsed trailing from semantics '
+      'and blocks hit-testing whenever quantized alpha is 0',
+      (tester) async {
+        final semantics = tester.ensureSemantics();
+        try {
+          final ctrl = GlassLargeTitleController();
+          addTearDown(ctrl.dispose);
+          var trailingTaps = 0;
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: GlassScaffold(
+                appBar: GlassAppBar.pinned(
+                  title: const Text('Library'),
+                  largeTitleController: ctrl,
+                ),
+                body: CustomScrollView(
+                  controller: ctrl.scrollController,
+                  slivers: [
+                    const SliverToBoxAdapter(child: SizedBox(height: 120)),
+                    GlassLargeTitle(
+                      text: 'Library',
+                      controller: ctrl,
+                      trailing: Semantics(
+                        button: true,
+                        label: 'ProfileAvatar',
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => trailingTaps++,
+                          child: const SizedBox(
+                            key: ValueKey('profile_avatar'),
+                            width: 44,
+                            height: 44,
+                          ),
+                        ),
+                      ),
+                    ),
+                    SliverList.builder(
+                      itemCount: 30,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 60, child: Text('Item $i')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          bool hasProfileSemantics() {
+            bool found = false;
+            void walk(SemanticsNode node) {
+              if (node.label.contains('ProfileAvatar')) found = true;
+              node.visitChildren((child) {
+                walk(child);
+                return true;
+              });
+            }
+
+            walk(
+              tester.binding.pipelineOwner.semanticsOwner!.rootSemanticsNode!,
+            );
+            return found;
+          }
+
+          // Expanded: trailing is in semantics and tappable.
+          expect(hasProfileSemantics(), isTrue);
+          await tester.tap(find.byKey(const ValueKey('profile_avatar')));
+          expect(trailingTaps, 1);
+
+          // Scroll past collapse (sliver stays in viewport due to spacer above):
+          // alpha == 0 must exclude trailing from semantics AND block taps.
+          ctrl.scrollController.jumpTo(80);
+          await tester.pumpAndSettle();
+          expect(ctrl.collapseProgress, 1.0);
+          expect(hasProfileSemantics(), isFalse);
+          await tester.tap(
+            find.byKey(const ValueKey('profile_avatar')),
+            warnIfMissed: false,
+          );
+          expect(trailingTaps, 1);
+        } finally {
+          semantics.dispose();
+        }
+      },
+      variant: apple,
+    );
   });
 }
 
