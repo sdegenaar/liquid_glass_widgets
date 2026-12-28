@@ -1493,12 +1493,18 @@ class _GlassModalSheetState extends State<GlassModalSheet>
                 textDirection: textDirection,
               );
 
+        // Reducing the blur radius reveals sharp detail through a partial
+        // fill. Keep both blur sources until the timed fill covers the sheet.
+        final blurScale =
+            _fillController.isAnimating && metrics.glassOpacity > 0
+                ? 1.0
+                : metrics.glassOpacity;
         final fadedSettings = metrics.effectiveSettings.copyWith(
           glassColor: metrics.effectiveSettings.glassColor.withValues(
               alpha: metrics.effectiveSettings.glassColor.a *
                   metrics.glassOpacity),
-          blur: metrics.effectiveSettings.blur * metrics.glassOpacity,
-          frost: metrics.effectiveSettings.frost * metrics.glassOpacity,
+          blur: metrics.effectiveSettings.blur * blurScale,
+          frost: metrics.effectiveSettings.frost * blurScale,
           lightIntensity:
               metrics.effectiveSettings.lightIntensity * metrics.glassOpacity,
           ambientStrength:

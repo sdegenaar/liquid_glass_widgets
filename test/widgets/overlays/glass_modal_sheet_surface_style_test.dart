@@ -26,6 +26,12 @@ Color _fillColor(WidgetTester tester) {
 
 Rect _frame(WidgetTester tester) => tester.getRect(find.byKey(_fill));
 
+LiquidGlassSettings _surfaceSettings(WidgetTester tester) => tester
+    .widget<AdaptiveGlass>(find
+        .ancestor(of: find.byKey(_fill), matching: find.byType(AdaptiveGlass))
+        .first)
+    .settings;
+
 /// [sheet] over an empty page, themed with [brightness] and [theme].
 Widget _app(
   Widget sheet, {
@@ -88,7 +94,7 @@ void main() {
       expect(_fillColor(tester), _defaultLight);
     });
 
-    testWidgets('a fast drag fades the fill and glass in opposite directions',
+    testWidgets('a fast drag keeps blur and frost until the fill is opaque',
         (tester) async {
       _phone(tester);
       await tester.pumpWidget(_app(GlassModalSheet(
@@ -96,21 +102,18 @@ void main() {
         halfSize: 0.5,
         fullSize: 0.9,
         maintainContentGlass: false,
+        settings: const LiquidGlassSettings(blur: 12, frost: 6),
         child: _content(),
       )));
       await tester.pumpAndSettle();
 
-      double blur() => tester
-          .widget<AdaptiveGlass>(find
-              .ancestor(
-                of: find.byKey(_fill),
-                matching: find.byType(AdaptiveGlass),
-              )
-              .first)
-          .settings
-          .blur;
-      final initialBlur = blur();
-      expect(initialBlur, greaterThan(0));
+      void expectBlur() {
+        final settings = _surfaceSettings(tester);
+        expect(settings.blur, 12);
+        expect(settings.frost, 6);
+      }
+
+      expectBlur();
       final gesture = await tester.startGesture(
         _frame(tester).topCenter + const Offset(0, 12),
       );
@@ -119,23 +122,31 @@ void main() {
       await gesture.moveBy(const Offset(0, -310));
       await tester.pump();
       expect(_fillColor(tester).a, 0);
-      expect(blur(), initialBlur);
+      expectBlur();
 
       await tester.pump(const Duration(milliseconds: 100));
       expect(_fillColor(tester).a, closeTo(0.5, 0.01));
-      expect(blur(), closeTo(initialBlur / 2, 0.1));
-      await tester.pump(const Duration(milliseconds: 100));
+      expectBlur();
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(_fillColor(tester).a, inExclusiveRange(0.95, 1.0));
+      expectBlur();
+      await tester.pump(const Duration(milliseconds: 20));
       expect(_fillColor(tester), _defaultLight);
-      expect(blur(), 0);
+      expect(_surfaceSettings(tester).blur, 0);
+      expect(_surfaceSettings(tester).frost, 0);
 
       await gesture.moveBy(const Offset(0, 320));
       await tester.pump();
       expect(_fillColor(tester), _defaultLight);
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(_fillColor(tester).a, inExclusiveRange(0.95, 1.0));
+      expectBlur();
+      await tester.pump(const Duration(milliseconds: 84));
       expect(_fillColor(tester).a, closeTo(0.5, 0.01));
+      expectBlur();
       await tester.pump(const Duration(milliseconds: 100));
       expect(_fillColor(tester).a, 0);
-      expect(blur(), initialBlur);
+      expectBlur();
       await gesture.up();
       await tester.pumpAndSettle();
     });
@@ -155,6 +166,8 @@ void main() {
       controller.value = 0.79;
       await tester.pumpAndSettle();
       expect(_fillColor(tester).a, 0);
+      final blur = _surfaceSettings(tester).blur;
+      expect(blur, greaterThan(0));
 
       controller.value = 0.81;
       await tester.pump();
@@ -167,6 +180,7 @@ void main() {
       expect(_fillColor(tester).a, halfway);
       await tester.pump(const Duration(milliseconds: 50));
       expect(_fillColor(tester).a, inExclusiveRange(0.0, halfway));
+      expect(_surfaceSettings(tester).blur, blur);
       await tester.pump(const Duration(milliseconds: 50));
       expect(_fillColor(tester).a, 0);
     });
