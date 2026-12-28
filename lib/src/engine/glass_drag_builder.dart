@@ -155,7 +155,7 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerUp: (event) {
           _shouldIgnoreCurrentPointer = false;
-          if (!mounted) return;
+          if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;
             _rawOffset = null;
@@ -164,7 +164,7 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerCancel: (event) {
           _shouldIgnoreCurrentPointer = false;
-          if (!mounted) return;
+          if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;
             _rawOffset = null;

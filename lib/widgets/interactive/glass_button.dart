@@ -1124,9 +1124,14 @@ class _GlassButtonState extends State<GlassButton>
     // In glass mode, dim interior content rather than wrapping AdaptiveGlass in
     // an ancestor Opacity saveLayer — on Impeller Metal, a fractional Opacity
     // saveLayer isolates the backdrop and causes the glass shader to disappear.
-    final contentWidget = (!isSolid && !widget.enabled)
-        ? Opacity(opacity: 0.5, child: rawContentWidget)
-        : rawContentWidget;
+    // Keep the Opacity node mounted at opacity 1.0 (zero-cost passthrough in
+    // RenderOpacity) so toggling widget.enabled never remounts child State.
+    final contentWidget = isSolid
+        ? rawContentWidget
+        : Opacity(
+            opacity: widget.enabled ? 1.0 : 0.5,
+            child: rawContentWidget,
+          );
 
     // 2. Build the inner content (Ambient base + Glow/Solid + Icon/Child)
     //
@@ -1437,12 +1442,14 @@ class _GlassButtonState extends State<GlassButton>
     // Apply group opacity when disabled in solid mode (no backdrop shader).
     // Glass mode dims interior content inside AdaptiveGlass above so Impeller's
     // glass shader never renders beneath a fractional Opacity saveLayer.
-    final innerWidget = (widget.enabled || !isSolid)
-        ? stretchWidget
-        : Opacity(
-            opacity: 0.5,
+    // Keep the Opacity node mounted at opacity 1.0 in solid mode so toggling
+    // widget.enabled never remounts child State.
+    final innerWidget = isSolid
+        ? Opacity(
+            opacity: widget.enabled ? 1.0 : 0.5,
             child: stretchWidget,
-          );
+          )
+        : stretchWidget;
 
     // ---------------------------------------------------------------------------
     // GlassFocusRegion abstracts the focus ring painting and keyboard intent

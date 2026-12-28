@@ -225,5 +225,41 @@ void main() {
       await tester.pump();
       expect(latestOffset, isNull);
     });
+
+    testWidgets(
+        'disabled GlassDragBuilder triggers zero rebuilds on tap, drag, and cancel',
+        (tester) async {
+      var buildCount = 0;
+
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: GlassDragBuilder(
+            enabled: false,
+            builder: (context, offset, child) {
+              buildCount++;
+              return const SizedBox(width: 200, height: 200);
+            },
+          ),
+        ),
+      );
+
+      final initialBuilds = buildCount;
+      final center = tester.getCenter(find.byType(SizedBox));
+
+      final gesture = await tester.startGesture(center);
+      await tester.pump();
+      await gesture.moveBy(const Offset(25, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+
+      final cancelGesture = await tester.startGesture(center);
+      await tester.pump();
+      await cancelGesture.cancel();
+      await tester.pump();
+
+      expect(buildCount, equals(initialBuilds));
+    });
   });
 }

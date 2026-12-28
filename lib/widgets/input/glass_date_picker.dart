@@ -744,53 +744,62 @@ class _GlassDatePickerState extends State<GlassDatePicker> {
                       child: ColoredBox(
                         color: platterColor,
                         child: isTimePopover
-                            ? Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 16,
-                                ),
-                                child: Stack(
-                                  alignment: Alignment.center,
-                                  children: [
-                                    CupertinoDatePicker(
-                                      mode: CupertinoDatePickerMode.time,
-                                      initialDateTime: initialSelected,
-                                      minimumDate: widget.minimumDate,
-                                      maximumDate: widget.maximumDate,
-                                      minuteInterval: widget.minuteInterval,
-                                      use24hFormat: widget.use24hFormat,
-                                      showTimeSeparator:
-                                          widget.showTimeSeparator,
-                                      changeReportingBehavior:
-                                          widget.changeReportingBehavior,
-                                      onDateTimeChanged: (val) {
-                                        if (!mounted) return;
-                                        final updated = DateTime(
-                                          _selectedDateTime.year,
-                                          _selectedDateTime.month,
-                                          _selectedDateTime.day,
-                                          val.hour,
-                                          val.minute,
-                                        );
-                                        setState(
-                                            () => _selectedDateTime = updated);
-                                        widget.onDateTimeChanged?.call(updated);
-                                      },
-                                    ),
-                                    IgnorePointer(
-                                      child: SizedBox(
-                                        height: 36,
-                                        width: double.infinity,
-                                        child: CustomPaint(
-                                          painter: _WheelCapsuleCapPainter(
-                                            cardColor: platterCapColor,
+                            ? () {
+                                final Widget timeContent = Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 7,
+                                    vertical: 16,
+                                  ),
+                                  child: SizedBox(
+                                    height: 172,
+                                    child: Stack(
+                                      alignment: Alignment.center,
+                                      children: [
+                                        CupertinoDatePicker(
+                                          mode: CupertinoDatePickerMode.time,
+                                          initialDateTime: initialSelected,
+                                          minimumDate: widget.minimumDate,
+                                          maximumDate: widget.maximumDate,
+                                          minuteInterval: widget.minuteInterval,
+                                          use24hFormat: widget.use24hFormat,
+                                          showTimeSeparator:
+                                              widget.showTimeSeparator,
+                                          changeReportingBehavior:
+                                              widget.changeReportingBehavior,
+                                          onDateTimeChanged: (val) {
+                                            if (!mounted) return;
+                                            final updated = DateTime(
+                                              _selectedDateTime.year,
+                                              _selectedDateTime.month,
+                                              _selectedDateTime.day,
+                                              val.hour,
+                                              val.minute,
+                                            );
+                                            setState(() =>
+                                                _selectedDateTime = updated);
+                                            widget.onDateTimeChanged
+                                                ?.call(updated);
+                                          },
+                                        ),
+                                        IgnorePointer(
+                                          child: SizedBox(
+                                            height: 36,
+                                            width: double.infinity,
+                                            child: CustomPaint(
+                                              painter: _WheelCapsuleCapPainter(
+                                                cardColor: platterCapColor,
+                                              ),
+                                            ),
                                           ),
                                         ),
-                                      ),
+                                      ],
                                     ),
-                                  ],
-                                ),
-                              )
+                                  ),
+                                );
+                                return popoverHeight < 204.0
+                                    ? SingleChildScrollView(child: timeContent)
+                                    : timeContent;
+                              }()
                             : _CompactCalendarPopover(
                                 initialDisplayedMonth: initialDisplayed,
                                 initialShowMonthYear: _showMonthYear,
@@ -1990,7 +1999,6 @@ Future<DateTime?> showGlassDatePicker({
             : null;
         final Widget sheet = Container(
           padding: const EdgeInsets.all(16),
-          margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 24),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(24),
             color: CupertinoColors.systemBackground.resolveFrom(themedContext),
@@ -2006,87 +2014,89 @@ Future<DateTime?> showGlassDatePicker({
               ),
             ],
           ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
-                      child: Text(
-                        'Cancel',
-                        style: actionColor != null
-                            ? TextStyle(color: actionColor)
-                            : null,
-                      ),
-                      onPressed: () => Navigator.of(themedContext).pop(null),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    child: Text(
+                      'Cancel',
+                      style: actionColor != null
+                          ? TextStyle(color: actionColor)
+                          : null,
                     ),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Text(
-                          title,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w600,
-                            color: CupertinoColors.label
-                                .resolveFrom(themedContext),
-                          ),
-                        ),
-                      ),
-                    ),
-                    CupertinoButton(
-                      padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(themedContext).pop(null),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                       child: Text(
-                        'Done',
+                        title,
+                        textAlign: TextAlign.center,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: actionColor,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color:
+                              CupertinoColors.label.resolveFrom(themedContext),
                         ),
                       ),
-                      onPressed: () =>
-                          Navigator.of(themedContext).pop(selected),
                     ),
-                  ],
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    child: Text(
+                      'Done',
+                      style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        color: actionColor,
+                      ),
+                    ),
+                    onPressed: () => Navigator.of(themedContext).pop(selected),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: GlassDatePicker(
+                    initialDateTime: selected,
+                    mode: mode,
+                    style: style,
+                    minimumDate: minimumDate,
+                    maximumDate: maximumDate,
+                    minimumYear: minimumYear,
+                    maximumYear: maximumYear,
+                    minuteInterval: minuteInterval,
+                    use24hFormat: use24hFormat,
+                    dateOrder: dateOrder,
+                    showDayOfWeek: showDayOfWeek,
+                    showTimeSeparator: showTimeSeparator,
+                    selectableDayPredicate: selectableDayPredicate,
+                    changeReportingBehavior: changeReportingBehavior,
+                    tintColor: tintColor,
+                    timeLabel: timeLabel,
+                    previousMonthLabel: previousMonthLabel,
+                    nextMonthLabel: nextMonthLabel,
+                    settings: settings,
+                    quality: quality,
+                    surfaceStyle: surfaceStyle,
+                    onDateTimeChanged: (val) {
+                      selected = val;
+                    },
+                  ),
                 ),
-                const SizedBox(height: 12),
-                GlassDatePicker(
-                  initialDateTime: selected,
-                  mode: mode,
-                  style: style,
-                  minimumDate: minimumDate,
-                  maximumDate: maximumDate,
-                  minimumYear: minimumYear,
-                  maximumYear: maximumYear,
-                  minuteInterval: minuteInterval,
-                  use24hFormat: use24hFormat,
-                  dateOrder: dateOrder,
-                  showDayOfWeek: showDayOfWeek,
-                  showTimeSeparator: showTimeSeparator,
-                  selectableDayPredicate: selectableDayPredicate,
-                  changeReportingBehavior: changeReportingBehavior,
-                  tintColor: tintColor,
-                  timeLabel: timeLabel,
-                  previousMonthLabel: previousMonthLabel,
-                  nextMonthLabel: nextMonthLabel,
-                  settings: settings,
-                  quality: quality,
-                  surfaceStyle: surfaceStyle,
-                  onDateTimeChanged: (val) {
-                    selected = val;
-                  },
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         );
 
         return SafeArea(
+          minimum: const EdgeInsets.symmetric(horizontal: 12, vertical: 16),
           child: DefaultTextStyle(
             style: CupertinoTheme.of(themedContext).textTheme.textStyle,
             child: maxWidth != null

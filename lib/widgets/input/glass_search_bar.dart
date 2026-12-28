@@ -621,10 +621,14 @@ class _GlassSearchBarState extends State<GlassSearchBar> {
   }
 
   void _handleCancel() {
-    _controller.clear();
+    if (!widget.readOnly) {
+      _controller.clear();
+    }
     _focusNode.unfocus();
     widget.onCancel?.call();
-    widget.onChanged?.call('');
+    if (!widget.readOnly) {
+      widget.onChanged?.call('');
+    }
   }
 
   @override

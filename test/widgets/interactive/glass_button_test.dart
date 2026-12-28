@@ -2226,7 +2226,11 @@ void main() {
 
       final glow = tester.widget<GlassGlow>(find.byType(GlassGlow));
       expect(glow.enabled, isFalse);
-      expect(find.byType(GlassGlowLayer), findsNothing);
+      // GlassGlowLayer stays mounted for tree stability, but ignores pointer input.
+      expect(find.byType(GlassGlowLayer), findsOneWidget);
+      final glowLayerState =
+          tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+      expect(glowLayerState.dragging, isFalse);
 
       final stretch = tester.widget<LiquidStretch>(find.byType(LiquidStretch));
       expect(stretch.enabled, isFalse);
@@ -2237,6 +2241,7 @@ void main() {
       await gesture.moveBy(const Offset(20, 0));
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(glowLayerState.dragging, isFalse);
       final rawStretch =
           tester.widget<RawLiquidStretch>(find.byType(RawLiquidStretch));
       expect(rawStretch.pressGrowthPixels, equals(0.0));
@@ -2246,10 +2251,12 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('disabling button mid-press resets stretch cleanly',
+    testWidgets(
+        'disabling button mid-press resets stretch and glow without remounting child state',
         (tester) async {
       final enabled = ValueNotifier<bool>(true);
       addTearDown(enabled.dispose);
+      var childMounts = 0;
 
       await tester.pumpWidget(
         createTestApp(
@@ -2257,21 +2264,29 @@ void main() {
             settings: defaultTestGlassSettings,
             child: ValueListenableBuilder<bool>(
               valueListenable: enabled,
-              builder: (_, isEnabled, __) => GlassButton(
-                icon: const Icon(CupertinoIcons.heart),
+              builder: (_, isEnabled, __) => GlassButton.custom(
+                width: 120,
+                height: 44,
                 enabled: isEnabled,
                 onTap: () {},
+                child: _MountCounterChild(onInit: () => childMounts++),
               ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
+      expect(childMounts, 1);
+
+      final glowLayerState =
+          tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+      expect(glowLayerState.dragging, isFalse);
 
       final gesture =
           await tester.startGesture(tester.getCenter(find.byType(GlassButton)));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
+      expect(glowLayerState.dragging, isTrue);
       expect(
         tester
             .widget<RawLiquidStretch>(find.byType(RawLiquidStretch))
@@ -2282,13 +2297,20 @@ void main() {
       enabled.value = false;
       await tester.pumpAndSettle();
 
+      expect(childMounts, 1,
+          reason: 'Disabling GlassButton must not remount child State');
+      expect(glowLayerState.dragging, isFalse);
       expect(
         tester
             .widget<RawLiquidStretch>(find.byType(RawLiquidStretch))
             .pressGrowthPixels,
         closeTo(0.0, 0.01),
       );
-      expect(find.byType(GlassGlowLayer), findsNothing);
+
+      enabled.value = true;
+      await tester.pumpAndSettle();
+      expect(childMounts, 1,
+          reason: 'Re-enabling GlassButton must not remount child State');
 
       await gesture.cancel();
       await tester.pumpAndSettle();

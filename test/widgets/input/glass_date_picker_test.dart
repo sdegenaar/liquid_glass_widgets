@@ -440,7 +440,8 @@ void main() {
           .last;
       final sheetRect = tester.getRect(sheetFinder);
       expect(sheetRect.width, lessThanOrEqualTo(390.0));
-      expect(sheetRect.width, closeTo(390.0, 0.5));
+      // Fills the 390pt viewport minus the 12pt horizontal SafeArea minimum on each side.
+      expect(sheetRect.width, closeTo(366.0, 0.5));
       expect(tester.takeException(), isNull);
     });
 
@@ -1640,7 +1641,57 @@ void main() {
     );
 
     testWidgets(
-      'showGlassDatePicker does not overflow on 852x393 landscape viewport',
+      'GlassDatePicker.compact date and time popovers handle 320x260 and 320x180 short viewports without overflow',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 260);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CupertinoPageScaffold(
+              child: Center(
+                child: GlassDatePicker.compact(
+                  initialDateTime: DateTime(2026, 10, 8, 9, 30),
+                  mode: GlassDatePickerMode.dateAndTime,
+                  use24hFormat: true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Date popover (332pt desired > 244pt maxAllowedHeight) exercises scroll path.
+        await tester.tap(find.text('Oct 8, 2026'));
+        await tester.pumpAndSettle();
+        expect(find.text('October 2026'), findsOneWidget);
+        expect(find.byType(SingleChildScrollView), findsWidgets);
+        expect(tester.takeException(), isNull);
+
+        // Dismiss date popover.
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+
+        // Shrink viewport below 204pt to exercise the time popover scroll guard.
+        tester.view.physicalSize = const Size(320, 180);
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('09:30'));
+        await tester.pumpAndSettle();
+        expect(find.byType(CupertinoDatePicker), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        await tester.tapAt(const Offset(2, 2));
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'showGlassDatePicker keeps Cancel/Done header pinned while scrolling picker on 852x393 landscape viewport',
       (tester) async {
         tester.view.physicalSize = const Size(852, 393);
         tester.view.devicePixelRatio = 1.0;
@@ -1675,6 +1726,16 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.text('Done'), findsOneWidget);
+
+        final doneBefore = tester.getTopLeft(find.text('Done'));
+        await tester.drag(
+          find.byType(SingleChildScrollView).last,
+          const Offset(0, -150),
+        );
+        await tester.pumpAndSettle();
+        final doneAfter = tester.getTopLeft(find.text('Done'));
+        expect(doneAfter.dy, equals(doneBefore.dy),
+            reason: 'Header actions must stay pinned while picker scrolls');
 
         await tester.tap(find.text('Done'));
         await tester.pumpAndSettle();

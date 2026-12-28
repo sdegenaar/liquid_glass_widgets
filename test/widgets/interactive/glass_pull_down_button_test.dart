@@ -652,6 +652,55 @@ void main() {
       expect(find.text('Very Long Pull Down Label'), findsOneWidget);
       expect(find.text('Very Long Explicit Width Label'), findsOneWidget);
     });
+
+    testWidgets(
+        'renders inside IntrinsicWidth and unbounded horizontal SingleChildScrollView without crashing',
+        (tester) async {
+      await tester.pumpWidget(
+        const CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IntrinsicWidth(
+                    child: GlassPullDownButton(
+                      key: ValueKey('intrinsic_pd'),
+                      label: 'Intrinsic Options',
+                      items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        GlassPullDownButton(
+                          key: ValueKey('unbounded_pd'),
+                          label: 'Unbounded Horizontal Scroll Options',
+                          items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final intrinsicSize =
+          tester.getSize(find.byKey(const ValueKey('intrinsic_pd')));
+      final unboundedSize =
+          tester.getSize(find.byKey(const ValueKey('unbounded_pd')));
+      expect(intrinsicSize.width, greaterThan(100.0));
+      expect(intrinsicSize.height, 44.0);
+      expect(unboundedSize.width, greaterThan(200.0));
+      expect(unboundedSize.height, 44.0);
+    });
   });
 }
 

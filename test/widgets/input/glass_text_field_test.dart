@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart'
+    show GlassGlowLayer, GlassGlowLayerState;
 
 import '../../shared/test_helpers.dart';
 
@@ -1334,5 +1336,88 @@ void main() {
         expect(lineCounts.last, 1);
       },
     );
+
+    testWidgets(
+      'toggling enabled preserves stateful bottom and suffixIcon child State and clears glow',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(true);
+        addTearDown(enabled.dispose);
+        var suffixMounts = 0;
+        var bottomMounts = 0;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => GlassTextField(
+                    enabled: isEnabled,
+                    suffixIcon: _StatefulMountTracker(
+                      onInit: () => suffixMounts++,
+                      child: const Icon(CupertinoIcons.clear),
+                    ),
+                    bottom: _StatefulMountTracker(
+                      onInit: () => bottomMounts++,
+                      child: const SizedBox(height: 24, child: Text('Footer')),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        final glowLayerState =
+            tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+        final gesture = await tester
+            .startGesture(tester.getCenter(find.byType(GlassTextField)));
+        await tester.pump();
+        expect(glowLayerState.dragging, isTrue);
+
+        enabled.value = false;
+        await tester.pumpAndSettle();
+        expect(glowLayerState.dragging, isFalse);
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        enabled.value = true;
+        await tester.pumpAndSettle();
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+      },
+    );
   });
+}
+
+class _StatefulMountTracker extends StatefulWidget {
+  const _StatefulMountTracker({
+    required this.onInit,
+    required this.child,
+  });
+
+  final VoidCallback onInit;
+  final Widget child;
+
+  @override
+  State<_StatefulMountTracker> createState() => _StatefulMountTrackerState();
+}
+
+class _StatefulMountTrackerState extends State<_StatefulMountTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
