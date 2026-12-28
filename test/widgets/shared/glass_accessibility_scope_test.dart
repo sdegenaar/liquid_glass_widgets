@@ -445,4 +445,47 @@ void main() {
               'After restoring to true, MediaQuery should be respected again');
     });
   });
+
+  group('GlassAccessibilityScope — live platform AccessibilityFeatures', () {
+    testWidgets(
+      'rebuilds descendants when platform reduceMotion toggles at runtime',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(reduceMotion: false);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+
+        final observed = <bool>[];
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassAccessibilityScope(
+              child: Builder(
+                builder: (context) {
+                  observed.add(GlassAccessibilityData.of(context).reduceMotion);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(observed.last, isFalse);
+
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(reduceMotion: true);
+        tester.binding.handleAccessibilityFeaturesChanged();
+        await tester.pump();
+
+        expect(observed.last, isTrue);
+
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(reduceMotion: false);
+        tester.binding.handleAccessibilityFeaturesChanged();
+        await tester.pump();
+
+        expect(observed.last, isFalse);
+      },
+    );
+  });
 }

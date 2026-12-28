@@ -6,6 +6,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/impeller_override.dart';
 import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
@@ -128,7 +129,7 @@ class AdaptiveGlass extends StatelessWidget {
   /// false when using Skia or web renderers.
   ///
   /// This is the same check used internally by liquid_glass_renderer.
-  static bool get _canUseImpeller => ui.ImageFilter.isShaderFilterSupported;
+  static bool get _canUseImpeller => isImpellerShaderFilterSupported;
 
   /// Static helper to render glass in a grouped context without creating a new layer.
   /// This is the adaptive replacement for [LiquidGlass.withOwnLayer].
@@ -200,6 +201,21 @@ class AdaptiveGlass extends StatelessWidget {
     );
   }
 
+  static LiquidGlassSettings _resolveOwnLayerSettings({
+    required LiquidGlassSettings settings,
+    required bool useOwnLayer,
+    InheritedLiquidGlass? inherited,
+  }) {
+    final bool hasExplicitBodyMode =
+        settings.bodyMode != GlassBodyMode.adaptive;
+    final bool hasExplicitTint = settings.glassColor.a > 0;
+    final bool useExplicitSettings =
+        useOwnLayer || hasExplicitBodyMode || hasExplicitTint;
+    return (!useExplicitSettings && inherited != null)
+        ? inherited.settings
+        : settings;
+  }
+
   @override
   Widget build(BuildContext context) {
     // 1. Resolve Settings
@@ -210,7 +226,7 @@ class AdaptiveGlass extends StatelessWidget {
     // A running materialize transition dissolves this surface through the
     // settings' visibility channel. Applying it here covers the Frosted and
     // Standard tiers and the widget-level decorations (shadow, backer); the
-    // Premium tiers pass the raw `settings` field into a [LiquidGlassLayer],
+    // Premium tiers pass the raw `resolvedSettings` into a [LiquidGlassLayer],
     // which resolves the same scope itself — the two never overlap, so the
     // transform is never applied twice.
     // When the caller explicitly overrides the body rendering mode (e.g.
@@ -225,16 +241,14 @@ class AdaptiveGlass extends StatelessWidget {
     // the caller has intentionally requested a different body mode —
     // otherwise GlassBodyMode.clear tintColor requests are silently
     // discarded and the capsule stays neutral grey.
-    final bool hasExplicitBodyMode =
-        settings.bodyMode != GlassBodyMode.adaptive;
-    final bool hasExplicitTint = settings.glassColor.a > 0;
-    final bool useExplicitSettings =
-        useOwnLayer || hasExplicitBodyMode || hasExplicitTint;
+    final resolvedSettings = _resolveOwnLayerSettings(
+      settings: settings,
+      useOwnLayer: useOwnLayer,
+      inherited: inherited,
+    );
     final baseSettings = GlassMaterializeScope.resolveSettings(
       context,
-      (!useExplicitSettings && inherited != null)
-          ? inherited.settings
-          : settings,
+      resolvedSettings,
     );
 
     // The content channel fades and blurs the child on the tiers that render
@@ -494,7 +508,7 @@ class AdaptiveGlass extends StatelessWidget {
 
       Widget premium = LiquidGlass.withOwnLayer(
         shape: shape,
-        settings: settings,
+        settings: resolvedSettings,
         shadows: shadows,
         clipBehavior: clipBehavior,
         clipExpansion: clipExpansion,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/engine/liquid_glass.dart';
+import 'package:liquid_glass_widgets/src/widgets/shared/impeller_override.dart';
 
 import '../../shared/test_helpers.dart';
 
@@ -605,5 +607,123 @@ void main() {
 
       expect(retrievedStyle, GlassSurfaceStyle.solid);
     });
+
+    testWidgets(
+      'AdaptiveGlass.grouped inside GlassIsolationScope passes inherited settings to LiquidGlass.withOwnLayer on Impeller',
+      (tester) async {
+        debugOverrideImpellerShaderFilterSupported = true;
+        addTearDown(() => debugOverrideImpellerShaderFilterSupported = null);
+
+        const customSettings = LiquidGlassSettings(
+          thickness: 42,
+          blur: 9,
+          glassColor: Color(0x44FF00AA),
+          lightIntensity: 0.75,
+        );
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: InheritedLiquidGlass(
+              settings: customSettings,
+              quality: GlassQuality.premium,
+              child: GlassIsolationScope(
+                isolated: true,
+                child: AdaptiveGlass.grouped(
+                  shape: _shape,
+                  quality: GlassQuality.premium,
+                  child: const SizedBox(
+                    width: 80,
+                    height: 40,
+                    child: Text('isolated_grouped_impeller'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('isolated_grouped_impeller'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        expect(find.byType(LightweightLiquidGlass), findsNothing);
+
+        final liquidGlass =
+            tester.widget<LiquidGlass>(find.byType(LiquidGlass));
+        expect(liquidGlass.ownLayerConfig, isNotNull);
+        expect(liquidGlass.ownLayerConfig!.thickness, equals(42.0));
+        expect(liquidGlass.ownLayerConfig!.blur, equals(9.0));
+        expect(
+          liquidGlass.ownLayerConfig!.glassColor,
+          equals(const Color(0x44FF00AA)),
+        );
+        expect(liquidGlass.ownLayerConfig!.lightIntensity, equals(0.75));
+
+        final liquidGlassLayer =
+            tester.widget<LiquidGlassLayer>(find.byType(LiquidGlassLayer));
+        expect(liquidGlassLayer.settings.thickness, equals(42.0));
+        expect(liquidGlassLayer.settings.blur, equals(9.0));
+        expect(
+          liquidGlassLayer.settings.glassColor,
+          equals(const Color(0x44FF00AA)),
+        );
+        expect(liquidGlassLayer.settings.lightIntensity, equals(0.75));
+      },
+    );
+
+    testWidgets(
+      'AdaptiveGlass.grouped inside GlassIsolationScope preserves inherited settings on non-Impeller fallback',
+      (tester) async {
+        debugOverrideImpellerShaderFilterSupported = false;
+        addTearDown(() => debugOverrideImpellerShaderFilterSupported = null);
+
+        const customSettings = LiquidGlassSettings(
+          thickness: 42,
+          blur: 9,
+          glassColor: Color(0x44FF00AA),
+          lightIntensity: 0.75,
+        );
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: InheritedLiquidGlass(
+              settings: customSettings,
+              quality: GlassQuality.premium,
+              child: GlassIsolationScope(
+                isolated: true,
+                child: AdaptiveGlass.grouped(
+                  shape: _shape,
+                  quality: GlassQuality.premium,
+                  child: const SizedBox(
+                    width: 80,
+                    height: 40,
+                    child: Text('isolated_grouped'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('isolated_grouped'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+
+        final lightweight = tester.widget<LightweightLiquidGlass>(
+          find.byType(LightweightLiquidGlass),
+        );
+        final lwSettings = lightweight.settings;
+        expect(lwSettings, isNotNull);
+        expect(lwSettings!.thickness, closeTo(42.0 * 0.4, 1e-6));
+        expect(lwSettings.blur, equals(9.0));
+        expect(
+          lwSettings.glassColor,
+          equals(const Color(0x44FF00AA)),
+        );
+        expect(
+          lwSettings.lightIntensity,
+          closeTo(0.75 * 0.6, 1e-6),
+        );
+      },
+    );
   });
 }
