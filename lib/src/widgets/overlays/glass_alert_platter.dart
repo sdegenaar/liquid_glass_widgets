@@ -32,7 +32,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 
 import '../../../src/renderer/liquid_glass_renderer.dart';
 import '../../../src/utils/glass_localizations.dart';
@@ -300,6 +300,16 @@ class _GlassDialogDefaultActionScopeState
   late final FocusScopeNode _scopeNode = FocusScopeNode(
     debugLabel: 'GlassDialogDefaultActionScope',
   );
+  ModalRoute<dynamic>? _route;
+  late final Map<Type, Action<Intent>> _dismissActions = <Type, Action<Intent>>{
+    DismissIntent: _GlassDialogDismissAction(this),
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
 
   @override
   void dispose() {
@@ -326,14 +336,36 @@ class _GlassDialogDefaultActionScopeState
     return composing.isValid && !composing.isCollapsed;
   }
 
+  bool get _canDismiss {
+    if (!mounted || widget.onCancel == null) return false;
+    final route = _route;
+    if (route != null && (!route.isCurrent || !route.isActive)) {
+      return false;
+    }
+    return !_hasModifiersPressed() &&
+        !_isComposingImeText(FocusManager.instance.primaryFocus);
+  }
+
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
     final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      // While a focused EditableText is composing IME text, skip WidgetsApp's
+      // Escape -> DismissIntent shortcut so EditableText's own CallbackAction
+      // cannot swallow Escape before the platform IME receives it.
+      if (_isComposingImeText(FocusManager.instance.primaryFocus)) {
+        return KeyEventResult.skipRemainingHandlers;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
     if (key != LogicalKeyboardKey.enter &&
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
-    final route = ModalRoute.of(context);
+    final route = _route;
     if (route != null && (!route.isCurrent || !route.isActive)) {
       return KeyEventResult.ignored;
     }
@@ -357,25 +389,8 @@ class _GlassDialogDefaultActionScopeState
   Widget build(BuildContext context) {
     final onCancel = widget.onCancel;
     return Actions(
-      actions: onCancel == null
-          ? const <Type, Action<Intent>>{}
-          : <Type, Action<Intent>>{
-              DismissIntent: CallbackAction<DismissIntent>(
-                onInvoke: (_) {
-                  if (!mounted) return null;
-                  final route = ModalRoute.of(this.context);
-                  if (route != null && (!route.isCurrent || !route.isActive)) {
-                    return null;
-                  }
-                  if (_hasModifiersPressed() ||
-                      _isComposingImeText(FocusManager.instance.primaryFocus)) {
-                    return null;
-                  }
-                  onCancel();
-                  return null;
-                },
-              ),
-            },
+      actions:
+          onCancel == null ? const <Type, Action<Intent>>{} : _dismissActions,
       child: FocusScope(
         node: _scopeNode,
         autofocus: widget.hasPrimaryAction ||
@@ -385,6 +400,22 @@ class _GlassDialogDefaultActionScopeState
         child: widget.child,
       ),
     );
+  }
+}
+
+class _GlassDialogDismissAction extends Action<DismissIntent> {
+  _GlassDialogDismissAction(this._state);
+
+  final _GlassDialogDefaultActionScopeState _state;
+
+  @override
+  bool isEnabled(DismissIntent intent) => _state._canDismiss;
+
+  @override
+  Object? invoke(DismissIntent intent) {
+    if (!_state._canDismiss) return null;
+    _state.widget.onCancel?.call();
+    return null;
   }
 }
 
