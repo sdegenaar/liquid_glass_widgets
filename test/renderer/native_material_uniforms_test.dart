@@ -49,4 +49,14 @@ void main() {
     shader.setFloat(38, 1);
     expect(() => shader.setFloat(39, 0), throwsA(anything));
   });
+
+  test('uPassConfig ends the progressive blur shader float uniforms at slot 32',
+      () async {
+    final shader =
+        (await ui.FragmentProgram.fromAsset('shaders/progressive_blur.frag'))
+            .fragmentShader();
+    shader.setFloat(25, 1);
+    shader.setFloat(32, 1);
+    expect(() => shader.setFloat(33, 0), throwsA(anything));
+  });
 }

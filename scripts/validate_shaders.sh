@@ -3,12 +3,14 @@
 #
 # Validates liquid_glass_widgets GLSL shaders for Windows/Web/Impeller/SkSL
 # compatibility using:
-#   1. Static HLSL/FXC single-exit `main()` check (flutter/flutter#190809) —
-#      always runs with zero external dependencies; fails if any `.frag` with a
-#      `sampler2D` has multiple `return` exit points in `void main()`.
+#   1. Static HLSL/FXC single-exit `main()` check (flutter/flutter#190809) and
+#      static non-sampler `uniform` count check (<= 12 Metal constant buffers
+#      for iOS 15–17 Simulator compatibility; #719) — always run with zero
+#      external dependencies.
 #   2. `glslangValidator --target-env vulkan1.0` (SPIR-V validation) when installed.
 #   3. Flutter's `impellerc` (`--sksl` + Metal/GLES/Vulkan runtime stages) when
-#      a Flutter SDK is available, failing on any `[WARNING]` or compiler error.
+#      a Flutter SDK is available, failing on any `[WARNING]`, compiler error,
+#      Metal `.iplr` size > 256 KB, or Metal `[[buffer(N)]]` count > 12.
 #
 # Usage:
 #   bash scripts/validate_shaders.sh [--require-glslang] [--require-impellerc]
@@ -189,6 +191,96 @@ check_single_return_main() {
   ' "$frag_file"
 }
 
+MAX_METAL_CONST_BUFFERS=12
+
+# ── Helper: static non-sampler uniform count check (#719) ────────────────────
+# iOS 15–17 Simulators only support 14 Metal constant buffer bindings per
+# fragment stage; Impeller binds each non-sampler GLSL uniform as its own Metal
+# `[[buffer(N)]]`. Keep every `.frag` strictly <= 12 non-sampler uniforms.
+count_glsl_uniforms() {
+  local frag_file="$1"
+  awk '
+    BEGIN {
+      in_comment = 0
+      src = ""
+    }
+    {
+      line = $0
+      out = ""
+      while (length(line) > 0) {
+        if (in_comment) {
+          idx = index(line, "*/")
+          if (idx == 0) {
+            line = ""
+          } else {
+            line = substr(line, idx + 2)
+            in_comment = 0
+          }
+        } else {
+          c_line = index(line, "//")
+          c_blk  = index(line, "/*")
+          if (c_line > 0 && (c_blk == 0 || c_line < c_blk)) {
+            out = out substr(line, 1, c_line - 1)
+            line = ""
+          } else if (c_blk > 0) {
+            out = out substr(line, 1, c_blk - 1)
+            line = substr(line, c_blk + 2)
+            in_comment = 1
+          } else {
+            out = out line
+            line = ""
+          }
+        }
+      }
+      if (out !~ /^[[:space:]]*#/) {
+        src = src " " out
+      }
+    }
+    END {
+      n = split(src, stmts, ";")
+      count = 0
+      for (i = 1; i <= n; i++) {
+        s = stmts[i]
+        if (s ~ /(^|[^A-Za-z0-9_])uniform([^A-Za-z0-9_]|$)/ &&
+            s !~ /(^|[^A-Za-z0-9_])sampler[A-Za-z0-9_]*([^A-Za-z0-9_]|$)/) {
+          # Strip layout(...) and array [...] qualifiers so commas inside them
+          # are not counted, then count 1 + remaining commas (for `uniform float a, b;`).
+          gsub(/\([^)]*\)/, "", s)
+          gsub(/\[[^\]]*\]/, "", s)
+          commas = gsub(/,/, ",", s)
+          count += 1 + commas
+        }
+      }
+      print count
+    }
+  ' "$frag_file"
+}
+
+# ── Helper: compiled Metal MSL `[[buffer(N)]]` counter (#719) ────────────────
+# Prints "<unique_count> <max_index>" (with max_index = -1 when 0 buffers).
+inspect_metal_buffers() {
+  local metal_file="$1"
+  awk '
+    BEGIN { max_idx = -1 }
+    {
+      s = $0
+      while (match(s, /\[\[buffer\([0-9]+\)\]\]/)) {
+        tag = substr(s, RSTART, RLENGTH)
+        gsub(/[^0-9]/, "", tag)
+        idx = tag + 0
+        seen[idx] = 1
+        if (idx > max_idx) max_idx = idx
+        s = substr(s, RSTART + RLENGTH)
+      }
+    }
+    END {
+      count = 0
+      for (k in seen) count++
+      printf "%d %d\n", count, max_idx
+    }
+  ' "$metal_file"
+}
+
 PASS=0
 FAIL=0
 WARN=0
@@ -221,6 +313,14 @@ for frag in "$SHADER_DIR"/*.frag; do
   if [[ -n "$ret_err" ]]; then
     has_error=true
     clean_output+="  ❌  [HLSL/FXC] $ret_err"$'\n'
+  fi
+
+  # 1b. Static non-sampler GLSL uniform count check (<= 12 Metal constant
+  # buffers on iOS 15–17 Simulators; #719).
+  glsl_uniforms="$(count_glsl_uniforms "$frag")"
+  if [[ "$glsl_uniforms" -gt "$MAX_METAL_CONST_BUFFERS" ]]; then
+    has_error=true
+    clean_output+="  ❌  [Metal buffers] $name declares ${glsl_uniforms} non-sampler uniforms, exceeding the ${MAX_METAL_CONST_BUFFERS}-buffer budget (iOS 15–17 Simulators only support 14 Metal constant buffers; pack into vec4/vec4[] uniforms)."$'\n'
   fi
 
   # 2. glslangValidator SPIR-V check (when installed).
@@ -295,7 +395,35 @@ for frag in "$SHADER_DIR"/*.frag; do
       elif [[ -f "$metal_iplr" ]]; then
         metal_bytes="$(wc -c < "$metal_iplr" | tr -d '[:space:]')"
         metal_kb="$(( (metal_bytes + 512) / 1024 ))"
-        metal_size_note=" [Metal: ${metal_kb} KB]"
+        metal_buf_note=""
+
+        metal_src="$TMP_DIR/$name.metal"
+        metal_src_status=0
+        metal_src_out=$("$IMPELLERC" \
+          --runtime-stage-metal \
+          --input="$frag" \
+          --input-type=frag \
+          --sl="$metal_src" \
+          --spirv="$TMP_DIR/$name.metal_src.spv" \
+          --include="$SHADER_DIR" \
+          --include="$SHADER_LIB_DIR" 2>&1) || metal_src_status=$?
+
+        if [[ $metal_src_status -ne 0 ]] || [[ ! -f "$metal_src" ]]; then
+          has_error=true
+          while IFS= read -r line; do
+            [[ -n "$line" ]] && clean_output+="  ❌  [impellerc:metal-msl] $line"$'\n'
+          done <<< "$metal_src_out"
+        else
+          read -r metal_buf_count metal_buf_max <<< "$(inspect_metal_buffers "$metal_src")"
+          metal_buf_note=", ${metal_buf_count}/${MAX_METAL_CONST_BUFFERS} buffers"
+          if [[ "$metal_buf_count" -gt "$MAX_METAL_CONST_BUFFERS" ]] ||
+             [[ "$metal_buf_max" -ge "$MAX_METAL_CONST_BUFFERS" ]]; then
+            has_error=true
+            clean_output+="  ❌  [Metal buffers] $name binds ${metal_buf_count} Metal constant buffers (highest index [[buffer(${metal_buf_max})]]), exceeding the ${MAX_METAL_CONST_BUFFERS}-buffer budget (indices 0..$((MAX_METAL_CONST_BUFFERS - 1))) for iOS 15–17 Simulators (#719)."$'\n'
+          fi
+        fi
+
+        metal_size_note=" [Metal: ${metal_kb} KB${metal_buf_note}]"
         # 256 KB ceiling (all 6 shaders are <= 115 KB; catches accidental
         # loop-unrolling / multi-tap inlining explosions like #650's 2.29 MB).
         max_metal_bytes=262144

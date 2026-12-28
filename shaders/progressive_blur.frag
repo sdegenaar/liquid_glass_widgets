@@ -25,23 +25,31 @@
 #include <flutter/runtime_effect.glsl>
 #include "gles_compat.glsl"
 
+// Packed into 9 non-sampler uniforms (<= 12 Metal constant buffers on iOS
+// 15–17 Simulators; see #719) while keeping every Dart setFloat(0..32) slot
+// index unchanged.
 uniform vec2 uSize;          // 0,1    bound-texture size, device px (engine)
-uniform float uMaxSigma;     // 2      sigma at the strong edge, device px
-uniform float uFalloff;      // 3      gradient gamma
-uniform float uDirection;    // 4      strong edge: 0 top,1 bottom,2 left,3 right
-uniform float uAxis;         // 5      blur axis: 0 = X (horizontal), 1 = Y (vertical), 2 = both at once
-uniform vec2 uRegionOriginPx;// 6,7    region top-left, device px
-uniform vec2 uRegionSizePx;  // 8,9    region size, device px
+uniform vec4 uBlurConfig;    // 2..5   maxSigma (px), falloff, direction (0..3), axis (0..2)
+uniform vec4 uRegionPx;      // 6..9   regionOriginPx.xy, regionSizePx.xy (device px)
 uniform vec4 uClipBoundsPx;  // 10..13 enclosing clip rect (l,t,r,b), device px
 uniform vec4 uCornerRectPx;  // 14..17 enclosing rounded clip rect (l,t,r,b), device px
 uniform vec4 uCornerZonePx;  // 18..21 Lamé corner zone (tl,tr,br,bl), device px
 uniform vec4 uCornerExp;     // 22..25 Lamé corner exponent (tl,tr,br,bl)
-uniform vec2 uContentMaxPx;  // 26,27  texels from here on are not whole content
-uniform float uSigmaLoss;    // 28     variance the resampling already adds, texels²
-uniform float uTexelsPerPx;  // 29     1, or 0.5 on the half-resolution copy
-uniform vec2 uPassEndPx;     // 30,31  size of the pass, in texels
-uniform float uPairTaps;     // 32     1: a wide blur reads two texels per tap (needs linear filtering)
+uniform vec4 uResampleConfig;// 26..29 contentMaxPx.xy, sigmaLoss (texels²), texelsPerPx (1 or 0.5)
+uniform vec3 uPassConfig;    // 30..32 passEndPx.xy (texels), pairTaps (1 = linear pair taps)
 uniform sampler2D uTexture;  //        input (backdrop for pass 1, pass-1 out for pass 2)
+
+#define uMaxSigma       (uBlurConfig.x)
+#define uFalloff        (uBlurConfig.y)
+#define uDirection      (uBlurConfig.z)
+#define uAxis           (uBlurConfig.w)
+#define uRegionOriginPx (uRegionPx.xy)
+#define uRegionSizePx   (uRegionPx.zw)
+#define uContentMaxPx   (uResampleConfig.xy)
+#define uSigmaLoss      (uResampleConfig.z)
+#define uTexelsPerPx    (uResampleConfig.w)
+#define uPassEndPx      (uPassConfig.xy)
+#define uPairTaps       (uPassConfig.z)
 
 out vec4 fragColor;
 

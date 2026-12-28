@@ -30,15 +30,13 @@ uniform vec4 uData5; // 20..23 (densityFactor, indicatorWeight, specularSharpnes
 // cornerRadius < 0 → asymmetric mode; per-corner radii come from uData6.
 uniform vec4 uData6; // 24..27 (topLeft, topRight, bottomRight, bottomLeft) — asymmetric only
 uniform vec4 uData7; // 28..31 (bgOrigin.x, bgOrigin.y, bgSize.width, bgSize.height)
-// 32: uEdgeAbsorption — Beer-Lambert meniscus rim darkening [0..1]. Applied after
-// all lighting so it dims the total rim output, matching iOS 26's darker perimeter.
-uniform float uEdgeAbsorption;
-// 33: uFresnelStrength — scales the grazing-angle Fresnel rim brightening [0..∞].
-// Default 1.0 = calibrated iOS 26 baseline. 0.0 = no rim highlight.
-uniform float uFresnelStrength;
-// 34: uBodyMode — 0.0 = adaptive (default, iOS 26 Glass.regular), 1.0 = clear (iOS 26 Glass.clear).
-// In clear mode, luminance normalization is bypassed for direct alpha compositing.
-uniform float uBodyMode;
+// 32..34: uSurfaceConfig — (edgeAbsorption, fresnelStrength, bodyMode)
+//   x: edgeAbsorption — Beer-Lambert meniscus rim darkening [0..1]
+//   y: fresnelStrength — grazing-angle Fresnel rim brightening scale [0..∞]
+//   z: bodyMode — 0.0 = adaptive (iOS 26 Glass.regular), 1.0 = clear (Glass.clear)
+// Packed into one vec3 so Metal binds <= 12 constant buffers on iOS 15–17
+// Simulators (#719) while keeping every Dart setFloat(0..42) slot unchanged.
+uniform vec3 uSurfaceConfig;
 // 35..38: uRimConfig — (rimShade, rimLight, rimShadeEnds, visibility)
 uniform vec4 uRimConfig;
 // 39..42: uFace — CoreAnimation glassFace tone transform:
@@ -179,6 +177,9 @@ void main() {
   float uBackdropLuma       = uData5.w; // VQ4: 0.15=dark platform, 0.85=light platform
   vec2 uBackgroundOrigin    = uData7.xy;
   vec2 uBackgroundSize      = uData7.zw;
+  float uEdgeAbsorption     = uSurfaceConfig.x;
+  float uFresnelStrength    = uSurfaceConfig.y;
+  float uBodyMode           = uSurfaceConfig.z;
   float uRimShade           = uRimConfig.x;
   float uRimLight           = uRimConfig.y;
   float uRimShadeEnds       = uRimConfig.z;

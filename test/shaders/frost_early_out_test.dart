@@ -111,4 +111,16 @@ void main() {
     expect(fullCloud, contains('if (uNativeAberration.z > 0.5)'));
     expect(fullCloud, contains('vec2 uv = pCloud * invSize;'));
   });
+
+  test(
+      'outer rim refraction gates the 7-tap pre-filter loop on outerWeight > 0.001',
+      () {
+    final start =
+        render.indexOf('if (useOuterRefraction && normalLenSq >= 1e-4)');
+    expect(start, isNonNegative);
+    final gate = render.indexOf('if (outerWeight > 0.001)', start);
+    final loop = render.indexOf('outerTexelEvenRows(', start);
+    expect(gate, isNonNegative);
+    expect(loop, greaterThan(gate));
+  });
 }
