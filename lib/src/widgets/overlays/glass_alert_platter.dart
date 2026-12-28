@@ -353,9 +353,11 @@ class _GlassDialogDefaultActionScopeState
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.escape) {
       // While a focused EditableText is composing IME text, skip WidgetsApp's
-      // Escape -> DismissIntent shortcut so EditableText's own CallbackAction
-      // cannot swallow Escape before the platform IME receives it.
-      if (_isComposingImeText(FocusManager.instance.primaryFocus)) {
+      // unmodified Escape -> DismissIntent shortcut so EditableText's own
+      // CallbackAction cannot swallow Escape before the platform IME receives
+      // it (leaving modified Escape shortcuts like Shift+Escape untouched).
+      if (!_hasModifiersPressed() &&
+          _isComposingImeText(FocusManager.instance.primaryFocus)) {
         return KeyEventResult.skipRemainingHandlers;
       }
       return KeyEventResult.ignored;
