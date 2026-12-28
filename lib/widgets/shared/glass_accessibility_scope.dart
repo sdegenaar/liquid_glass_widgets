@@ -21,10 +21,15 @@ import '../../utils/accessibility_config.dart' as glass_config;
 //
 // ## Default behaviour — no setup required
 //
-// GlassAccessibilityScope is NOT required. [GlassAccessibilityData.of] falls
-// back to reading [MediaQuery] directly when no scope is in the tree, so
-// system Reduce Motion and Reduce Transparency are always respected. Every
-// glass widget in this package does the right thing out of the box.
+// GlassAccessibilityScope is NOT required for initial reads or
+// [MediaQuery.disableAnimationsOf] / [MediaQuery.highContrastOf] updates:
+// [GlassAccessibilityData.of] falls back to reading [MediaQuery] and
+// `AccessibilityFeatures.reduceMotion` directly when no scope is in the tree.
+// However, live rebuilds when iOS or macOS toggles
+// `AccessibilityFeatures.reduceMotion` without also toggling
+// [MediaQueryData.disableAnimations] require [GlassAccessibilityScope] (or
+// `LiquidGlassWidgets.wrap`) in the widget tree so its
+// [WidgetsBindingObserver] can notify descendants.
 //
 // ## Why add GlassAccessibilityScope at all?
 //
@@ -105,11 +110,17 @@ class GlassAccessibilityData {
   ///
   /// Priority order:
   /// 1. An explicit [GlassAccessibilityScope] in the widget tree (always wins).
-  /// 2. System `MediaQuery` flags, **if**
-  ///    `LiquidGlassWidgets.respectSystemAccessibility` is `true` (the default).
+  /// 2. System `MediaQuery` and `AccessibilityFeatures.reduceMotion` flags,
+  ///    **if** `LiquidGlassWidgets.respectSystemAccessibility` is `true`
+  ///    (the default).
   /// 3. [GlassAccessibilityData.defaults] (no restrictions) when accessibility
   ///    is disabled globally via
   ///    `LiquidGlassWidgets.wrap(respectSystemAccessibility: false)`.
+  ///
+  /// Note: live rebuilds on iOS/macOS when `AccessibilityFeatures.reduceMotion`
+  /// toggles without toggling [MediaQueryData.disableAnimations] require
+  /// [GlassAccessibilityScope] (or `LiquidGlassWidgets.wrap`) in the widget
+  /// tree.
   static GlassAccessibilityData of(BuildContext context) {
     // 1. Prefer an explicit scope — allows overrides and avoids duplicate
     // MediaQuery lookups in subtrees that do add the scope.
@@ -155,7 +166,9 @@ class GlassAccessibilityData {
 /// Reads system accessibility preferences and makes them available to all
 /// glass widgets below it in the widget tree.
 ///
-/// See the file-level documentation for full usage details.
+/// Live rebuilds on iOS/macOS `AccessibilityFeatures.reduceMotion`-only
+/// toggles require [GlassAccessibilityScope] (or `LiquidGlassWidgets.wrap`) in
+/// the widget tree. See the file-level documentation for full usage details.
 class GlassAccessibilityScope extends StatefulWidget {
   /// Creates a [GlassAccessibilityScope].
   ///

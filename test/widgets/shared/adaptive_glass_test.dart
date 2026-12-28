@@ -640,6 +640,42 @@ void main() {
 
         expect(find.text('isolated_grouped'), findsOneWidget);
         expect(tester.takeException(), isNull);
+
+        // 1. Assert the exact own-layer resolution used by LiquidGlass.withOwnLayer
+        //    preserves inherited settings (fails if raw const LiquidGlassSettings()
+        //    is forwarded instead of resolvedSettings).
+        final adaptive =
+            tester.widget<AdaptiveGlass>(find.byType(AdaptiveGlass));
+        final inherited = tester.widget<InheritedLiquidGlass>(
+          find.byType(InheritedLiquidGlass),
+        );
+        final ownLayerSettings = AdaptiveGlass.resolveOwnLayerSettingsForTest(
+          settings: adaptive.settings,
+          useOwnLayer: adaptive.useOwnLayer,
+          inherited: inherited,
+        );
+        expect(ownLayerSettings.thickness, equals(42.0));
+        expect(ownLayerSettings.blur, equals(9.0));
+        expect(ownLayerSettings.glassColor, equals(const Color(0x44FF00AA)));
+        expect(ownLayerSettings.lightIntensity, equals(0.75));
+
+        // 2. Assert the rendered non-Impeller LightweightLiquidGlass surface
+        //    actually receives the inherited (premium-normalized) settings.
+        final lightweight = tester.widget<LightweightLiquidGlass>(
+          find.byType(LightweightLiquidGlass),
+        );
+        final lwSettings = lightweight.settings;
+        expect(lwSettings, isNotNull);
+        expect(lwSettings!.thickness, closeTo(42.0 * 0.4, 1e-6));
+        expect(lwSettings.blur, equals(9.0));
+        expect(
+          lwSettings.glassColor,
+          equals(const Color(0x44FF00AA)),
+        );
+        expect(
+          lwSettings.lightIntensity,
+          closeTo(0.75 * 0.6, 1e-6),
+        );
       },
     );
   });

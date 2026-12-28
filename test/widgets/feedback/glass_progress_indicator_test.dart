@@ -730,5 +730,59 @@ void main() {
         await tester.pumpAndSettle();
       },
     );
+
+    testWidgets(
+      'GlassAccessibilityScope(reduceMotion: false) overrides MediaQuery(disableAnimations: true)',
+      (tester) async {
+        await tester.pumpWidget(
+          const MediaQuery(
+            data: MediaQueryData(disableAnimations: true),
+            child: MaterialApp(
+              home: Scaffold(
+                body: GlassAccessibilityScope(
+                  reduceMotion: false,
+                  child: AdaptiveLiquidGlassLayer(
+                    child: GlassProgressIndicator.circular(),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        final dynamic beforePainter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(GlassProgressIndicator),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter;
+        final double rotationBefore = beforePainter.rotation as double;
+
+        await tester.pump(const Duration(milliseconds: 250));
+        final dynamic afterPainter = tester
+            .widget<CustomPaint>(
+              find
+                  .descendant(
+                    of: find.byType(GlassProgressIndicator),
+                    matching: find.byType(CustomPaint),
+                  )
+                  .first,
+            )
+            .painter;
+        final double rotationAfter = afterPainter.rotation as double;
+        expect(
+          rotationAfter,
+          isNot(equals(rotationBefore)),
+          reason:
+              'Explicit GlassAccessibilityScope(reduceMotion: false) must keep '
+              'indeterminate animation running even when MediaQuery.disableAnimations is true',
+        );
+      },
+    );
   });
 }

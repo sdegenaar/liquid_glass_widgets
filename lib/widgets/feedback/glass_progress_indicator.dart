@@ -275,8 +275,7 @@ class _GlassProgressIndicatorState extends State<GlassProgressIndicator>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion ||
-        MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     if (!_dependenciesInitialized || reduceMotion != _reduceMotion) {
       _dependenciesInitialized = true;
       _reduceMotion = reduceMotion;

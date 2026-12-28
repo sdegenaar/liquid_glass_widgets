@@ -10,7 +10,7 @@ import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform;
+    show kIsWeb, defaultTargetPlatform, TargetPlatform, visibleForTesting;
 
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
@@ -200,6 +200,32 @@ class AdaptiveGlass extends StatelessWidget {
     );
   }
 
+  /// Resolves the [LiquidGlassSettings] passed to [LiquidGlass.withOwnLayer]
+  /// (and used as the base before visibility scaling on lower tiers) for a
+  /// given [settings], [useOwnLayer], and ancestor [inherited] layer.
+  ///
+  /// When [useOwnLayer] is `false` (for example in [AdaptiveGlass.grouped])
+  /// and [settings] does not explicitly override [GlassBodyMode] or specify a
+  /// non-transparent [LiquidGlassSettings.glassColor], the ancestor
+  /// [InheritedLiquidGlass.settings] take precedence even when the widget
+  /// falls back to its own layer (such as inside a [GlassIsolationScope] or
+  /// without an ancestor layer).
+  @visibleForTesting
+  static LiquidGlassSettings resolveOwnLayerSettingsForTest({
+    required LiquidGlassSettings settings,
+    required bool useOwnLayer,
+    InheritedLiquidGlass? inherited,
+  }) {
+    final bool hasExplicitBodyMode =
+        settings.bodyMode != GlassBodyMode.adaptive;
+    final bool hasExplicitTint = settings.glassColor.a > 0;
+    final bool useExplicitSettings =
+        useOwnLayer || hasExplicitBodyMode || hasExplicitTint;
+    return (!useExplicitSettings && inherited != null)
+        ? inherited.settings
+        : settings;
+  }
+
   @override
   Widget build(BuildContext context) {
     // 1. Resolve Settings
@@ -210,7 +236,7 @@ class AdaptiveGlass extends StatelessWidget {
     // A running materialize transition dissolves this surface through the
     // settings' visibility channel. Applying it here covers the Frosted and
     // Standard tiers and the widget-level decorations (shadow, backer); the
-    // Premium tiers pass the raw `settings` field into a [LiquidGlassLayer],
+    // Premium tiers pass the raw `resolvedSettings` into a [LiquidGlassLayer],
     // which resolves the same scope itself — the two never overlap, so the
     // transform is never applied twice.
     // When the caller explicitly overrides the body rendering mode (e.g.
@@ -225,14 +251,11 @@ class AdaptiveGlass extends StatelessWidget {
     // the caller has intentionally requested a different body mode —
     // otherwise GlassBodyMode.clear tintColor requests are silently
     // discarded and the capsule stays neutral grey.
-    final bool hasExplicitBodyMode =
-        settings.bodyMode != GlassBodyMode.adaptive;
-    final bool hasExplicitTint = settings.glassColor.a > 0;
-    final bool useExplicitSettings =
-        useOwnLayer || hasExplicitBodyMode || hasExplicitTint;
-    final resolvedSettings = (!useExplicitSettings && inherited != null)
-        ? inherited.settings
-        : settings;
+    final resolvedSettings = resolveOwnLayerSettingsForTest(
+      settings: settings,
+      useOwnLayer: useOwnLayer,
+      inherited: inherited,
+    );
     final baseSettings = GlassMaterializeScope.resolveSettings(
       context,
       resolvedSettings,
