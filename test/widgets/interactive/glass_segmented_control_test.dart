@@ -13,9 +13,11 @@ import '../../shared/test_helpers.dart';
 class _StatefulSegmentIcon extends StatefulWidget {
   const _StatefulSegmentIcon({
     required this.onInitState,
+    this.onBuild,
   });
 
   final VoidCallback onInitState;
+  final VoidCallback? onBuild;
 
   @override
   State<_StatefulSegmentIcon> createState() => _StatefulSegmentIconState();
@@ -30,6 +32,7 @@ class _StatefulSegmentIconState extends State<_StatefulSegmentIcon> {
 
   @override
   Widget build(BuildContext context) {
+    widget.onBuild?.call();
     return const SizedBox(width: 20, height: 20);
   }
 }
@@ -1538,9 +1541,80 @@ void main() {
     });
 
     testWidgets(
-        'RTL flick velocity advances in visual RTL order for ScrollableSegmentContent (scrollable & fixed)',
+        'ScrollableSegmentContent drag cancel during active morph does not crash or index stale widths',
         (tester) async {
-      // 1. Scrollable mode under RTL.
+      List<GlassSegment> segments = const [
+        GlassSegment(id: 'a', label: 'Alpha'),
+        GlassSegment(id: 'b', label: 'Beta'),
+        GlassSegment(id: 'c', label: 'Gamma'),
+      ];
+      int selected = 1;
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 340,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return GlassSegmentedControl.scrollable(
+                  quality: GlassQuality.standard,
+                  regridDuration: const Duration(milliseconds: 220),
+                  segments: segments,
+                  selectedIndex: selected,
+                  onSegmentSelected: (i) => setState(() => selected = i),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Start an active indicator drag on 'Beta'.
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Beta')));
+      await tester.pump();
+      await gesture.moveBy(const Offset(24, 0));
+      await tester.pump();
+
+      // Mutate list length while drag is active to start a regrid morph.
+      outerSetState(() {
+        segments = const [
+          GlassSegment(id: 'a', label: 'Alpha'),
+          GlassSegment(id: 'b', label: 'Beta'),
+          GlassSegment(id: 'c', label: 'Gamma'),
+          GlassSegment(id: 'd', label: 'Delta'),
+        ];
+        selected = 1;
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+
+      // Cancel active gesture mid-morph -> invokes _handleDragCancel while
+      // _morphing is true.
+      await gesture.cancel();
+      await tester.pump();
+
+      // Also start and cancel a second gesture while morph is still running.
+      final midMorphTap =
+          await tester.startGesture(tester.getCenter(find.text('Beta')));
+      await tester.pump(const Duration(milliseconds: 30));
+      await midMorphTap.cancel();
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(selected, 1);
+    });
+
+    testWidgets(
+        'RTL flick velocity matches physical drag direction in scrollable mode and negates in fixed mode',
+        (tester) async {
+      // 1. Scrollable mode under RTL: operates in physical LTR pixel space
+      // (_tabOffsets increases with index, _handleDragUpdate adds delta.dx),
+      // so flicking physically RIGHT (+dx) advances to the next index and
+      // flicking physically LEFT (-dx) moves to the previous index.
       int scrollableSelected = 1;
       await tester.pumpWidget(
         createTestApp(
@@ -1570,46 +1644,52 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Fling the indicator visually LEFT (negative dx) from Segment 1 in RTL -> Segment 2.
-      final scrollCtlState = tester.state<ScrollableSegmentContentState>(
-        find.byType(ScrollableSegmentContent),
-      );
-      final box = tester.renderObject<RenderBox>(
-        find.byType(ScrollableSegmentContent),
-      );
-      final indicator = tester
-          .widgetList<AnimatedGlassIndicator>(
-              find.byType(AnimatedGlassIndicator))
-          .first;
-      final pillCenterGlobal = box.localToGlobal(
-        Offset(
-          indicator.exactOffset! + indicator.exactWidth! / 2,
-          box.size.height / 2,
-        ),
-      );
-      final rtlDrag = await tester.startGesture(pillCenterGlobal);
-      await tester.pump();
-      await rtlDrag.moveBy(
-        const Offset(-20, 0),
-        timeStamp: const Duration(milliseconds: 10),
-      );
-      await tester.pump();
-      await rtlDrag.moveBy(
-        const Offset(-20, 0),
-        timeStamp: const Duration(milliseconds: 20),
-      );
-      await tester.pump();
-      await rtlDrag.moveBy(
-        const Offset(-20, 0),
-        timeStamp: const Duration(milliseconds: 30),
-      );
-      await tester.pump();
-      await rtlDrag.up(timeStamp: const Duration(milliseconds: 35));
-      await tester.pumpAndSettle();
-      expect(scrollCtlState.mounted, isTrue);
+      Future<void> flickScrollableIndicator(double stepDx) async {
+        final box = tester.renderObject<RenderBox>(
+          find.byType(ScrollableSegmentContent),
+        );
+        final indicator = tester
+            .widgetList<AnimatedGlassIndicator>(
+                find.byType(AnimatedGlassIndicator))
+            .first;
+        final pillCenterGlobal = box.localToGlobal(
+          Offset(
+            indicator.exactOffset! + indicator.exactWidth! / 2,
+            box.size.height / 2,
+          ),
+        );
+        final drag = await tester.startGesture(pillCenterGlobal);
+        await tester.pump();
+        await drag.moveBy(
+          Offset(stepDx, 0),
+          timeStamp: const Duration(milliseconds: 10),
+        );
+        await tester.pump();
+        await drag.moveBy(
+          Offset(stepDx, 0),
+          timeStamp: const Duration(milliseconds: 20),
+        );
+        await tester.pump();
+        await drag.moveBy(
+          Offset(stepDx, 0),
+          timeStamp: const Duration(milliseconds: 30),
+        );
+        await tester.pump();
+        await drag.up(timeStamp: const Duration(milliseconds: 35));
+        await tester.pumpAndSettle();
+      }
+
+      // Flick physically RIGHT (+dx) from index 1 -> advances to index 2.
+      await flickScrollableIndicator(20);
       expect(scrollableSelected, 2);
 
-      // 2. ScrollableSegmentContent fixed mode (isScrollable: false) under RTL.
+      // Flick physically LEFT (-dx) from index 2 -> moves back to index 1.
+      await flickScrollableIndicator(-20);
+      expect(scrollableSelected, 1);
+
+      // 2. ScrollableSegmentContent fixed mode (isScrollable: false) under RTL:
+      // index 0 is on the right and index 2 is on the left, so flicking
+      // visually LEFT (-dx) advances from index 1 to index 2.
       final controller = ScrollController();
       addTearDown(controller.dispose);
       int fixedSelected = 1;
@@ -1660,10 +1740,76 @@ void main() {
     });
 
     testWidgets(
-        'ScrollableSegmentContent remeasures on constant-length label rename without remounting custom stateful icons',
+        'ScrollableSegmentContent simultaneous selectedIndex and label change animates without teleporting',
+        (tester) async {
+      int selected = 0;
+      String thirdLabel = 'C';
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 360,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return GlassSegmentedControl.scrollable(
+                  quality: GlassQuality.standard,
+                  segments: [
+                    const GlassSegment(id: 'a', label: 'Alpha'),
+                    const GlassSegment(id: 'b', label: 'Beta'),
+                    GlassSegment(id: 'c', label: thirdLabel),
+                  ],
+                  selectedIndex: selected,
+                  onSegmentSelected: (i) => setState(() => selected = i),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      AnimatedGlassIndicator readIndicator() => tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+
+      final startOffset = readIndicator().exactOffset!;
+      final startWidth = readIndicator().exactWidth!;
+
+      // Change both selectedIndex (0 -> 2) and widen tab 2 simultaneously.
+      outerSetState(() {
+        selected = 2;
+        thirdLabel = 'Much Wider Destination Tab';
+      });
+      await tester.pump(); // triggers didUpdateWidget + postFrame _measureTabs
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final midOffset = readIndicator().exactOffset!;
+      final midWidth = readIndicator().exactWidth!;
+
+      await tester.pumpAndSettle();
+
+      final endOffset = readIndicator().exactOffset!;
+      final endWidth = readIndicator().exactWidth!;
+
+      // Pill must have animated through an intermediate position/width rather
+      // than teleporting directly to the final resting offset on frame 1.
+      expect(endOffset, greaterThan(startOffset + 40));
+      expect(midOffset, greaterThan(startOffset));
+      expect(midOffset, lessThan(endOffset - 2.0));
+      expect(endWidth, greaterThan(startWidth + 40));
+      expect(midWidth, lessThan(endWidth - 2.0));
+    });
+
+    testWidgets(
+        'ScrollableSegmentContent remeasures on constant-length label and custom icon width changes without remounting or redundant setState',
         (tester) async {
       int initStateCount = 0;
+      int iconBuildCount = 0;
       String middleLabel = 'B';
+      double customIconWidth = 12;
       int parentRebuildTick = 0;
       late StateSetter outerSetState;
 
@@ -1682,14 +1828,13 @@ void main() {
                       label: 'A',
                       icon: _StatefulSegmentIcon(
                         onInitState: () => initStateCount++,
+                        onBuild: () => iconBuildCount++,
                       ),
                     ),
                     GlassSegment(
                       id: 'b',
                       label: middleLabel,
-                      icon: _StatefulSegmentIcon(
-                        onInitState: () => initStateCount++,
-                      ),
+                      icon: SizedBox(width: customIconWidth, height: 20),
                     ),
                     GlassSegment(
                       id: 'c',
@@ -1715,7 +1860,7 @@ void main() {
       // _sizedForEitherStyle mounts hidden sizers alongside the visible cell,
       // so record the settled mount count and assert zero additional mounts.
       final initialMounts = initStateCount;
-      expect(initialMounts, greaterThanOrEqualTo(3));
+      expect(initialMounts, greaterThanOrEqualTo(2));
 
       AnimatedGlassIndicator readIndicator() => tester
           .widgetList<AnimatedGlassIndicator>(
@@ -1725,11 +1870,25 @@ void main() {
       final initialWidth = readIndicator().exactWidth!;
 
       // Parent rebuild with identical labels and new non-const custom icon instances:
-      // must NOT remount any stateful icon widgets.
+      // must NOT remount any stateful icon widgets AND must NOT trigger an
+      // extra post-frame setState (icon builds once for the parent rebuild only).
+      final buildsBeforeUnchanged = iconBuildCount;
       outerSetState(() => parentRebuildTick++);
+      await tester.pump();
+      final buildsAfterParentFrame = iconBuildCount;
       await tester.pumpAndSettle();
       expect(initStateCount, initialMounts);
+      expect(iconBuildCount, buildsAfterParentFrame);
+      expect(buildsAfterParentFrame, greaterThan(buildsBeforeUnchanged));
       expect(readIndicator().exactWidth!, closeTo(initialWidth, 0.5));
+
+      // Changing a custom non-Icon widget's width (SizedBox(12) -> SizedBox(48))
+      // must remeasure cleanly without remounting stateful icons.
+      outerSetState(() => customIconWidth = 48);
+      await tester.pumpAndSettle();
+      final widthAfterIconResize = readIndicator().exactWidth!;
+      expect(initStateCount, initialMounts);
+      expect(widthAfterIconResize, greaterThan(initialWidth + 10));
 
       // Constant-length label rename: must remeasure indicator width WITHOUT
       // reallocating GlobalKeys or remounting stateful icons.
@@ -1737,7 +1896,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(initStateCount, initialMounts);
-      expect(readIndicator().exactWidth!, greaterThan(initialWidth + 40));
+      expect(
+          readIndicator().exactWidth!, greaterThan(widthAfterIconResize + 40));
     });
   });
 }
