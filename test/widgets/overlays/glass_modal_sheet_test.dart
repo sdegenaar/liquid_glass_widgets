@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -2223,6 +2224,874 @@ void main() {
         },
       );
     }
+  });
+
+  group('GlassModalSheet focus bridge (editable-only auto-expand)', () {
+    testWidgets(
+      'non-editable Focus(autofocus: true) and button focus do not expand '
+      '{medium, large} sheet',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final gridNode = FocusNode(debugLabel: 'CalendarGrid');
+        final buttonNode = FocusNode(debugLabel: 'SheetButton');
+        addTearDown(() {
+          gridNode.dispose();
+          buttonNode.dispose();
+        });
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  detents: const {
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  child: Material(
+                    child: Column(
+                      children: [
+                        Focus(
+                          focusNode: gridNode,
+                          autofocus: true,
+                          child: const SizedBox(
+                            width: 120,
+                            height: 40,
+                            child: Text('Calendar Grid'),
+                          ),
+                        ),
+                        ElevatedButton(
+                          focusNode: buttonNode,
+                          onPressed: () {},
+                          child: const Text('Action'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(gridNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Moving focus to another non-editable descendant also keeps the sheet
+        // at half.
+        buttonNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(buttonNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+      },
+    );
+
+    testWidgets(
+      'CupertinoTextField and GlassTextField expand {medium, large} sheet to full',
+      (tester) async {
+        for (final buildField in <Widget Function()>[
+          () => const CupertinoTextField(),
+          () => const GlassTextField(
+                useOwnLayer: true,
+                quality: GlassQuality.minimal,
+              ),
+        ]) {
+          final controller = GlassModalSheetController();
+          await tester.pumpWidget(
+            createTestApp(
+              child: Stack(
+                children: [
+                  GlassModalSheet(
+                    controller: controller,
+                    initialState: GlassSheetState.half,
+                    detents: const {
+                      GlassSheetDetent.medium,
+                      GlassSheetDetent.large,
+                    },
+                    child: Material(
+                      child: Center(
+                        child: SizedBox(
+                          width: 220,
+                          height: 44,
+                          child: buildField(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(controller.currentState, GlassSheetState.half);
+
+          await tester.tap(find.byType(EditableText));
+          await tester.pumpAndSettle();
+
+          expect(controller.currentState, GlassSheetState.full);
+
+          // Reset tree between iterations.
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      '{small, medium, large} sheet at peek ignores non-editable autofocus '
+      'and expands to full on TextField focus',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final gridNode = FocusNode(debugLabel: 'PeekGrid');
+        final fieldNode = FocusNode(debugLabel: 'PeekField');
+        addTearDown(() {
+          gridNode.dispose();
+          fieldNode.dispose();
+        });
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.peek,
+                  detents: const {
+                    GlassSheetDetent.small,
+                    GlassSheetDetent.medium,
+                    GlassSheetDetent.large,
+                  },
+                  child: Material(
+                    child: Column(
+                      children: [
+                        Focus(
+                          focusNode: gridNode,
+                          autofocus: true,
+                          child: const Text('Peek Grid'),
+                        ),
+                        SizedBox(
+                          width: 200,
+                          height: 40,
+                          child: TextField(focusNode: fieldNode),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(gridNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.peek);
+
+        fieldNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(fieldNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.full);
+      },
+    );
+
+    testWidgets(
+      'transitioning from already-focused non-editable descendant to TextField '
+      'inside the same sheet still expands to full',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final nonEditableNode = FocusNode(debugLabel: 'OuterNonEditable');
+        addTearDown(nonEditableNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  child: Material(
+                    child: Focus(
+                      focusNode: nonEditableNode,
+                      autofocus: true,
+                      child: const Center(
+                        child: SizedBox(
+                          width: 200,
+                          height: 44,
+                          child: TextField(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Sheet's focusBridge already hasFocus via the non-editable ancestor,
+        // yet the sheet must remain at half.
+        expect(nonEditableNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Now tap the TextField inside the same sheet. FocusManager notifies
+        // even though focusBridge.hasFocus stays true -> sheet must expand.
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.full);
+      },
+    );
+
+    testWidgets(
+      'external TextField outside the sheet does not snap the sheet',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final externalNode = FocusNode(debugLabel: 'ExternalField');
+        addTearDown(externalNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                Align(
+                  alignment: Alignment.topCenter,
+                  child: Material(
+                    child: SizedBox(
+                      width: 200,
+                      height: 44,
+                      child: TextField(focusNode: externalNode),
+                    ),
+                  ),
+                ),
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  child: const Center(child: Text('Sheet Body')),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.half);
+
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+
+        expect(externalNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+      },
+    );
+
+    testWidgets(
+      'TextField in a stacked dialog route above GlassModalSheet.show() '
+      'does not snap the sheet behind',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final dialogFieldNode = FocusNode(debugLabel: 'DialogField');
+        addTearDown(dialogFieldNode.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => ElevatedButton(
+                  onPressed: () => GlassModalSheet.show<void>(
+                    context: context,
+                    controller: controller,
+                    initialState: GlassSheetState.half,
+                    builder: (sheetContext) => Material(
+                      child: Center(
+                        child: ElevatedButton(
+                          onPressed: () => showDialog<void>(
+                            context: sheetContext,
+                            builder: (_) => AlertDialog(
+                              content: TextField(
+                                focusNode: dialogFieldNode,
+                                autofocus: true,
+                              ),
+                            ),
+                          ),
+                          child: const Text('Open Dialog'),
+                        ),
+                      ),
+                    ),
+                  ),
+                  child: const Text('Open Sheet'),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Sheet'));
+        await tester.pumpAndSettle();
+        expect(controller.currentState, GlassSheetState.half);
+
+        await tester.tap(find.text('Open Dialog'));
+        await tester.pumpAndSettle();
+
+        expect(dialogFieldNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+      },
+    );
+
+    testWidgets(
+      'single-detent {medium} and {fitted} sheets do not snap or emit '
+      'onStateChanged on TextField focus',
+      (tester) async {
+        for (final detents in const <Set<GlassSheetDetent>>[
+          {GlassSheetDetent.medium},
+          {GlassSheetDetent.fitted},
+        ]) {
+          final controller = GlassModalSheetController();
+          final states = <GlassSheetState>[];
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Stack(
+                children: [
+                  GlassModalSheet(
+                    controller: controller,
+                    initialState: GlassSheetState.half,
+                    detents: detents,
+                    onStateChanged: states.add,
+                    child: const Material(
+                      child: SizedBox(
+                        height: 160,
+                        child: Center(
+                          child: SizedBox(
+                            width: 200,
+                            height: 44,
+                            child: TextField(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(controller.currentState, GlassSheetState.half);
+          states.clear();
+
+          await tester.tap(find.byType(TextField));
+          await tester.pumpAndSettle();
+
+          expect(controller.currentState, GlassSheetState.half);
+          expect(states, isEmpty);
+          expect(tester.takeException(), isNull);
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      'dismissible: false sheet ignores non-editable focus and expands on '
+      'TextField focus',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final nonEditableNode = FocusNode(debugLabel: 'NonDismissibleFocus');
+        addTearDown(nonEditableNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  dismissible: false,
+                  child: Material(
+                    child: Column(
+                      children: [
+                        Focus(
+                          focusNode: nonEditableNode,
+                          autofocus: true,
+                          child: const Text('Focusable Header'),
+                        ),
+                        const SizedBox(
+                          width: 200,
+                          height: 44,
+                          child: TextField(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(nonEditableNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.full);
+      },
+    );
+
+    testWidgets(
+      'hidden / dismissing sheet does not resurrect when descendant TextField '
+      'gains focus',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final fieldNode = FocusNode(debugLabel: 'HiddenSheetField');
+        addTearDown(fieldNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: controller,
+                  initialState: GlassSheetState.half,
+                  child: Material(
+                    child: Center(
+                      child: SizedBox(
+                        width: 200,
+                        height: 44,
+                        child: TextField(focusNode: fieldNode),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Dismiss the sheet (mid-animation and after settle).
+        controller.snapToState(GlassSheetState.hidden);
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(controller.currentState, GlassSheetState.hidden);
+
+        fieldNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(controller.currentState, GlassSheetState.hidden);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'disposing sheet removes FocusManager listener cleanly without throwing',
+      (tester) async {
+        final controller = GlassModalSheetController();
+        final outsideNode = FocusNode(debugLabel: 'OutsideAfterDispose');
+        addTearDown(outsideNode.dispose);
+
+        bool showSheet = true;
+        late StateSetter setHostState;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                setHostState = setState;
+                return Stack(
+                  children: [
+                    Align(
+                      alignment: Alignment.topCenter,
+                      child: Material(
+                        child: SizedBox(
+                          width: 200,
+                          height: 44,
+                          child: TextField(focusNode: outsideNode),
+                        ),
+                      ),
+                    ),
+                    if (showSheet)
+                      GlassModalSheet(
+                        controller: controller,
+                        initialState: GlassSheetState.half,
+                        child: const Material(
+                          child: SizedBox(
+                            width: 200,
+                            height: 44,
+                            child: TextField(),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Dispose the sheet, then trigger focus changes on FocusManager.
+        setHostState(() => showSheet = false);
+        await tester.pumpAndSettle();
+
+        outsideNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(outsideNode.hasPrimaryFocus, isTrue);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets(
+      'readOnly EditableText variants (SelectableText, TextField, '
+      'CupertinoTextField, GlassTextField) do not expand {medium, large} sheet',
+      (tester) async {
+        final builders = <String, Widget Function(FocusNode)>{
+          'SelectableText': (node) =>
+              SelectableText('Read-only copy', focusNode: node),
+          'TextField(readOnly: true)': (node) =>
+              TextField(readOnly: true, focusNode: node),
+          'CupertinoTextField(readOnly: true)': (node) =>
+              CupertinoTextField(readOnly: true, focusNode: node),
+          'GlassTextField(readOnly: true)': (node) => GlassTextField(
+                readOnly: true,
+                focusNode: node,
+                useOwnLayer: true,
+                quality: GlassQuality.minimal,
+              ),
+        };
+
+        for (final entry in builders.entries) {
+          final controller = GlassModalSheetController();
+          final node = FocusNode(debugLabel: entry.key);
+          addTearDown(node.dispose);
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Stack(
+                children: [
+                  GlassModalSheet(
+                    controller: controller,
+                    initialState: GlassSheetState.half,
+                    detents: const {
+                      GlassSheetDetent.medium,
+                      GlassSheetDetent.large,
+                    },
+                    child: Material(
+                      child: Center(
+                        child: SizedBox(
+                          width: 220,
+                          height: 44,
+                          child: entry.value(node),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(controller.currentState, GlassSheetState.half);
+
+          node.requestFocus();
+          await tester.pumpAndSettle();
+
+          expect(
+            node.hasPrimaryFocus,
+            isTrue,
+            reason: '${entry.key} should hold primary focus',
+          );
+          expect(
+            controller.currentState,
+            GlassSheetState.half,
+            reason: '${entry.key} must not auto-expand the sheet',
+          );
+
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      'TextField inside a nested GlassModalSheet expands only the inner sheet '
+      'and does not snap the outer host sheet',
+      (tester) async {
+        final outerController = GlassModalSheetController();
+        final innerController = GlassModalSheetController();
+        final innerFieldNode = FocusNode(debugLabel: 'NestedSheetField');
+        addTearDown(innerFieldNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: outerController,
+                  initialState: GlassSheetState.half,
+                  child: Stack(
+                    children: [
+                      GlassModalSheet(
+                        controller: innerController,
+                        initialState: GlassSheetState.half,
+                        child: Material(
+                          child: Center(
+                            child: SizedBox(
+                              width: 200,
+                              height: 44,
+                              child: TextField(focusNode: innerFieldNode),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(outerController.currentState, GlassSheetState.half);
+        expect(innerController.currentState, GlassSheetState.half);
+
+        innerFieldNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(innerFieldNode.hasPrimaryFocus, isTrue);
+        expect(innerController.currentState, GlassSheetState.full);
+        expect(outerController.currentState, GlassSheetState.half);
+      },
+    );
+
+    testWidgets(
+      'TextField inside a GlassPopover anchored in a GlassModalSheet does not '
+      'snap the host sheet',
+      (tester) async {
+        final sheetController = GlassModalSheetController();
+        final popoverController = GlassPopoverController();
+        final popoverFieldNode = FocusNode(debugLabel: 'PopoverField');
+        addTearDown(popoverFieldNode.dispose);
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: Stack(
+              children: [
+                GlassModalSheet(
+                  controller: sheetController,
+                  initialState: GlassSheetState.half,
+                  child: Material(
+                    child: Center(
+                      child: GlassPopover(
+                        controller: popoverController,
+                        quality: GlassQuality.minimal,
+                        trigger: const SizedBox(
+                          width: 120,
+                          height: 44,
+                          child: Center(child: Text('Open Popover')),
+                        ),
+                        contentBuilder: (context, close) => Material(
+                          child: SizedBox(
+                            width: 180,
+                            height: 44,
+                            child: TextField(focusNode: popoverFieldNode),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(sheetController.currentState, GlassSheetState.half);
+
+        await tester.tap(find.text('Open Popover'));
+        await tester.pumpAndSettle();
+        expect(find.byType(TextField), findsOneWidget);
+
+        popoverFieldNode.requestFocus();
+        await tester.pumpAndSettle();
+
+        expect(popoverFieldNode.hasPrimaryFocus, isTrue);
+        expect(sheetController.currentState, GlassSheetState.half);
+      },
+    );
+
+    for (final dragTarget in const ['handleDrag', 'contentDrag']) {
+      testWidgets(
+        'focusing a TextField mid-$dragTarget does not hijack the active drag',
+        (tester) async {
+          final controller = GlassModalSheetController();
+          final fieldNode = FocusNode(debugLabel: 'DragField_$dragTarget');
+          addTearDown(fieldNode.dispose);
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Stack(
+                children: [
+                  GlassModalSheet(
+                    controller: controller,
+                    initialState: GlassSheetState.half,
+                    child: Material(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 60),
+                          const Text('Content Drag Target'),
+                          SizedBox(
+                            width: 200,
+                            height: 44,
+                            child: TextField(focusNode: fieldNode),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(controller.currentState, GlassSheetState.half);
+          final halfValue = controller.value;
+
+          final startOffset = dragTarget == 'handleDrag'
+              ? tester.getCenter(find.bySemanticsLabel('Drag handle'))
+              : tester.getCenter(find.text('Content Drag Target'));
+
+          final gesture = await tester.startGesture(startOffset);
+          await tester.pump();
+          // Drag downward past the 10px gesture-arena threshold to enter
+          // handleDrag / contentDrag.
+          for (var i = 0; i < 4; i++) {
+            await gesture.moveBy(const Offset(0, 12));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+
+          final draggedValue = controller.value;
+          expect(draggedValue, lessThan(halfValue - 0.02));
+
+          // Request focus on the TextField while the drag is still active.
+          fieldNode.requestFocus();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 16));
+
+          expect(fieldNode.hasPrimaryFocus, isTrue);
+          expect(controller.currentState, isNot(GlassSheetState.full));
+          expect(controller.value, closeTo(draggedValue, 0.01));
+
+          await gesture.cancel();
+          await tester.pumpAndSettle();
+          expect(controller.currentState, GlassSheetState.half);
+        },
+      );
+    }
+
+    testWidgets(
+      'focusing a TextField while _SheetMorphScope.inMorph is true does not '
+      'snap the sheet during opening or closing morph',
+      (tester) async {
+        GlassModalSheet.debugMorphSupportsBlending = true;
+        addTearDown(() => GlassModalSheet.debugMorphSupportsBlending = null);
+
+        final controller = GlassModalSheetController();
+        final openFieldNode = FocusNode(debugLabel: 'MorphOpenField');
+        final postMorphFieldNode = FocusNode(debugLabel: 'MorphPostField');
+        addTearDown(() {
+          openFieldNode.dispose();
+          postMorphFieldNode.dispose();
+        });
+
+        late BuildContext hostContext;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  hostContext = context;
+                  return const SizedBox.expand();
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        GlassModalSheet.show<void>(
+          context: hostContext,
+          controller: controller,
+          initialState: GlassSheetState.half,
+          morphFromRect: const Rect.fromLTWH(172, 700, 56, 56),
+          builder: (_) => Material(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 200,
+                  height: 44,
+                  child: TextField(focusNode: openFieldNode),
+                ),
+                SizedBox(
+                  width: 200,
+                  height: 44,
+                  child: TextField(focusNode: postMorphFieldNode),
+                ),
+              ],
+            ),
+          ),
+        );
+
+        // Mid-opening morph: _SheetMorphScope.inMorph is true (morph path, not
+        // the SlideTransition fallback).
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(find.byType(GlassModalSheet), findsOneWidget);
+        expect(
+          find.ancestor(
+            of: find.byType(GlassModalSheet),
+            matching: find.byType(SlideTransition),
+          ),
+          findsNothing,
+        );
+
+        openFieldNode.requestFocus();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+
+        expect(openFieldNode.hasPrimaryFocus, isTrue);
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Let the opening morph finish; sheet must still rest at half.
+        await tester.pumpAndSettle();
+        expect(controller.currentState, GlassSheetState.half);
+
+        // Now start a closing morph and request focus mid-close; must not snap.
+        Navigator.of(hostContext).pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+
+        postMorphFieldNode.requestFocus();
+        await tester.pump();
+        expect(controller.currentState, isNot(GlassSheetState.full));
+
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      },
+    );
   });
 }
 
