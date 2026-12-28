@@ -2150,6 +2150,79 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+
+    for (final cancelFirst in [false, true]) {
+      testWidgets(
+        'switching detents to fitted mid-touch does not strand active pointer '
+        '(${cancelFirst ? 'cancel' : 'up'})',
+        (tester) async {
+          final controller = GlassModalSheetController();
+          var detents = const {
+            GlassSheetDetent.medium,
+            GlassSheetDetent.large,
+          };
+          late StateSetter setHostState;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  setHostState = setState;
+                  return Stack(
+                    children: [
+                      GlassModalSheet(
+                        controller: controller,
+                        mode: GlassSheetMode.dismissible,
+                        detents: detents,
+                        initialState: GlassSheetState.half,
+                        child: const SizedBox(
+                          width: double.infinity,
+                          height: 260,
+                          child: Center(child: Text('Dynamic Detent Content')),
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Pointer 1 touches down while non-fitted, then host switches to
+          // fitted before pointer 1 ends.
+          final center = tester.getCenter(find.text('Dynamic Detent Content'));
+          final p1 = await tester.startGesture(center, pointer: 1);
+          await tester.pump();
+          setHostState(() => detents = const {GlassSheetDetent.fitted});
+          await tester.pump();
+          if (cancelFirst) {
+            await p1.cancel();
+          } else {
+            await p1.up();
+          }
+          await tester.pumpAndSettle();
+
+          final fittedValue = controller.value;
+          expect(fittedValue, greaterThan(0.2));
+
+          // Pointer 2 must still be accepted and able to drag the fitted sheet.
+          final fittedCenter =
+              tester.getCenter(find.text('Dynamic Detent Content'));
+          final p2 = await tester.startGesture(fittedCenter, pointer: 2);
+          await tester.pump();
+          for (var i = 0; i < 4; i++) {
+            await p2.moveBy(const Offset(0, 25));
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(controller.value, lessThan(fittedValue - 0.05));
+          await p2.cancel();
+          await tester.pumpAndSettle();
+          expect(controller.value, closeTo(fittedValue, 0.02));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
   });
 }
 
