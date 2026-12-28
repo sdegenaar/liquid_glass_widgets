@@ -1573,6 +1573,221 @@ void main() {
       expect(coveredActionCount, 1);
       expect(find.text('Covered Action'), findsNothing);
     });
+
+    testWidgets(
+        'cancels uncommitted interactive lift cleanly when covered by another route',
+        (tester) async {
+      int dismissedCount = 0;
+      final navKey = GlobalKey<NavigatorState>();
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          navigatorKey: navKey,
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: GlassContextMenu(
+                onDismissed: () => dismissedCount++,
+                actions: [
+                  GlassContextMenuAction(
+                    child: const Text('Uncommitted Action'),
+                    onPressed: () {},
+                  ),
+                ],
+                child: const SizedBox(
+                  width: 180,
+                  height: 48,
+                  child: Center(child: Text('Lift Dwell Target')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Start interactive press-and-hold lift dwell (past 180ms recognizer
+      // activation, before 700ms commit).
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.text('Lift Dwell Target')),
+      );
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Menu route is lifted (overlay draws lifted copy alongside hidden child),
+      // but action platter has not committed yet.
+      expect(find.text('Lift Dwell Target'), findsNWidgets(2));
+      expect(find.text('Uncommitted Action'), findsNothing);
+
+      // Push a covering route while still in uncommitted lift dwell.
+      navKey.currentState!.push<void>(
+        CupertinoPageRoute<void>(
+          builder: (_) => const CupertinoPageScaffold(
+            child: Center(child: Text('Interrupting Route')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Interrupting Route'), findsOneWidget);
+
+      // Let commitDuration elapse and lift finger.
+      await tester.pump(const Duration(milliseconds: 700));
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      // Pop the covering route: uncommitted lift route must be cleanly gone
+      // (no stuck 1.038x ghost card).
+      navKey.currentState!.pop();
+      await tester.pumpAndSettle();
+
+      expect(dismissedCount, 1);
+      expect(find.text('Lift Dwell Target'), findsOneWidget);
+      expect(find.text('Uncommitted Action'), findsNothing);
+    });
+
+    testWidgets(
+        'single long-press glide release onto GlassPalettePicker(closeMenuOnSelect: false) fires onChanged exactly once',
+        (tester) async {
+      final selections = <Color>[];
+      final staticKey = GlobalKey();
+      late BuildContext hostContext;
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Builder(
+              builder: (context) {
+                hostContext = context;
+                return Center(
+                  child: GlassContextMenu(
+                    actions: [
+                      GlassPalettePicker<Color>(
+                        title: 'Tag Color',
+                        closeMenuOnSelect: false,
+                        value: CupertinoColors.systemRed,
+                        onChanged: selections.add,
+                        options: const [
+                          GlassPaletteOption.color(
+                            value: CupertinoColors.systemRed,
+                            color: CupertinoColors.systemRed,
+                            semanticLabel: 'Red',
+                          ),
+                          GlassPaletteOption.color(
+                            value: CupertinoColors.systemGreen,
+                            color: CupertinoColors.systemGreen,
+                            semanticLabel: 'Green',
+                          ),
+                          GlassPaletteOption.color(
+                            value: CupertinoColors.systemBlue,
+                            color: CupertinoColors.systemBlue,
+                            semanticLabel: 'Blue',
+                          ),
+                        ],
+                      ),
+                      GlassContextMenuAction(
+                        onPressed: () {},
+                        child: const Text('Copy'),
+                      ),
+                    ],
+                    child: const SizedBox(
+                      width: 180,
+                      height: 48,
+                      child: Center(child: Text('Palette Glide Row')),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      // 1. Open menu via long-press, then glide across swatches and release.
+      final openGesture = await tester.startGesture(
+        tester.getCenter(find.text('Palette Glide Row')),
+      );
+      await tester.pump(const Duration(milliseconds: 800));
+      await openGesture.up();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Tag Color'), findsOneWidget);
+      final redCenter = tester.getCenter(find.bySemanticsLabel('Red').last);
+      final greenCenter = tester.getCenter(find.bySemanticsLabel('Green').last);
+      final blueCenter = tester.getCenter(find.bySemanticsLabel('Blue').last);
+
+      final glideGesture = await tester.startGesture(redCenter);
+      await tester.pump();
+      await glideGesture.moveTo(greenCenter);
+      await tester.pump();
+      await glideGesture.up();
+      await tester.pumpAndSettle();
+
+      // Glide release fires onChanged once and keeps the menu open.
+      expect(selections, [CupertinoColors.systemGreen]);
+      expect(find.text('Tag Color'), findsOneWidget);
+
+      // Direct tap also fires onChanged once and keeps the menu open.
+      await tester.tapAt(blueCenter);
+      await tester.pumpAndSettle();
+      expect(
+        selections,
+        [CupertinoColors.systemGreen, CupertinoColors.systemBlue],
+      );
+      expect(find.text('Tag Color'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text('Tag Color'), findsNothing);
+
+      // 2. Verify same-turn onLongPressEnd + global PointerUpEvent deduplication:
+      // when endGlide() commits a palette target and the trailing global
+      // PointerUpEvent arrives on the same event dispatch, pointerUpHandled
+      // prevents a duplicate onChanged call.
+      selections.clear();
+      final future = showGlassContextMenu<void>(
+        context: hostContext,
+        targetRect: const Rect.fromLTWH(310, 276, 180, 48),
+        routeStaticKey: staticKey,
+        actions: [
+          GlassPalettePicker<Color>(
+            title: 'Dedup Color',
+            closeMenuOnSelect: false,
+            value: CupertinoColors.systemRed,
+            onChanged: selections.add,
+            options: const [
+              GlassPaletteOption.color(
+                value: CupertinoColors.systemRed,
+                color: CupertinoColors.systemRed,
+                semanticLabel: 'Red',
+              ),
+              GlassPaletteOption.color(
+                value: CupertinoColors.systemGreen,
+                color: CupertinoColors.systemGreen,
+                semanticLabel: 'Green',
+              ),
+            ],
+          ),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      final dedupGreenCenter =
+          tester.getCenter(find.bySemanticsLabel('Green').last);
+      final dynamic routeStaticState = staticKey.currentState;
+      routeStaticState.updateGlidePosition(dedupGreenCenter);
+      // Simulate onLongPressEnd immediately followed by the global
+      // PointerUpEvent in the same synchronous dispatch before microtasks run.
+      routeStaticState.endGlide();
+      GestureBinding.instance.handlePointerEvent(
+        PointerUpEvent(position: dedupGreenCenter),
+      );
+      await tester.pumpAndSettle();
+
+      expect(selections, [CupertinoColors.systemGreen]);
+      expect(find.text('Dedup Color'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      await future;
+    });
   });
 
   group('Typography & DefaultTextStyle preservation', () {
@@ -1617,10 +1832,11 @@ void main() {
         containsAll(<String>['NotoSansCJK', 'AppleColorEmoji']),
       );
 
-      // GlassContextMenuAction also preserves fontFamilyFallback from ambient style.
+      // GlassContextMenuAction also preserves fontFamily and fontFamilyFallback from ambient style.
       final actionElement = tester.element(find.text('Share Item'));
       final actionStyle = DefaultTextStyle.of(actionElement).style;
       expect(actionStyle.decoration, TextDecoration.none);
+      expect(actionStyle.fontFamily, 'CustomBodyFont');
       expect(
         actionStyle.fontFamilyFallback,
         containsAll(<String>['NotoSansCJK', 'AppleColorEmoji']),
@@ -1982,10 +2198,12 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('toggling enabled preserves child State without remounting',
+    testWidgets(
+        'toggling enabled and empty actions preserves child State without remounting',
         (tester) async {
       int initStateCount = 0;
       bool enabled = true;
+      bool hasActions = true;
       late StateSetter outerSetState;
 
       await tester.pumpWidget(
@@ -1995,12 +2213,14 @@ void main() {
               outerSetState = setState;
               return GlassContextMenu(
                 enabled: enabled,
-                actions: [
-                  GlassContextMenuAction(
-                    child: const Text('Stable Action'),
-                    onPressed: () {},
-                  ),
-                ],
+                actions: hasActions
+                    ? [
+                        GlassContextMenuAction(
+                          child: const Text('Stable Action'),
+                          onPressed: () {},
+                        ),
+                      ]
+                    : const [],
                 child: _StatefulTriggerCounter(
                   onInitState: () => initStateCount++,
                 ),
@@ -2030,8 +2250,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Stable Action'), findsNothing);
 
-      // Re-enable: child State must still remain intact and menu works again.
-      outerSetState(() => enabled = true);
+      // Re-enable with empty actions: child State must remain intact and menu must not open.
+      outerSetState(() {
+        enabled = true;
+        hasActions = false;
+      });
+      await tester.pump();
+      expect(initStateCount, 1);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      await tester.tap(
+        find.text('Count: 1'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stable Action'), findsNothing);
+
+      // Restore actions: child State must still remain intact and menu works again.
+      outerSetState(() => hasActions = true);
       await tester.pump();
       expect(initStateCount, 1);
       expect(find.text('Count: 1'), findsOneWidget);
@@ -2252,6 +2488,60 @@ void main() {
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       expect(find.text('Wide Preview'), findsNothing);
+    });
+
+    testWidgets(
+        'ultra-narrow 24x600 viewport opens and dismisses with custom preview without NaN or Infinity',
+        (tester) async {
+      tester.view.physicalSize = const Size(24, 600);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: GlassContextMenu(
+                actions: [
+                  GlassContextMenuAction(
+                    child: const Text('Go'),
+                    onPressed: () {},
+                  ),
+                ],
+                previewBuilder: (_) => const SizedBox(
+                  width: 120,
+                  height: 80,
+                  child: ColoredBox(color: CupertinoColors.systemBlue),
+                ),
+                child: const SizedBox(
+                  key: ValueKey('tiny_viewport_trigger'),
+                  width: 20,
+                  height: 44,
+                  child: ColoredBox(color: CupertinoColors.systemGrey),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      // Open via secondary tap (exercises Stage 2 open previewScale with previewWidth == 0.0).
+      await tester.tap(
+        find.byKey(const ValueKey('tiny_viewport_trigger')),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+
+      // Dismiss by tapping outside (exercises dismissing previewScale with previewWidth == 0.0).
+      await tester.tapAt(const Offset(2, 10));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   });
 }
