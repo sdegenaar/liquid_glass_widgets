@@ -101,6 +101,31 @@ List<String>? _mergeFontFamilyFallback(
   };
 }
 
+final String? _kDefaultCupertinoFontFamily =
+    const CupertinoTextThemeData().textStyle.fontFamily;
+
+/// Returns [themeTextStyle.fontFamily] only when the app or subtree explicitly
+/// overrode Cupertino's SDK default font family (`'CupertinoSystemText'`), so
+/// `MaterialApp` themes can fall through to ambient [DefaultTextStyle] while
+/// explicit `CupertinoTheme` overrides still take precedence.
+String? _explicitCupertinoFontFamily(TextStyle themeTextStyle) {
+  final family = themeTextStyle.fontFamily;
+  if (family == null || family == _kDefaultCupertinoFontFamily) return null;
+  return family;
+}
+
+/// Returns [style.fontFamily] unless [style] is `WidgetsApp`'s yellow-underlined
+/// `'monospace'` error fallback style (which appears when no `Material` or
+/// `CupertinoPageScaffold` ancestor provides a real [DefaultTextStyle]).
+String? _validAmbientFontFamily(TextStyle style) {
+  if (style.fontFamily == 'monospace' &&
+      style.decoration == TextDecoration.underline &&
+      style.decorationColor == const Color(0xffffff00)) {
+    return null;
+  }
+  return style.fontFamily;
+}
+
 bool _stringListsEqual(List<String>? a, List<String>? b) {
   if (identical(a, b)) return true;
   if (a == null || b == null || a.length != b.length) return false;
@@ -174,6 +199,8 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final themeTextStyle = theme.textTheme.textStyle;
     final ambientTextStyle = DefaultTextStyle.of(context).style;
+    final explicitCupertinoFont = _explicitCupertinoFontFamily(themeTextStyle);
+    final validAmbientFont = _validAmbientFontFamily(ambientTextStyle);
     final List<String>? fontFamilyFallback = _mergeFontFamilyFallback(
       themeTextStyle.fontFamilyFallback,
       _mergeFontFamilyFallback(
@@ -253,8 +280,9 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
                         fontWeight: FontWeight.w400,
                         letterSpacing: -0.3,
                         decoration: TextDecoration.none,
-                        fontFamily: scope?.fontFamily ??
-                            ambientTextStyle.fontFamily ??
+                        fontFamily: explicitCupertinoFont ??
+                            scope?.fontFamily ??
+                            validAmbientFont ??
                             themeTextStyle.fontFamily,
                         fontFamilyFallback: fontFamilyFallback,
                       ),
@@ -654,7 +682,7 @@ Future<T?> showGlassContextMenu<T>({
     to: navigator.context,
   );
   final ambientTextStyle = DefaultTextStyle.of(context).style;
-  final capturedFontFamily = ambientTextStyle.fontFamily;
+  final capturedFontFamily = _validAmbientFontFamily(ambientTextStyle);
   final capturedFontFamilyFallback = ambientTextStyle.fontFamilyFallback;
   final capturedReduceMotion = GlassAccessibilityData.of(context).reduceMotion;
   return navigator.push<T>(
@@ -1198,7 +1226,7 @@ class _GlassContextMenuRouteStaticState
         route.cancelInteractive();
         return;
       }
-      if (_glideRegistry.pointerUpHandled) {
+      if (_glideRegistry.pointerUpHandled || _glideRegistry.tapHandled) {
         return;
       }
       updateGlidePosition(event.position);
@@ -1537,10 +1565,14 @@ class _GlassContextMenuRouteStaticState
         GlassAccessibilityData.of(context).reduceMotion;
 
     final cupertinoTextStyle = CupertinoTheme.of(context).textTheme.textStyle;
+    final explicitCupertinoFont =
+        _explicitCupertinoFontFamily(cupertinoTextStyle);
     final routeTextStyle = cupertinoTextStyle.copyWith(
       color: CupertinoColors.label.resolveFrom(context),
       decoration: TextDecoration.none,
-      fontFamily: widget.capturedFontFamily ?? cupertinoTextStyle.fontFamily,
+      fontFamily: explicitCupertinoFont ??
+          widget.capturedFontFamily ??
+          cupertinoTextStyle.fontFamily,
       fontFamilyFallback: _mergeFontFamilyFallback(
         cupertinoTextStyle.fontFamilyFallback,
         widget.capturedFontFamilyFallback,

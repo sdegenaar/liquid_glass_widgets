@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show MaterialApp, Scaffold, ThemeData;
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_focus_region.dart';
@@ -1788,6 +1789,81 @@ void main() {
       await tester.pumpAndSettle();
       await future;
     });
+
+    testWidgets(
+        'direct tap on GlassPalettePicker(closeMenuOnSelect: false) inside open menu fires onChanged and haptic exactly once',
+        (tester) async {
+      final selections = <Color>[];
+      final haptics = <String>[];
+
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        (call) async {
+          if (call.method == 'HapticFeedback.vibrate') {
+            haptics.add('${call.arguments}');
+          }
+          return null;
+        },
+      );
+      addTearDown(
+        () => tester.binding.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: GlassContextMenu(
+                actions: [
+                  GlassPalettePicker<Color>(
+                    title: 'Direct Tap Color',
+                    closeMenuOnSelect: false,
+                    value: CupertinoColors.systemRed,
+                    onChanged: selections.add,
+                    options: const [
+                      GlassPaletteOption.color(
+                        value: CupertinoColors.systemRed,
+                        color: CupertinoColors.systemRed,
+                        semanticLabel: 'Red',
+                      ),
+                      GlassPaletteOption.color(
+                        value: CupertinoColors.systemBlue,
+                        color: CupertinoColors.systemBlue,
+                        semanticLabel: 'Blue',
+                      ),
+                    ],
+                  ),
+                ],
+                child: const SizedBox(
+                  width: 180,
+                  height: 48,
+                  child: Center(child: Text('Direct Tap Row')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(
+        find.text('Direct Tap Row'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Direct Tap Color'), findsOneWidget);
+
+      haptics.clear();
+      await tester.tap(find.bySemanticsLabel('Blue').last);
+      await tester.pumpAndSettle();
+
+      expect(selections, [CupertinoColors.systemBlue]);
+      expect(haptics, hasLength(1));
+      expect(find.text('Direct Tap Color'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    });
   });
 
   group('Typography & DefaultTextStyle preservation', () {
@@ -1876,6 +1952,111 @@ void main() {
       final style = DefaultTextStyle.of(actionElement).style;
       expect(style.fontFamily, 'BrandSans');
       expect(style.fontFamilyFallback, <String>['HiraginoSans', 'NotoSansJP']);
+    });
+
+    testWidgets(
+        'explicit subtree CupertinoTheme fontFamily wins over ambient DefaultTextStyle and MaterialApp without Scaffold does not leak monospace',
+        (tester) async {
+      // 1. Subtree CupertinoTheme fontFamily overrides MaterialApp / DefaultTextStyle
+      // both standalone and inside an open GlassContextMenu overlay.
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(fontFamily: 'OuterMaterialFont'),
+          home: Scaffold(
+            body: Center(
+              child: CupertinoTheme(
+                data: const CupertinoThemeData(
+                  textTheme: CupertinoTextThemeData(
+                    textStyle: TextStyle(fontFamily: 'SubtreeCupertinoFont'),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    GlassContextMenuAction(
+                      onPressed: () {},
+                      child: const Text('Standalone Action'),
+                    ),
+                    GlassContextMenu(
+                      actions: [
+                        GlassContextMenuAction(
+                          onPressed: () {},
+                          child: const Text('Overlay Action'),
+                        ),
+                      ],
+                      child: const Text('Subtree Trigger'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final standaloneStyle =
+          DefaultTextStyle.of(tester.element(find.text('Standalone Action')))
+              .style;
+      expect(standaloneStyle.fontFamily, 'SubtreeCupertinoFont');
+
+      await tester.tap(
+        find.text('Subtree Trigger'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+
+      final overlayActionStyle =
+          DefaultTextStyle.of(tester.element(find.text('Overlay Action')))
+              .style;
+      expect(overlayActionStyle.fontFamily, 'SubtreeCupertinoFont');
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // 2. MaterialApp without Scaffold/Material has WidgetsApp's yellow-underlined
+      // 'monospace' error DefaultTextStyle; neither the overlay nor
+      // GlassContextMenuAction may leak 'monospace'.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                GlassContextMenuAction(
+                  onPressed: () {},
+                  child: const Text('Bare Standalone'),
+                ),
+                GlassContextMenu(
+                  actions: [
+                    GlassContextMenuAction(
+                      onPressed: () {},
+                      child: const Text('Bare Overlay Action'),
+                    ),
+                  ],
+                  child: const Text('Bare Trigger'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+      final bareStandaloneStyle =
+          DefaultTextStyle.of(tester.element(find.text('Bare Standalone')))
+              .style;
+      expect(bareStandaloneStyle.fontFamily, isNot('monospace'));
+
+      await tester.tap(
+        find.text('Bare Trigger'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+
+      final bareOverlayStyle =
+          DefaultTextStyle.of(tester.element(find.text('Bare Overlay Action')))
+              .style;
+      expect(bareOverlayStyle.fontFamily, isNot('monospace'));
+      expect(bareOverlayStyle.decoration, TextDecoration.none);
     });
 
     testWidgets(

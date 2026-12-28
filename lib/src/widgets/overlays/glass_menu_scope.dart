@@ -39,6 +39,10 @@ class GlassMenuGlideRegistry {
   /// same event.
   bool get pointerUpHandled => _pointerUpHandled;
 
+  /// Whether a child cell already handled the current pointer-up dispatch via
+  /// its own [GestureDetector.onTap] ([markTapHandled]).
+  bool get tapHandled => _tapHandled;
+
   /// Marks that a child cell already handled the current tap via its own
   /// [GestureDetector.onTap], preventing a trailing global pointer-up route
   /// (e.g. `GlassContextMenu`) from committing the same selection a second time.
