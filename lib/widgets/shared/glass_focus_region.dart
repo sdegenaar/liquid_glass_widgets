@@ -514,9 +514,14 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
 
     if (oldWidget.enabled != widget.enabled ||
         oldWidget.canRequestFocus != widget.canRequestFocus) {
+      final keepHoverOnFocusable = _pointerInside &&
+          widget.enabled &&
+          FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
       _syncHover(
         forceReset: (oldWidget.enabled && !widget.enabled) ||
-            (!oldWidget.canRequestFocus && widget.canRequestFocus),
+            (!oldWidget.canRequestFocus &&
+                widget.canRequestFocus &&
+                !keepHoverOnFocusable),
       );
     }
   }

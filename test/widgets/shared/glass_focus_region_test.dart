@@ -470,6 +470,24 @@ void main() {
             'stationary cursor.',
       );
 
+      // Flip canRequestFocus false -> true while the cursor stays inside:
+      // must keep hover true without a spurious false flicker.
+      final hoverLog = <bool>[];
+      void recordHover() => hoverLog.add(isHovered.value);
+      isHovered.addListener(recordHover);
+      addTearDown(() => isHovered.removeListener(recordHover));
+
+      canRequestFocus.value = true;
+      await tester.pump();
+      expect(initCount, 1);
+      expect(isHovered.value, isTrue);
+      expect(
+        hoverLog,
+        isNot(contains(false)),
+        reason: 'Flipping canRequestFocus false -> true under a stationary '
+            'cursor must not flicker hover to false.',
+      );
+
       // Moving the cursor out must reset hover to false.
       await mouse.moveTo(Offset.zero);
       await tester.pump();
