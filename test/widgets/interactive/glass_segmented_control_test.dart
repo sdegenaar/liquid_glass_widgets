@@ -1749,7 +1749,7 @@ void main() {
       await tester.pumpWidget(
         createTestApp(
           child: SizedBox(
-            width: 360,
+            width: 600,
             child: StatefulBuilder(
               builder: (context, setState) {
                 outerSetState = setState;
@@ -1898,6 +1898,70 @@ void main() {
       expect(initStateCount, initialMounts);
       expect(
           readIndicator().exactWidth!, greaterThan(widthAfterIconResize + 40));
+    });
+
+    testWidgets(
+        'ScrollableSegmentContent scrolls selected tab back into view when preceding tabs widen',
+        (tester) async {
+      String label0 = 'A';
+      String label1 = 'B';
+      int selected = 2;
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 220,
+            child: StatefulBuilder(
+              builder: (context, setState) {
+                outerSetState = setState;
+                return GlassSegmentedControl.scrollable(
+                  quality: GlassQuality.standard,
+                  segments: [
+                    GlassSegment(id: 'a', label: label0),
+                    GlassSegment(id: 'b', label: label1),
+                    const GlassSegment(id: 'c', label: 'Selected'),
+                    const GlassSegment(id: 'd', label: 'Last'),
+                  ],
+                  selectedIndex: selected,
+                  onSegmentSelected: (i) => setState(() => selected = i),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Rect controlRect() => tester.getRect(find.byType(GlassSegmentedControl));
+
+      // 1. Widen preceding tabs while keeping selectedIndex unchanged (2).
+      outerSetState(() {
+        label0 = 'Very Long First Segment Label';
+        label1 = 'Very Long Second Segment Label';
+      });
+      await tester.pumpAndSettle();
+
+      final selectedRect1 = tester.getRect(find.text('Selected'));
+      expect(selectedRect1.left, greaterThanOrEqualTo(controlRect().left - 1));
+      expect(
+        selectedRect1.right,
+        lessThanOrEqualTo(controlRect().right + 1),
+      );
+
+      // 2. Simultaneously widen tab 0 further and move selectedIndex to 3.
+      outerSetState(() {
+        label0 = 'Even Longer First Segment Label That Shifts Everything';
+        selected = 3;
+      });
+      await tester.pumpAndSettle();
+
+      final selectedRect2 = tester.getRect(find.text('Last'));
+      expect(selectedRect2.left, greaterThanOrEqualTo(controlRect().left - 1));
+      expect(
+        selectedRect2.right,
+        lessThanOrEqualTo(controlRect().right + 1),
+      );
     });
   });
 }

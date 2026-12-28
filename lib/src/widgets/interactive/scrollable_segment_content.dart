@@ -369,8 +369,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       // (with [SegmentSelectionAlignment.minimal] this no-ops when the
       // selection is already on screen; [SegmentSelectionAlignment.center]
       // seats it centered).
-      if (!_isDragging && !animateInPlace) {
-        _scrollToEnsureVisible(selIdx, animated: false);
+      if (!_isDragging) {
+        if (animateInPlace) {
+          _seatSelection(selIdx);
+        } else {
+          _scrollToEnsureVisible(selIdx, animated: false);
+        }
       }
     } else {
       WidgetsBinding.instance.addPostFrameCallback(
