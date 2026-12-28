@@ -6,7 +6,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   late AnimationController _animationController;
   late AnimationController _saturationController;
   late final AnimationController _fillController;
-  bool _disableAnimations = false;
+  bool _reduceMotion = false;
   late CurvedAnimation _saturationAnimation;
   late final Listenable _sheetAnimation;
   final GlobalKey _focusBridgeKey = GlobalKey();
@@ -134,6 +134,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         CurvedAnimation(parent: _saturationController, curve: Curves.easeOut);
     _fillController = AnimationController(
       duration: const Duration(milliseconds: 200),
+      // The glass accessibility scope decides whether to skip the fade.
+      animationBehavior: AnimationBehavior.preserve,
       vsync: this,
     );
     _sheetAnimation = Listenable.merge([
@@ -164,7 +166,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _measuredGeometry = _buildGeometry();
       if (_measuredGeometry.fitsContent) _scheduleFitSettle();
     }
-    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     _updateFill();
     if (_geometry.fitsContent) {
       // A fitted detent is a height in pixels, so its position moves with the
@@ -506,11 +508,16 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     _progressNotifier.notify();
   }
 
+  static bool _isSolid(LiquidGlassSettings? settings) =>
+      settings != null && settings.blur == 0 && settings.frost == 0;
+
   bool get _usesTimedFill =>
       widget.fillTransition == GlassFillTransition.fade &&
       widget.surfaceStyle == GlassSurfaceStyle.glass &&
       widget.fullSettings == null &&
-      _geometry.enableFull;
+      _geometry.enableFull &&
+      !_isSolid(widget.halfSettings) &&
+      !_isSolid(widget.settings);
 
   void _updateFill({bool animate = true}) {
     if (!_usesTimedFill) {
@@ -520,13 +527,20 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
     // A large-only sheet slides off screen with its full surface intact.
     final largeOnly = !_geometry.enablePeek && !_geometry.enableHalf;
-    final opaque = largeOnly || _expandProgress >= widget.fillThreshold;
-    if (!animate || _disableAnimations || largeOnly) {
+    // Hold the current target through small reversals near the threshold.
+    // Always allow a return to half, even when the band reaches zero.
+    final filling = _fillController.status.isForwardOrCompleted;
+    final progress = _expandProgress;
+    final reverseThreshold = (widget.fillThreshold - 0.04).clamp(0.0, 1.0);
+    final opaque = largeOnly ||
+        progress >= widget.fillThreshold ||
+        (filling && progress > 0 && progress >= reverseThreshold);
+    if (!animate || _reduceMotion || largeOnly) {
       final target = opaque ? 1.0 : 0.0;
       if (_fillController.isAnimating || _fillController.value != target) {
         _fillController.value = target;
       }
-    } else if (opaque != _fillController.status.isForwardOrCompleted) {
+    } else if (opaque != filling) {
       // Start only on a crossing. Reversing the same timeline keeps both
       // opacity and the remaining duration continuous during a quick drag.
       if (opaque) {
@@ -1054,13 +1068,11 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     final sHalf = widget.halfSettings ?? baseSettings;
     final sFull = widget.fullSettings ?? baseSettings;
 
-    bool isSolid(LiquidGlassSettings s) => s.blur == 0 && s.frost == 0;
-
     // Determine target expanded colors for each state
     // If blur and frost are 0, the state itself provides the solid color
-    final cPeek = isSolid(sPeek) ? sPeek.glassColor : effectiveExpandedColor;
-    final cHalf = isSolid(sHalf) ? sHalf.glassColor : effectiveExpandedColor;
-    final cFull = isSolid(sFull) ? sFull.glassColor : effectiveExpandedColor;
+    final cPeek = _isSolid(sPeek) ? sPeek.glassColor : effectiveExpandedColor;
+    final cHalf = _isSolid(sHalf) ? sHalf.glassColor : effectiveExpandedColor;
+    final cFull = _isSolid(sFull) ? sFull.glassColor : effectiveExpandedColor;
 
     Color currentExpandedColor;
 
@@ -1072,8 +1084,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       effectiveSettings = LiquidGlassSettings.lerp(sPeek, sHalf, tProgress);
       currentExpandedColor = Color.lerp(cPeek, cHalf, tProgress)!;
 
-      final peekSolid = isSolid(sPeek) ? 1.0 : 0.0;
-      final halfSolid = isSolid(sHalf) ? 1.0 : 0.0;
+      final peekSolid = _isSolid(sPeek) ? 1.0 : 0.0;
+      final halfSolid = _isSolid(sHalf) ? 1.0 : 0.0;
       colorOpacity = peekSolid + (halfSolid - peekSolid) * tProgress;
     } else {
       final range = fullPos - halfPos;
@@ -1089,20 +1101,18 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
       if (widget.fullSettings != null) {
         // Use explicit state settings for opacity transition
-        if (!isSolid(sHalf) && isSolid(sFull)) {
+        if (!_isSolid(sHalf) && _isSolid(sFull)) {
           colorOpacity = tProgress;
-        } else if (isSolid(sHalf) && !isSolid(sFull)) {
+        } else if (_isSolid(sHalf) && !_isSolid(sFull)) {
           colorOpacity = 1.0 - tProgress;
-        } else if (isSolid(sHalf) && isSolid(sFull)) {
+        } else if (_isSolid(sHalf) && _isSolid(sFull)) {
           colorOpacity = 1.0;
         } else {
           colorOpacity = 0.0;
         }
       } else {
         // Fallback to classic threshold logic OR maintain solid if half was solid
-        if (isSolid(sHalf)) {
-          colorOpacity = 1.0;
-        } else if (isSolid(baseSettings)) {
+        if (_isSolid(sHalf) || _isSolid(baseSettings)) {
           colorOpacity = 1.0;
         } else {
           switch (widget.fillTransition) {

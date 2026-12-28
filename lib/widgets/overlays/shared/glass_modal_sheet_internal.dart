@@ -182,7 +182,8 @@ class _SheetLayout extends StatelessWidget {
             // A quick swipe can reach full before the fill has faded in.
             // Keep the surface on its fade curve while the content switches
             // independently to its full-state settings below.
-            final contentSettings = (!timedFill &&
+            final fillPending = timedFill && colorOpacity < 1.0;
+            final contentSettings = (!fillPending &&
                     maintainContentGlass &&
                     expandProgressValue > 0.9)
                 ? (fullStateContentSettings ??
@@ -206,7 +207,7 @@ class _SheetLayout extends StatelessWidget {
             // surface opaque and just slides it off the bottom (only the
             // background dim fades). See discussions #130 / #156.
             final double glassVisibility =
-                isFullyExpanded && !maintainContentGlass && !timedFill
+                isFullyExpanded && !maintainContentGlass && !fillPending
                     ? 0.0
                     : 1.0;
 

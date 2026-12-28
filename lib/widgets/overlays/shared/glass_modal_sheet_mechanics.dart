@@ -202,7 +202,8 @@ enum GlassFillTransition {
   instant,
 
   /// Fade between glass and color over 200 ms when crossing the threshold.
-  /// Reversing the drag reverses the fade from its current opacity.
+  /// Dragging back more than 0.04 below the threshold reverses the fade
+  /// from its current opacity. Reduce Motion skips the animation.
   fade,
 }
 
