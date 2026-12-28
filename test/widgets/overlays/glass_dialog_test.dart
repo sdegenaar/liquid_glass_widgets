@@ -176,6 +176,7 @@ void main() {
       expect(action.label, equals('OK'));
       expect(action.isPrimary, isFalse);
       expect(action.isDestructive, isFalse);
+      expect(action.isCancel, isFalse);
       expect(action.tintColor, isNull);
       expect(action.foregroundColor, isNull);
     });
@@ -212,6 +213,16 @@ void main() {
       );
 
       expect(action.isDestructive, isTrue);
+    });
+
+    test('can be marked as cancel', () {
+      final action = GlassDialogAction(
+        label: 'Cancel',
+        onPressed: () {},
+        isCancel: true,
+      );
+
+      expect(action.isCancel, isTrue);
     });
   });
 

@@ -414,6 +414,7 @@ class GlassDialog extends StatelessWidget {
               onPressed: action.onPressed,
               isPrimary: action.isPrimary,
               isDestructive: action.isDestructive,
+              isCancel: action.isCancel,
               tintColor: action.tintColor,
               foregroundColor: action.foregroundColor,
             ),
@@ -451,10 +452,19 @@ class GlassDialog extends StatelessWidget {
     final hasSinglePrimary = primaryActions.length == 1;
     final primaryCallback =
         hasSinglePrimary ? primaryActions.single.onPressed : null;
+    final cancelActions = [
+      for (final action in actions)
+        if (action.isCancel) action,
+    ];
+    final hasSingleCancel = cancelActions.length == 1;
+    final cancelCallback =
+        hasSingleCancel ? cancelActions.single.onPressed : null;
 
     return GlassDialogDefaultActionScope(
       hasPrimaryAction: hasSinglePrimary,
       onActivatePrimary: primaryCallback,
+      hasCancelAction: hasSingleCancel,
+      onCancel: cancelCallback,
       child: Center(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: maxWidth ?? _classicWidth),
@@ -567,10 +577,17 @@ class GlassDialog extends StatelessWidget {
     LiquidGlassSettings buttonSettings,
     GlassQuality effectiveQuality,
   ) {
+    final stacked = actions.length > 2 || !_labelsFitSideBySide(context, width);
+    final ordered = orderGlassAlertActions(
+      actions,
+      isCancel: (a) => a.isCancel,
+      stacked: stacked,
+    );
+
     // 1-2 actions: Horizontal layout, unless a label does not fit
-    if (actions.length <= 2 && _labelsFitSideBySide(context, width)) {
+    if (!stacked) {
       return Row(
-        children: actions.asMap().entries.map((entry) {
+        children: ordered.asMap().entries.map((entry) {
           final index = entry.key;
           final action = entry.value;
           return Expanded(
@@ -593,7 +610,7 @@ class GlassDialog extends StatelessWidget {
     // 3 actions, or labels too long for a row: Vertical layout (iOS pattern)
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: actions.asMap().entries.map((entry) {
+      children: ordered.asMap().entries.map((entry) {
         final index = entry.key;
         final action = entry.value;
         return Padding(
@@ -668,6 +685,7 @@ class GlassDialogAction {
     required this.onPressed,
     this.isPrimary = false,
     this.isDestructive = false,
+    this.isCancel = false,
     this.tintColor,
     this.foregroundColor,
   });
@@ -718,6 +736,27 @@ class GlassDialogAction {
   ///
   /// Defaults to false.
   final bool isDestructive;
+
+  /// Whether this is the cancel action.
+  ///
+  /// Mirrors UIKit's `UIAlertAction.Style.cancel` and SwiftUI's
+  /// `ButtonRole.cancel` inside `.alert`:
+  /// - In a side-by-side (horizontal) two-action layout, cancel actions are
+  ///   placed leading (first).
+  /// - In a stacked (vertical) layout — whether due to three actions or two
+  ///   actions whose labels do not fit side by side — cancel actions are
+  ///   placed last (at the bottom).
+  /// - When a single cancel action is present and enabled, pressing the
+  ///   hardware `Escape` key (without modifiers and while not composing IME
+  ///   text) activates it directly.
+  ///
+  /// When no action sets [isCancel], the caller's list order is preserved
+  /// unchanged in both horizontal and vertical layouts.
+  ///
+  /// Apple HIG recommends marking at most one action per dialog as cancel.
+  ///
+  /// Defaults to false.
+  final bool isCancel;
 
   /// Optional custom accent fill color for this action.
   ///
