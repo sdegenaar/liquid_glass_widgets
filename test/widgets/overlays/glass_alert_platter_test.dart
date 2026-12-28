@@ -1941,6 +1941,206 @@ void main() {
         await tester.pump();
         expect(cancels, 1);
       });
+
+      testWidgets(
+          'rapid double-Escape during GlassDialog.show exit animation fires '
+          'onCancel once and keeps underlying route intact', (tester) async {
+        var cancels = 0;
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: GlassTheme(
+              data: const GlassThemeData.ios27(brightness: Brightness.light),
+              child: Builder(
+                builder: (rootContext) => CupertinoPageScaffold(
+                  child: Center(
+                    child: CupertinoButton(
+                      onPressed: () {
+                        Navigator.of(rootContext).push<void>(
+                          CupertinoPageRoute<void>(
+                            builder: (detailContext) => CupertinoPageScaffold(
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text('Detail Page'),
+                                    CupertinoButton(
+                                      onPressed: () {
+                                        GlassDialog.show<void>(
+                                          context: detailContext,
+                                          title: 'Confirm Exit',
+                                          actions: [
+                                            GlassDialogAction(
+                                              label: 'Cancel',
+                                              isCancel: true,
+                                              onPressed: () {
+                                                cancels++;
+                                                Navigator.of(detailContext)
+                                                    .pop();
+                                              },
+                                            ),
+                                            GlassDialogAction(
+                                              label: 'Delete',
+                                              isDestructive: true,
+                                              onPressed: () =>
+                                                  Navigator.of(detailContext)
+                                                      .pop(),
+                                            ),
+                                          ],
+                                        );
+                                      },
+                                      child: const Text('Open Dialog'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                      child: const Text('Push Detail'),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Push Detail'));
+        await tester.pumpAndSettle();
+        expect(find.text('Detail Page'), findsOneWidget);
+
+        await tester.tap(find.text('Open Dialog'));
+        await tester.pumpAndSettle();
+        expect(find.text('Confirm Exit'), findsOneWidget);
+
+        // First Escape starts the exit animation; second Escape mid-exit must
+        // be ignored so Detail Page is never popped.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump(const Duration(milliseconds: 30));
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        expect(cancels, 1);
+        expect(find.text('Confirm Exit'), findsNothing);
+        expect(find.text('Detail Page'), findsOneWidget);
+      });
+
+      testWidgets(
+          'Tab-focused non-cancel button still activates cancel on Escape',
+          (tester) async {
+        var cancels = 0;
+        var deletes = 0;
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Delete?',
+            actions: [
+              GlassDialogAction(
+                label: 'No',
+                isCancel: true,
+                onPressed: () => cancels++,
+              ),
+              GlassDialogAction(
+                label: 'Del',
+                isDestructive: true,
+                onPressed: () => deletes++,
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+
+        // Tab twice: first button is 'No' (cancel), second is 'Del' (non-cancel).
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+
+        // Press Escape while the non-cancel button has focus.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+
+        expect(cancels, 1);
+        expect(deletes, 0);
+      });
+
+      testWidgets(
+          'multiple isCancel actions preserve relative order and make Escape '
+          'a no-op', (tester) async {
+        var cancel1 = 0;
+        var cancel2 = 0;
+
+        // 1. Stacked (3 actions): non-cancel first, then both cancel actions
+        //    at the bottom in their original relative order.
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Multiple Cancels',
+            actions: [
+              GlassDialogAction(
+                label: 'Cancel A',
+                isCancel: true,
+                onPressed: () => cancel1++,
+              ),
+              GlassDialogAction(
+                label: 'Confirm',
+                isPrimary: true,
+                onPressed: () {},
+              ),
+              GlassDialogAction(
+                label: 'Cancel B',
+                isCancel: true,
+                onPressed: () => cancel2++,
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+
+        final confirmY = tester.getTopLeft(find.text('Confirm')).dy;
+        final cancelAY = tester.getTopLeft(find.text('Cancel A')).dy;
+        final cancelBY = tester.getTopLeft(find.text('Cancel B')).dy;
+        expect(confirmY, lessThan(cancelAY));
+        expect(cancelAY, lessThan(cancelBY));
+
+        // Escape must be a no-op when more than one action is marked isCancel.
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancel1, 0);
+        expect(cancel2, 0);
+
+        // 2. Side-by-side (2 cancel actions): relative order preserved in Row.
+        await tester.pumpWidget(app(
+          GlassStyle.ios27,
+          GlassDialog(
+            title: 'Two Cancels',
+            actions: [
+              GlassDialogAction(
+                label: 'No1',
+                isCancel: true,
+                onPressed: () => cancel1++,
+              ),
+              GlassDialogAction(
+                label: 'No2',
+                isCancel: true,
+                onPressed: () => cancel2++,
+              ),
+            ],
+          ),
+        ));
+        await tester.pump();
+
+        final no1Pos = tester.getTopLeft(find.text('No1'));
+        final no2Pos = tester.getTopLeft(find.text('No2'));
+        expect(no1Pos.dy, no2Pos.dy);
+        expect(no1Pos.dx, lessThan(no2Pos.dx));
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pump();
+        expect(cancel1, 0);
+        expect(cancel2, 0);
+      });
     });
   });
 }

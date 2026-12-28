@@ -333,6 +333,10 @@ class _GlassDialogDefaultActionScopeState
         key != LogicalKeyboardKey.numpadEnter) {
       return KeyEventResult.ignored;
     }
+    final route = ModalRoute.of(context);
+    if (route != null && (!route.isCurrent || !route.isActive)) {
+      return KeyEventResult.ignored;
+    }
     if (_hasModifiersPressed()) {
       return KeyEventResult.ignored;
     }
@@ -358,6 +362,11 @@ class _GlassDialogDefaultActionScopeState
           : <Type, Action<Intent>>{
               DismissIntent: CallbackAction<DismissIntent>(
                 onInvoke: (_) {
+                  if (!mounted) return null;
+                  final route = ModalRoute.of(this.context);
+                  if (route != null && (!route.isCurrent || !route.isActive)) {
+                    return null;
+                  }
                   if (_hasModifiersPressed() ||
                       _isComposingImeText(FocusManager.instance.primaryFocus)) {
                     return null;
