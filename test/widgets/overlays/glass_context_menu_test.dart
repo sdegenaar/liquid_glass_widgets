@@ -1,9 +1,44 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' show MaterialApp, Scaffold, ThemeData;
+import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_focus_region.dart';
+
+class _StatefulTriggerCounter extends StatefulWidget {
+  const _StatefulTriggerCounter({
+    required this.onInitState,
+  });
+
+  final VoidCallback onInitState;
+
+  @override
+  State<_StatefulTriggerCounter> createState() =>
+      _StatefulTriggerCounterState();
+}
+
+class _StatefulTriggerCounterState extends State<_StatefulTriggerCounter> {
+  int count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.onInitState();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: () => setState(() => count++),
+      child: SizedBox(
+        width: 160,
+        height: 48,
+        child: Center(child: Text('Count: $count')),
+      ),
+    );
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1626,6 +1661,123 @@ void main() {
       expect(style.fontFamily, 'BrandSans');
       expect(style.fontFamilyFallback, <String>['HiraginoSans', 'NotoSansJP']);
     });
+
+    testWidgets(
+        'trigger DefaultTextStyle does not leak color/underline/weight into overlay and live brightness updates remain reactive',
+        (tester) async {
+      final brightnessNotifier = ValueNotifier<Brightness>(Brightness.light);
+      addTearDown(brightnessNotifier.dispose);
+
+      const triggerLeakColor = Color(0xFFFF1234);
+
+      await tester.pumpWidget(
+        ValueListenableBuilder<Brightness>(
+          valueListenable: brightnessNotifier,
+          builder: (context, brightness, _) {
+            return GlassTheme(
+              data: GlassThemeData(brightness: brightness),
+              child: CupertinoApp(
+                theme: CupertinoThemeData(brightness: brightness),
+                home: CupertinoPageScaffold(
+                  child: Center(
+                    child: DefaultTextStyle(
+                      style: const TextStyle(
+                        color: triggerLeakColor,
+                        decoration: TextDecoration.underline,
+                        fontWeight: FontWeight.w900,
+                        fontSize: 30,
+                        fontFamily: 'TriggerFont',
+                        fontFamilyFallback: <String>['TriggerFallback'],
+                      ),
+                      child: GlassContextMenu(
+                        previewBuilder: (_) => const SizedBox(
+                          width: 220,
+                          height: 120,
+                          child: Center(child: Text('Live Preview Text')),
+                        ),
+                        actions: [
+                          GlassContextMenuAction(
+                            trailing: const Text('Cmd+K'),
+                            onPressed: () {},
+                            child: const Text('Live Action Text'),
+                          ),
+                          GlassMenuItem(
+                            title: 'Live Menu Item',
+                            onTap: () {},
+                          ),
+                        ],
+                        child: const Text('Styled Trigger'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+
+      await tester.tap(
+        find.text('Styled Trigger'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+
+      final previewStyleLight =
+          DefaultTextStyle.of(tester.element(find.text('Live Preview Text')))
+              .style;
+      final trailingStyleLight =
+          DefaultTextStyle.of(tester.element(find.text('Cmd+K'))).style;
+      final actionStyleLight =
+          DefaultTextStyle.of(tester.element(find.text('Live Action Text')))
+              .style;
+
+      // Trigger-local color, underline, weight, and size must NOT leak.
+      expect(previewStyleLight.color!.toARGB32(),
+          isNot(triggerLeakColor.toARGB32()));
+      expect(previewStyleLight.color!.toARGB32(),
+          CupertinoColors.label.color.toARGB32());
+      expect(previewStyleLight.decoration, TextDecoration.none);
+      expect(previewStyleLight.fontWeight, isNot(FontWeight.w900));
+      expect(previewStyleLight.fontSize, isNot(30));
+      expect(previewStyleLight.fontFamily, 'TriggerFont');
+      expect(previewStyleLight.fontFamilyFallback, contains('TriggerFallback'));
+
+      expect(trailingStyleLight.color!.toARGB32(),
+          isNot(triggerLeakColor.toARGB32()));
+      expect(trailingStyleLight.decoration, TextDecoration.none);
+      expect(trailingStyleLight.fontWeight, isNot(FontWeight.w900));
+
+      expect(actionStyleLight.color!.toARGB32(),
+          isNot(triggerLeakColor.toARGB32()));
+      expect(actionStyleLight.decoration, TextDecoration.none);
+      expect(actionStyleLight.fontFamilyFallback, contains('TriggerFallback'));
+
+      // Switching brightness while the menu is open must update live colors.
+      brightnessNotifier.value = Brightness.dark;
+      await tester.pumpAndSettle();
+
+      final previewStyleDark =
+          DefaultTextStyle.of(tester.element(find.text('Live Preview Text')))
+              .style;
+      final trailingStyleDark =
+          DefaultTextStyle.of(tester.element(find.text('Cmd+K'))).style;
+      final actionStyleDark =
+          DefaultTextStyle.of(tester.element(find.text('Live Action Text')))
+              .style;
+
+      expect(previewStyleDark.color!.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32());
+      expect(previewStyleDark.color!.toARGB32(),
+          isNot(previewStyleLight.color!.toARGB32()));
+      expect(trailingStyleDark.color!.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32());
+      expect(actionStyleDark.color!.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32());
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    });
   });
 
   group('waitForLongPress & RawGestureDetector semantics', () {
@@ -1660,7 +1812,8 @@ void main() {
         ),
       );
 
-      // Verify GlassContextMenu's own RawGestureDetector excludes itself from semantics.
+      // Verify GlassContextMenu's own RawGestureDetector keeps semantics active
+      // so VoiceOver/TalkBack/Switch Access can invoke SemanticsAction.longPress.
       final rawDetector = tester.widget<RawGestureDetector>(
         find
             .descendant(
@@ -1669,7 +1822,7 @@ void main() {
             )
             .first,
       );
-      expect(rawDetector.excludeFromSemantics, isTrue);
+      expect(rawDetector.excludeFromSemantics, isFalse);
 
       final center = tester.getCenter(find.text('Tappable Row'));
 
@@ -1701,7 +1854,7 @@ void main() {
     });
 
     testWidgets(
-        '.glassContextMenu() forwards waitForLongPress and supports glide-to-select once open',
+        '.glassContextMenu() forwards waitForLongPress, starts Stage 2 immediately, and supports glide-to-select once open',
         (tester) async {
       int rowTapCount = 0;
       int actionCount = 0;
@@ -1742,12 +1895,15 @@ void main() {
       expect(rowTapCount, 1);
       expect(find.text('Ext Glide Action'), findsNothing);
 
-      // Full long press opens and commits immediately.
+      // Full long-press opens with commitDuration == Duration.zero, jumping
+      // straight to _kLiftSplit so Stage 2 platter materializes immediately
+      // without a 99ms linear lift delay.
       final gesture = await tester.startGesture(center);
       await tester.pump(const Duration(milliseconds: 520));
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Ext Glide Action'), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
-      expect(find.text('Ext Glide Action'), findsOneWidget);
 
       // Glide across menu items selects exactly once.
       final glide = await tester.startGesture(
@@ -1762,12 +1918,205 @@ void main() {
       expect(actionCount, 1);
       expect(find.text('Ext Glide Action'), findsNothing);
     });
+
+    testWidgets(
+        'updating waitForLongPress and longPressDuration dynamically takes effect on existing recognizer',
+        (tester) async {
+      int openedCount = 0;
+
+      Widget buildMenu({
+        required bool waitForLongPress,
+        required Duration longPressDuration,
+      }) {
+        return wrapWithApp(
+          GlassContextMenu(
+            waitForLongPress: waitForLongPress,
+            longPressDuration: longPressDuration,
+            onOpened: () => openedCount++,
+            actions: [
+              GlassContextMenuAction(
+                child: const Text('Dynamic LP Action'),
+                onPressed: () {},
+              ),
+            ],
+            child: const SizedBox(
+              width: 180,
+              height: 48,
+              child: Center(child: Text('Dynamic LP Target')),
+            ),
+          ),
+        );
+      }
+
+      await tester.pumpWidget(
+        buildMenu(
+          waitForLongPress: true,
+          longPressDuration: const Duration(milliseconds: 500),
+        ),
+      );
+
+      final center = tester.getCenter(find.text('Dynamic LP Target'));
+      final shortHold = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 220));
+      await shortHold.up();
+      await tester.pumpAndSettle();
+      expect(openedCount, 0);
+
+      // Shorten longPressDuration on the same mounted GlassContextMenu.
+      await tester.pumpWidget(
+        buildMenu(
+          waitForLongPress: true,
+          longPressDuration: const Duration(milliseconds: 120),
+        ),
+      );
+
+      final updatedHold = await tester.startGesture(center);
+      await tester.pump(const Duration(milliseconds: 160));
+      await updatedHold.up();
+      await tester.pumpAndSettle();
+
+      expect(openedCount, 1);
+      expect(find.text('Dynamic LP Action'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('toggling enabled preserves child State without remounting',
+        (tester) async {
+      int initStateCount = 0;
+      bool enabled = true;
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          StatefulBuilder(
+            builder: (context, setState) {
+              outerSetState = setState;
+              return GlassContextMenu(
+                enabled: enabled,
+                actions: [
+                  GlassContextMenuAction(
+                    child: const Text('Stable Action'),
+                    onPressed: () {},
+                  ),
+                ],
+                child: _StatefulTriggerCounter(
+                  onInitState: () => initStateCount++,
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      expect(initStateCount, 1);
+      expect(find.text('Count: 0'), findsOneWidget);
+
+      await tester.tap(find.text('Count: 0'));
+      await tester.pump();
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      // Disable: child State must remain intact and menu must not open.
+      outerSetState(() => enabled = false);
+      await tester.pump();
+      expect(initStateCount, 1);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      await tester.tap(
+        find.text('Count: 1'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stable Action'), findsNothing);
+
+      // Re-enable: child State must still remain intact and menu works again.
+      outerSetState(() => enabled = true);
+      await tester.pump();
+      expect(initStateCount, 1);
+      expect(find.text('Count: 1'), findsOneWidget);
+
+      await tester.tap(
+        find.text('Count: 1'),
+        buttons: kSecondaryMouseButton,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Stable Action'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('SemanticsAction.longPress opens GlassContextMenu when enabled',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+
+      int openedCount = 0;
+      bool enabled = true;
+      late StateSetter outerSetState;
+
+      await tester.pumpWidget(
+        wrapWithApp(
+          StatefulBuilder(
+            builder: (context, setState) {
+              outerSetState = setState;
+              return GlassContextMenu(
+                enabled: enabled,
+                onOpened: () => openedCount++,
+                actions: [
+                  GlassContextMenuAction(
+                    child: const Text('Semantic Menu Action'),
+                    onPressed: () {},
+                  ),
+                ],
+                child: const SizedBox(
+                  width: 180,
+                  height: 48,
+                  child: Center(child: Text('Accessible Trigger')),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+
+      final semanticsNode =
+          tester.getSemantics(find.text('Accessible Trigger'));
+      expect(
+        semanticsNode.getSemanticsData().hasAction(SemanticsAction.longPress),
+        isTrue,
+      );
+
+      tester.binding.pipelineOwner.semanticsOwner!.performAction(
+        semanticsNode.id,
+        SemanticsAction.longPress,
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(openedCount, 1);
+      expect(find.text('Semantic Menu Action'), findsOneWidget);
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // When disabled, SemanticsAction.longPress must not be exposed.
+      outerSetState(() => enabled = false);
+      await tester.pump();
+      final disabledNode = tester.getSemantics(find.text('Accessible Trigger'));
+      expect(
+        disabledNode.getSemanticsData().hasAction(SemanticsAction.longPress),
+        isFalse,
+      );
+      handle.dispose();
+    });
   });
 
   group('Custom preview viewport clamping', () {
     testWidgets(
         'landscape phone with bottom trigger, custom preview, and 4 actions '
-        'opens without ArgumentError', (tester) async {
+        'opens without ArgumentError and keeps platter maximally visible',
+        (tester) async {
       tester.view.physicalSize = const Size(852, 393);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1776,42 +2125,45 @@ void main() {
       await tester.pumpWidget(
         CupertinoApp(
           home: CupertinoPageScaffold(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: GlassContextMenu(
-                  actions: [
-                    GlassContextMenuAction(
-                      child: const Text('Copy'),
-                      onPressed: () {},
+            child: Stack(
+              children: [
+                Positioned(
+                  left: 326,
+                  top: 210,
+                  child: GlassContextMenu(
+                    actions: [
+                      GlassContextMenuAction(
+                        child: const Text('Copy'),
+                        onPressed: () {},
+                      ),
+                      GlassContextMenuAction(
+                        child: const Text('Share'),
+                        onPressed: () {},
+                      ),
+                      GlassContextMenuAction(
+                        child: const Text('Pin'),
+                        onPressed: () {},
+                      ),
+                      GlassContextMenuAction(
+                        isDestructive: true,
+                        child: const Text('Delete'),
+                        onPressed: () {},
+                      ),
+                    ],
+                    previewBuilder: (_) => const SizedBox(
+                      key: ValueKey('landscape_preview_box'),
+                      width: 240,
+                      height: 201,
+                      child: Center(child: Text('Landscape Preview')),
                     ),
-                    GlassContextMenuAction(
-                      child: const Text('Share'),
-                      onPressed: () {},
+                    child: const SizedBox(
+                      width: 200,
+                      height: 44,
+                      child: Center(child: Text('Bottom Landscape Trigger')),
                     ),
-                    GlassContextMenuAction(
-                      child: const Text('Pin'),
-                      onPressed: () {},
-                    ),
-                    GlassContextMenuAction(
-                      isDestructive: true,
-                      child: const Text('Delete'),
-                      onPressed: () {},
-                    ),
-                  ],
-                  previewBuilder: (_) => const SizedBox(
-                    width: 240,
-                    height: 201,
-                    child: Center(child: Text('Landscape Preview')),
-                  ),
-                  child: const SizedBox(
-                    width: 200,
-                    height: 44,
-                    child: Center(child: Text('Bottom Landscape Trigger')),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),
@@ -1828,6 +2180,19 @@ void main() {
       expect(find.text('Landscape Preview'), findsOneWidget);
       expect(find.text('Copy'), findsOneWidget);
       expect(find.text('Delete'), findsOneWidget);
+
+      // Preview anchors at bottomSafe - previewHeight (377 - 201 = 176) so the
+      // action platter above gets the maximum possible visible height.
+      final previewRect =
+          tester.getRect(find.byKey(const ValueKey('landscape_preview_box')));
+      expect(previewRect.top, closeTo(176.0, 1.0));
+      expect(previewRect.bottom, closeTo(377.0, 1.0));
+
+      final deleteRect = tester.getRect(find.text('Delete'));
+      final pinRect = tester.getRect(find.text('Pin'));
+      expect(deleteRect.bottom, lessThan(previewRect.top));
+      expect(deleteRect.top, greaterThan(0.0));
+      expect(pinRect.top, greaterThan(0.0));
 
       await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();

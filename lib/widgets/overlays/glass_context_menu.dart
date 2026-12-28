@@ -85,29 +85,63 @@ class GlassContextMenuAction extends StatefulWidget {
   State<GlassContextMenuAction> createState() => _GlassContextMenuActionState();
 }
 
+List<String>? _mergeFontFamilyFallback(
+  List<String>? primary,
+  List<String>? secondary,
+) {
+  return switch ((primary, secondary)) {
+    (final p?, final s?) => <String>[
+        ...p,
+        for (final f in s)
+          if (!p.contains(f)) f,
+      ],
+    (final p?, null) => p,
+    (null, final s?) => s,
+    (null, null) => null,
+  };
+}
+
+bool _stringListsEqual(List<String>? a, List<String>? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (int i = 0; i < a.length; i++) {
+    if (a[i] != b[i]) return false;
+  }
+  return true;
+}
+
 class _GlassContextMenuScope extends InheritedWidget {
   const _GlassContextMenuScope({
     required this.selectAction,
     required this.isInteractive,
+    this.fontFamily,
+    this.fontFamilyFallback,
     required super.child,
   });
 
   final void Function(VoidCallback? action, {bool triggerHaptic}) selectAction;
   final bool isInteractive;
+  final String? fontFamily;
+  final List<String>? fontFamilyFallback;
 
   static _GlassContextMenuScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<_GlassContextMenuScope>();
 
+  static _GlassContextMenuScope? readOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<_GlassContextMenuScope>();
+
   @override
   bool updateShouldNotify(covariant _GlassContextMenuScope oldWidget) =>
-      isInteractive != oldWidget.isInteractive;
+      isInteractive != oldWidget.isInteractive ||
+      fontFamily != oldWidget.fontFamily ||
+      !_stringListsEqual(fontFamilyFallback, oldWidget.fontFamilyFallback);
 }
 
 class _GlassContextMenuActionState extends State<GlassContextMenuAction>
     with GlassInteractionStateMixin {
   void _handleTap(BuildContext context) {
     if (!widget.enabled) return;
-    final scope = _GlassContextMenuScope.maybeOf(context);
+    final scope = _GlassContextMenuScope.readOf(context);
     if (scope != null) {
       if (!scope.isInteractive) return;
       scope.selectAction(widget.onPressed, triggerHaptic: true);
@@ -127,23 +161,18 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
 
   @override
   Widget build(BuildContext context) {
+    final scope = _GlassContextMenuScope.maybeOf(context);
     final theme = CupertinoTheme.of(context);
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
     final themeTextStyle = theme.textTheme.textStyle;
     final ambientTextStyle = DefaultTextStyle.of(context).style;
-    final List<String>? fontFamilyFallback = switch ((
+    final List<String>? fontFamilyFallback = _mergeFontFamilyFallback(
       themeTextStyle.fontFamilyFallback,
-      ambientTextStyle.fontFamilyFallback,
-    )) {
-      (final t?, final a?) => <String>[
-          ...t,
-          for (final f in a)
-            if (!t.contains(f)) f,
-        ],
-      (final t?, null) => t,
-      (null, final a?) => a,
-      (null, null) => null,
-    };
+      _mergeFontFamilyFallback(
+        scope?.fontFamilyFallback,
+        ambientTextStyle.fontFamilyFallback,
+      ),
+    );
 
     final baseTextColor = widget.isDestructive
         ? CupertinoColors.destructiveRed
@@ -217,6 +246,7 @@ class _GlassContextMenuActionState extends State<GlassContextMenuAction>
                         letterSpacing: -0.3,
                         decoration: TextDecoration.none,
                         fontFamily: themeTextStyle.fontFamily ??
+                            scope?.fontFamily ??
                             ambientTextStyle.fontFamily,
                         fontFamilyFallback: fontFamilyFallback,
                       ),
@@ -400,11 +430,22 @@ class GlassContextMenu extends StatefulWidget {
   /// [longPressDuration]. When `true`, the recognizer waits the full
   /// [longPressDuration] (e.g. [kLongPressTimeout]) so slower taps on the
   /// wrapped [child] are not cancelled; once recognized, the menu commits
-  /// immediately while still supporting continuous glide-to-select.
+  /// immediately and starts the open spring directly from the lifted state.
   final bool waitForLongPress;
 
   @override
   State<GlassContextMenu> createState() => _GlassContextMenuState();
+}
+
+class _ContextMenuSemanticsGestureDelegate extends SemanticsGestureDelegate {
+  const _ContextMenuSemanticsGestureDelegate({this.onLongPress});
+
+  final GestureLongPressCallback? onLongPress;
+
+  @override
+  void assignSemantics(RenderSemanticsGestureHandler renderObject) {
+    renderObject.onLongPress = onLongPress;
+  }
 }
 
 class _ContextMenuLongPressRecognizer extends LongPressGestureRecognizer {
@@ -412,9 +453,18 @@ class _ContextMenuLongPressRecognizer extends LongPressGestureRecognizer {
     super.debugOwner,
     super.duration,
     this.onRejected,
-  });
+  }) : _duration = duration ?? kLongPressTimeout;
+
+  Duration _duration;
 
   final VoidCallback? onRejected;
+
+  @override
+  Duration? get deadline => _duration;
+
+  set duration(Duration value) {
+    _duration = value;
+  }
 
   @override
   void rejectGesture(int pointer) {
@@ -504,51 +554,61 @@ class _GlassContextMenuState extends State<GlassContextMenu> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.enabled || widget.actions.isEmpty) {
+    if (widget.actions.isEmpty) {
       return widget.child;
     }
 
     final recognizerDuration = _recognizerDuration;
 
     return RawGestureDetector(
-      behavior: HitTestBehavior.opaque,
-      excludeFromSemantics: true,
-      gestures: {
-        _ContextMenuLongPressRecognizer: GestureRecognizerFactoryWithHandlers<
-            _ContextMenuLongPressRecognizer>(
-          () => _ContextMenuLongPressRecognizer(
-            duration: recognizerDuration,
-            debugOwner: this,
-            onRejected: () {},
-          ),
-          (instance) {
-            instance
-              ..onLongPressStart = (_) {
-                _openContextMenu(isInteractive: true);
-              }
-              ..onLongPressMoveUpdate = (details) {
-                if (_isRouteOpen && _routeStaticKey != null) {
-                  _routeStaticKey!.currentState
-                      ?.updateGlidePosition(details.globalPosition);
-                }
-              }
-              ..onLongPressEnd = (_) {
-                if (_isRouteOpen && _routeStaticKey != null) {
-                  _routeStaticKey!.currentState?.endGlide();
-                }
-              };
-          },
-        ),
-        TapGestureRecognizer:
-            GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
-          () => TapGestureRecognizer(debugOwner: this),
-          (instance) {
-            instance.onSecondaryTapUp = (_) {
-              _openContextMenu(isInteractive: false);
-            };
-          },
-        ),
-      },
+      behavior: widget.enabled
+          ? HitTestBehavior.opaque
+          : HitTestBehavior.deferToChild,
+      semantics: _ContextMenuSemanticsGestureDelegate(
+        onLongPress: widget.enabled
+            ? () => _openContextMenu(isInteractive: false)
+            : null,
+      ),
+      gestures: widget.enabled
+          ? {
+              _ContextMenuLongPressRecognizer:
+                  GestureRecognizerFactoryWithHandlers<
+                      _ContextMenuLongPressRecognizer>(
+                () => _ContextMenuLongPressRecognizer(
+                  duration: recognizerDuration,
+                  debugOwner: this,
+                  onRejected: () {},
+                ),
+                (instance) {
+                  instance
+                    ..duration = recognizerDuration
+                    ..onLongPressStart = (_) {
+                      _openContextMenu(isInteractive: true);
+                    }
+                    ..onLongPressMoveUpdate = (details) {
+                      if (_isRouteOpen && _routeStaticKey != null) {
+                        _routeStaticKey!.currentState
+                            ?.updateGlidePosition(details.globalPosition);
+                      }
+                    }
+                    ..onLongPressEnd = (_) {
+                      if (_isRouteOpen && _routeStaticKey != null) {
+                        _routeStaticKey!.currentState?.endGlide();
+                      }
+                    };
+                },
+              ),
+              TapGestureRecognizer:
+                  GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(
+                () => TapGestureRecognizer(debugOwner: this),
+                (instance) {
+                  instance.onSecondaryTapUp = (_) {
+                    _openContextMenu(isInteractive: false);
+                  };
+                },
+              ),
+            }
+          : const {},
       // While the menu is open the row is lifted out of the page: it is hidden
       // here and drawn by the route overlay, leaving an empty slot behind.
       child: Opacity(
@@ -590,7 +650,9 @@ Future<T?> showGlassContextMenu<T>({
     from: context,
     to: navigator.context,
   );
-  final capturedDefaultTextStyle = DefaultTextStyle.of(context).style;
+  final ambientTextStyle = DefaultTextStyle.of(context).style;
+  final capturedFontFamily = ambientTextStyle.fontFamily;
+  final capturedFontFamilyFallback = ambientTextStyle.fontFamilyFallback;
   final capturedReduceMotion = GlassAccessibilityData.of(context).reduceMotion;
   return navigator.push<T>(
     _GlassContextMenuRoute<T>(
@@ -614,7 +676,8 @@ Future<T?> showGlassContextMenu<T>({
       isInteractive: isInteractive,
       commitDuration: commitDuration,
       capturedThemes: capturedThemes,
-      capturedDefaultTextStyle: capturedDefaultTextStyle,
+      capturedFontFamily: capturedFontFamily,
+      capturedFontFamilyFallback: capturedFontFamilyFallback,
       capturedReduceMotion: capturedReduceMotion,
     ),
   );
@@ -691,7 +754,8 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     this.isInteractive = false,
     this.commitDuration = const Duration(milliseconds: 520),
     this.capturedThemes = const CapturedModalThemes(),
-    this.capturedDefaultTextStyle,
+    this.capturedFontFamily,
+    this.capturedFontFamilyFallback,
     this.capturedReduceMotion = false,
   });
 
@@ -709,7 +773,8 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
   final GlassQuality? quality;
   final double backdropBlur;
   final CapturedModalThemes capturedThemes;
-  final TextStyle? capturedDefaultTextStyle;
+  final String? capturedFontFamily;
+  final List<String>? capturedFontFamilyFallback;
   final bool capturedReduceMotion;
 
   /// Optional override for the dimming scrim. When null the scrim adapts to
@@ -758,6 +823,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     super.didPush();
     if (isInteractive) {
       if (commitDuration <= Duration.zero) {
+        controller!.value = _kLiftSplit;
         return _commitMenu(requireCurrent: false);
       }
       final TickerFuture ticker;
@@ -852,7 +918,7 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
     Animation<double> animation,
     Animation<double> secondaryAnimation,
   ) {
-    Widget page = _GlassContextMenuRouteStatic(
+    final Widget page = _GlassContextMenuRouteStatic(
       key: routeStaticKey,
       route: this,
       targetRect: targetRect,
@@ -871,14 +937,10 @@ class _GlassContextMenuRoute<T> extends PopupRoute<T> {
       scrimColor: scrimColor,
       menuWidth: menuWidth,
       enableHaptics: enableHaptics,
+      capturedFontFamily: capturedFontFamily,
+      capturedFontFamilyFallback: capturedFontFamilyFallback,
       animation: animation,
     );
-    if (capturedDefaultTextStyle != null) {
-      page = DefaultTextStyle(
-        style: capturedDefaultTextStyle!,
-        child: page,
-      );
-    }
     return capturedThemes.wrap(page);
   }
 }
@@ -903,6 +965,8 @@ class _GlassContextMenuRouteStatic extends StatefulWidget {
     this.scrimColor,
     required this.menuWidth,
     required this.enableHaptics,
+    this.capturedFontFamily,
+    this.capturedFontFamilyFallback,
     required this.animation,
   });
 
@@ -923,6 +987,8 @@ class _GlassContextMenuRouteStatic extends StatefulWidget {
   final Color? scrimColor;
   final double menuWidth;
   final bool enableHaptics;
+  final String? capturedFontFamily;
+  final List<String>? capturedFontFamilyFallback;
   final Animation<double> animation;
 
   @override
@@ -1284,6 +1350,8 @@ class _GlassContextMenuRouteStaticState
               child: _GlassContextMenuScope(
                 selectAction: _selectAction,
                 isInteractive: !isMeasurement,
+                fontFamily: widget.capturedFontFamily,
+                fontFamilyFallback: widget.capturedFontFamilyFallback,
                 child: GlassMenuScope(
                   closeMenu: _dismissMenu,
                   isInteractive: !isMeasurement,
@@ -1397,10 +1465,7 @@ class _GlassContextMenuRouteStaticState
       } else if (placeBelow) {
         restingPreviewTop = topSafe;
       } else {
-        final double maxPreviewTop =
-            math.max(topSafe, bottomSafe - previewHeight);
-        restingPreviewTop = (widget.targetRect.bottom - previewHeight)
-            .clamp(topSafe, maxPreviewTop);
+        restingPreviewTop = math.max(topSafe, bottomSafe - previewHeight);
       }
     } else {
       restingPreviewTop = widget.targetRect.top;
@@ -1443,344 +1508,363 @@ class _GlassContextMenuRouteStaticState
     final bool reduceMotion = (widget.route?.capturedReduceMotion ?? false) ||
         GlassAccessibilityData.of(context).reduceMotion;
 
-    return AnimatedBuilder(
-      animation: widget.animation,
-      builder: (context, _) {
-        final double v = widget.animation.value;
-        final bool committed = widget.route?.isCommitted ?? true;
-        final bool dismissing =
-            committed && widget.animation.status == AnimationStatus.reverse;
-        final bool interactive = widget.route?.isInteractive ?? false;
+    final cupertinoTextStyle = CupertinoTheme.of(context).textTheme.textStyle;
+    final routeTextStyle = cupertinoTextStyle.copyWith(
+      color: CupertinoColors.label.resolveFrom(context),
+      decoration: TextDecoration.none,
+      fontFamily: widget.capturedFontFamily ?? cupertinoTextStyle.fontFamily,
+      fontFamilyFallback: _mergeFontFamilyFallback(
+        cupertinoTextStyle.fontFamilyFallback,
+        widget.capturedFontFamilyFallback,
+      ),
+    );
 
-        final Rect liftedRowRect = Rect.fromCenter(
-          center: widget.targetRect.center,
-          width: widget.targetRect.width * _kLiftScale,
-          height: widget.targetRect.height * _kLiftScale,
-        );
+    return DefaultTextStyle(
+      style: routeTextStyle,
+      child: AnimatedBuilder(
+        animation: widget.animation,
+        builder: (context, _) {
+          final double v = widget.animation.value;
+          final bool committed = widget.route?.isCommitted ?? true;
+          final bool dismissing =
+              committed && widget.animation.status == AnimationStatus.reverse;
+          final bool interactive = widget.route?.isInteractive ?? false;
 
-        Rect cardRect;
-        BorderRadius cardRadii;
-        double shadowFactor;
-        double rowAlpha;
-        double previewAlpha;
-        double rowScale;
-        double previewScale;
-        double platterGlassProgress;
-        double platterContentOpacity;
-        double platterScale;
-        double scrimAmount;
+          final Rect liftedRowRect = Rect.fromCenter(
+            center: widget.targetRect.center,
+            width: widget.targetRect.width * _kLiftScale,
+            height: widget.targetRect.height * _kLiftScale,
+          );
 
-        if (reduceMotion) {
-          if (dismissing || (!committed && v == 0.0)) {
-            cardRect = widget.targetRect;
+          Rect cardRect;
+          BorderRadius cardRadii;
+          double shadowFactor;
+          double rowAlpha;
+          double previewAlpha;
+          double rowScale;
+          double previewScale;
+          double platterGlassProgress;
+          double platterContentOpacity;
+          double platterScale;
+          double scrimAmount;
+
+          if (reduceMotion) {
+            if (dismissing || (!committed && v == 0.0)) {
+              cardRect = widget.targetRect;
+              cardRadii = rowRadii;
+              shadowFactor = 0.0;
+              rowAlpha = 1.0;
+              previewAlpha = 0.0;
+              rowScale = 1.0;
+              previewScale = 1.0;
+              platterGlassProgress = 0.0;
+              platterContentOpacity = 0.0;
+              platterScale = 1.0;
+              scrimAmount = 0.0;
+            } else if (!committed) {
+              cardRect = liftedRowRect;
+              cardRadii = rowRadii;
+              shadowFactor = 1.0;
+              rowAlpha = 1.0;
+              previewAlpha = 0.0;
+              rowScale = _kLiftScale;
+              previewScale = 1.0;
+              platterGlassProgress = 0.0;
+              platterContentOpacity = 0.0;
+              platterScale = 1.0;
+              scrimAmount = 0.0;
+            } else {
+              cardRect = restingPreviewRect;
+              cardRadii = previewRadii;
+              shadowFactor = 1.0;
+              rowAlpha = hasCustomPreview ? 0.0 : 1.0;
+              previewAlpha = hasCustomPreview ? 1.0 : 0.0;
+              rowScale = hasCustomPreview ? _kLiftScale : 1.0;
+              previewScale = 1.0;
+              platterGlassProgress = 1.0;
+              platterContentOpacity = 1.0;
+              platterScale = 1.0;
+              scrimAmount = 1.0;
+            }
+          } else if (dismissing) {
+            // Authentic iOS 27 spring dismissal:
+            // - Platter scales 1.0 -> 0.20 (ω0 = 18.0, ζ = 0.86) into the
+            //   preview/trigger center with content opacity tracking
+            //   (scale - 0.20) / 0.80.
+            // - Preview/trigger card eases home on a parallel spring with a
+            //   subtle catch recoil peaking at ~180ms and settling cleanly.
+            final double startV = widget.route?.dismissStartValue ?? 1.0;
+            final double closeProgress =
+                startV > 1e-4 ? ((startV - v) / startV).clamp(0.0, 1.0) : 1.0;
+            final double tCloseSec =
+                closeProgress * (_kCloseSpringDurationMs / 1000.0);
+
+            final double rawCloseScale = _kClosePlatterSim.x(tCloseSec);
+            platterScale = rawCloseScale.clamp(0.15, 1.05);
+            final double targetContentOpacity =
+                ((rawCloseScale - 0.20) / 0.80).clamp(0.0, 1.0);
+            platterGlassProgress =
+                ((rawCloseScale - 0.20) / 0.65).clamp(0.0, 1.0);
+            platterContentOpacity = platterGlassProgress > 1e-4
+                ? (targetContentOpacity / platterGlassProgress).clamp(0.0, 1.0)
+                : 0.0;
+
+            final double u = _kCloseCardReturnSim.x(tCloseSec).clamp(0.0, 1.0);
+            final double recoilPulse = (_kCatchRecoilSimA.x(tCloseSec) -
+                    _kCatchRecoilSimB.x(tCloseSec))
+                .clamp(0.0, 0.20);
+            final double recoilDy =
+                (placeBelow ? -1.0 : 1.0) * 35.0 * recoilPulse;
+            final double catchScale = 1.0 - 0.09 * recoilPulse;
+
+            final Rect baseCardRect =
+                Rect.lerp(restingPreviewRect, widget.targetRect, u)!;
+            cardRect = Rect.fromCenter(
+              center: baseCardRect.center.translate(0.0, recoilDy),
+              width: baseCardRect.width * catchScale,
+              height: baseCardRect.height * catchScale,
+            );
+            cardRadii = BorderRadius.lerp(previewRadii, rowRadii, u)!;
+            shadowFactor = math
+                .pow((1.0 - tCloseSec / 0.145).clamp(0.0, 1.0), 2)
+                .toDouble();
+            rowAlpha = hasCustomPreview ? u : 1.0;
+            previewAlpha = hasCustomPreview ? 1.0 - u : 0.0;
+            rowScale = catchScale;
+            previewScale = lerpDouble(
+                  1.0,
+                  widget.targetRect.width / previewWidth,
+                  u,
+                )! *
+                catchScale;
+            scrimAmount = (1.0 - tCloseSec / 0.280).clamp(0.0, 1.0);
+          } else if (v <= _kLiftSplit) {
+            // Stage 1: the row lifts off the page with a broad soft shadow.
+            final double raw = (v / _kLiftSplit).clamp(0.0, 1.0);
+            final double p =
+                interactive ? raw : Curves.easeOutCubic.transform(raw);
+            final double scale = 1.0 + (_kLiftScale - 1.0) * p;
+            cardRect = Rect.fromCenter(
+              center: widget.targetRect.center,
+              width: widget.targetRect.width * scale,
+              height: widget.targetRect.height * scale,
+            );
             cardRadii = rowRadii;
-            shadowFactor = 0.0;
+            shadowFactor = p;
             rowAlpha = 1.0;
             previewAlpha = 0.0;
-            rowScale = 1.0;
+            rowScale = scale;
             previewScale = 1.0;
             platterGlassProgress = 0.0;
             platterContentOpacity = 0.0;
-            platterScale = 1.0;
-            scrimAmount = 0.0;
-          } else if (!committed) {
-            cardRect = liftedRowRect;
-            cardRadii = rowRadii;
-            shadowFactor = 1.0;
-            rowAlpha = 1.0;
-            previewAlpha = 0.0;
-            rowScale = _kLiftScale;
-            previewScale = 1.0;
-            platterGlassProgress = 0.0;
-            platterContentOpacity = 0.0;
-            platterScale = 1.0;
+            platterScale = 0.25;
             scrimAmount = 0.0;
           } else {
-            cardRect = restingPreviewRect;
-            cardRadii = previewRadii;
+            // Stage 2: the lifted row morphs into the preview card while the
+            // platter springs open from the preview/trigger center
+            // (ω0 = 17.0 rad/s, ζ = 0.76).
+            final double tNorm =
+                ((v - _kLiftSplit) / (1.0 - _kLiftSplit)).clamp(0.0, 1.0);
+            final double tOpenSec = tNorm * (_kOpenSpringDurationMs / 1000.0);
+            final double springOpen =
+                tNorm >= 1.0 ? 1.0 : _kOpenPlatterSim.x(tOpenSec);
+            final double m = springOpen.clamp(0.0, 1.0);
+            final double c =
+                Curves.easeInOut.transform((tOpenSec / 0.180).clamp(0.0, 1.0));
+
+            cardRect =
+                Rect.lerp(liftedRowRect, restingPreviewRect, springOpen)!;
+            cardRadii = BorderRadius.lerp(rowRadii, previewRadii, m)!;
             shadowFactor = 1.0;
-            rowAlpha = hasCustomPreview ? 0.0 : 1.0;
-            previewAlpha = hasCustomPreview ? 1.0 : 0.0;
-            rowScale = hasCustomPreview ? _kLiftScale : 1.0;
-            previewScale = 1.0;
-            platterGlassProgress = 1.0;
-            platterContentOpacity = 1.0;
-            platterScale = 1.0;
-            scrimAmount = 1.0;
+            rowAlpha = hasCustomPreview ? 1.0 - c : 1.0;
+            previewAlpha = hasCustomPreview ? c : 0.0;
+            rowScale = hasCustomPreview
+                ? _kLiftScale
+                : lerpDouble(_kLiftScale, 1.0, m)!;
+            previewScale = lerpDouble(
+              liftedRowRect.width / previewWidth,
+              1.0,
+              m,
+            )!;
+            platterScale = 0.25 + 0.75 * springOpen;
+            platterGlassProgress = (springOpen * 2.2).clamp(0.0, 1.0);
+            platterContentOpacity =
+                ((platterScale - 0.25) / 0.75).clamp(0.0, 1.0);
+            scrimAmount =
+                Curves.easeOut.transform((tOpenSec / 0.110).clamp(0.0, 1.0));
           }
-        } else if (dismissing) {
-          // Authentic iOS 27 spring dismissal:
-          // - Platter scales 1.0 -> 0.20 (ω0 = 18.0, ζ = 0.86) into the
-          //   preview/trigger center with content opacity tracking
-          //   (scale - 0.20) / 0.80.
-          // - Preview/trigger card eases home on a parallel spring with a
-          //   subtle catch recoil peaking at ~180ms and settling cleanly.
-          final double startV = widget.route?.dismissStartValue ?? 1.0;
-          final double closeProgress =
-              startV > 1e-4 ? ((startV - v) / startV).clamp(0.0, 1.0) : 1.0;
-          final double tCloseSec =
-              closeProgress * (_kCloseSpringDurationMs / 1000.0);
 
-          final double rawCloseScale = _kClosePlatterSim.x(tCloseSec);
-          platterScale = rawCloseScale.clamp(0.15, 1.05);
-          final double targetContentOpacity =
-              ((rawCloseScale - 0.20) / 0.80).clamp(0.0, 1.0);
-          platterGlassProgress =
-              ((rawCloseScale - 0.20) / 0.65).clamp(0.0, 1.0);
-          platterContentOpacity = platterGlassProgress > 1e-4
-              ? (targetContentOpacity / platterGlassProgress).clamp(0.0, 1.0)
-              : 0.0;
-
-          final double u = _kCloseCardReturnSim.x(tCloseSec).clamp(0.0, 1.0);
-          final double recoilPulse =
-              (_kCatchRecoilSimA.x(tCloseSec) - _kCatchRecoilSimB.x(tCloseSec))
-                  .clamp(0.0, 0.20);
-          final double recoilDy =
-              (placeBelow ? -1.0 : 1.0) * 35.0 * recoilPulse;
-          final double catchScale = 1.0 - 0.09 * recoilPulse;
-
-          final Rect baseCardRect =
-              Rect.lerp(restingPreviewRect, widget.targetRect, u)!;
-          cardRect = Rect.fromCenter(
-            center: baseCardRect.center.translate(0.0, recoilDy),
-            width: baseCardRect.width * catchScale,
-            height: baseCardRect.height * catchScale,
-          );
-          cardRadii = BorderRadius.lerp(previewRadii, rowRadii, u)!;
-          shadowFactor =
-              math.pow((1.0 - tCloseSec / 0.145).clamp(0.0, 1.0), 2).toDouble();
-          rowAlpha = hasCustomPreview ? u : 1.0;
-          previewAlpha = hasCustomPreview ? 1.0 - u : 0.0;
-          rowScale = catchScale;
-          previewScale = lerpDouble(
-                1.0,
-                widget.targetRect.width / previewWidth,
-                u,
-              )! *
-              catchScale;
-          scrimAmount = (1.0 - tCloseSec / 0.280).clamp(0.0, 1.0);
-        } else if (v <= _kLiftSplit) {
-          // Stage 1: the row lifts off the page with a broad soft shadow.
-          final double raw = (v / _kLiftSplit).clamp(0.0, 1.0);
-          final double p =
-              interactive ? raw : Curves.easeOutCubic.transform(raw);
-          final double scale = 1.0 + (_kLiftScale - 1.0) * p;
-          cardRect = Rect.fromCenter(
-            center: widget.targetRect.center,
-            width: widget.targetRect.width * scale,
-            height: widget.targetRect.height * scale,
-          );
-          cardRadii = rowRadii;
-          shadowFactor = p;
-          rowAlpha = 1.0;
-          previewAlpha = 0.0;
-          rowScale = scale;
-          previewScale = 1.0;
-          platterGlassProgress = 0.0;
-          platterContentOpacity = 0.0;
-          platterScale = 0.25;
-          scrimAmount = 0.0;
-        } else {
-          // Stage 2: the lifted row morphs into the preview card while the
-          // platter springs open from the preview/trigger center
-          // (ω0 = 17.0 rad/s, ζ = 0.76).
-          final double tNorm =
-              ((v - _kLiftSplit) / (1.0 - _kLiftSplit)).clamp(0.0, 1.0);
-          final double tOpenSec = tNorm * (_kOpenSpringDurationMs / 1000.0);
-          final double springOpen =
-              tNorm >= 1.0 ? 1.0 : _kOpenPlatterSim.x(tOpenSec);
-          final double m = springOpen.clamp(0.0, 1.0);
-          final double c =
-              Curves.easeInOut.transform((tOpenSec / 0.180).clamp(0.0, 1.0));
-
-          cardRect = Rect.lerp(liftedRowRect, restingPreviewRect, springOpen)!;
-          cardRadii = BorderRadius.lerp(rowRadii, previewRadii, m)!;
-          shadowFactor = 1.0;
-          rowAlpha = hasCustomPreview ? 1.0 - c : 1.0;
-          previewAlpha = hasCustomPreview ? c : 0.0;
-          rowScale =
-              hasCustomPreview ? _kLiftScale : lerpDouble(_kLiftScale, 1.0, m)!;
-          previewScale = lerpDouble(
-            liftedRowRect.width / previewWidth,
-            1.0,
-            m,
-          )!;
-          platterScale = 0.25 + 0.75 * springOpen;
-          platterGlassProgress = (springOpen * 2.2).clamp(0.0, 1.0);
-          platterContentOpacity =
-              ((platterScale - 0.25) / 0.75).clamp(0.0, 1.0);
-          scrimAmount =
-              Curves.easeOut.transform((tOpenSec / 0.110).clamp(0.0, 1.0));
-        }
-
-        final Widget scrimLayer = GestureDetector(
-          onTap: _dismissMenu,
-          behavior: HitTestBehavior.opaque,
-          child: widget.backdropBlur > 0.0 && scrimAmount > 0.001
-              ? BackdropFilter(
-                  filter: ImageFilter.blur(
-                    sigmaX: widget.backdropBlur * scrimAmount,
-                    sigmaY: widget.backdropBlur * scrimAmount,
-                  ),
-                  child: Container(
+          final Widget scrimLayer = GestureDetector(
+            onTap: _dismissMenu,
+            behavior: HitTestBehavior.opaque,
+            child: widget.backdropBlur > 0.0 && scrimAmount > 0.001
+                ? BackdropFilter(
+                    filter: ImageFilter.blur(
+                      sigmaX: widget.backdropBlur * scrimAmount,
+                      sigmaY: widget.backdropBlur * scrimAmount,
+                    ),
+                    child: Container(
+                      color: scrim.withValues(alpha: scrim.a * scrimAmount),
+                    ),
+                  )
+                : Container(
                     color: scrim.withValues(alpha: scrim.a * scrimAmount),
                   ),
-                )
-              : Container(
-                  color: scrim.withValues(alpha: scrim.a * scrimAmount),
-                ),
-        );
+          );
 
-        final List<BoxShadow>? cardShadows = shadowFactor <= 0.0
-            ? null
-            : [
-                BoxShadow(
-                  color: CupertinoColors.black.withValues(
-                    alpha: (isDark ? 0.35 : 0.20) * shadowFactor,
+          final List<BoxShadow>? cardShadows = shadowFactor <= 0.0
+              ? null
+              : [
+                  BoxShadow(
+                    color: CupertinoColors.black.withValues(
+                      alpha: (isDark ? 0.35 : 0.20) * shadowFactor,
+                    ),
+                    blurRadius: 40.0 * shadowFactor,
+                    offset: Offset(0, 10.0 * shadowFactor),
                   ),
-                  blurRadius: 40.0 * shadowFactor,
-                  offset: Offset(0, 10.0 * shadowFactor),
-                ),
-                BoxShadow(
-                  color: CupertinoColors.black.withValues(
-                    alpha: (isDark ? 0.20 : 0.06) * shadowFactor,
+                  BoxShadow(
+                    color: CupertinoColors.black.withValues(
+                      alpha: (isDark ? 0.20 : 0.06) * shadowFactor,
+                    ),
+                    blurRadius: 8.0 * shadowFactor,
+                    offset: Offset(0, 2.0 * shadowFactor),
                   ),
-                  blurRadius: 8.0 * shadowFactor,
-                  offset: Offset(0, 2.0 * shadowFactor),
-                ),
-              ];
+                ];
 
-        final bool blockInteraction = dismissing ||
-            _hasDismissed ||
-            _hasTriggered ||
-            (widget.route?.hasDismissed ?? false);
+          final bool blockInteraction = dismissing ||
+              _hasDismissed ||
+              _hasTriggered ||
+              (widget.route?.hasDismissed ?? false);
 
-        return IgnorePointer(
-          ignoring: blockInteraction,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              // 1. Origin slot: the page background showing where the row was
-              // (native leaves the slot empty rather than white).
-              if (widget.originSlotColor != null)
-                Positioned.fromRect(
-                  rect: widget.targetRect,
-                  child: ColoredBox(color: widget.originSlotColor!),
-                ),
+          return IgnorePointer(
+            ignoring: blockInteraction,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 1. Origin slot: the page background showing where the row was
+                // (native leaves the slot empty rather than white).
+                if (widget.originSlotColor != null)
+                  Positioned.fromRect(
+                    rect: widget.targetRect,
+                    child: ColoredBox(color: widget.originSlotColor!),
+                  ),
 
-              // 2. Backdrop scrim (dims the page, including the origin slot).
-              Positioned.fill(child: scrimLayer),
+                // 2. Backdrop scrim (dims the page, including the origin slot).
+                Positioned.fill(child: scrimLayer),
 
-              // 3. Hidden measurement pass (offstage) — unmounted immediately
-              // once frame 1 records preview and platter dimensions so we don't
-              // keep a duplicate GlassContainer.card(useOwnLayer: true) alive
-              // across the entire context menu animation.
-              if (_measuredPreviewSize == null || _measuredPlatterSize == null)
-                Offstage(
-                  offstage: true,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      KeyedSubtree(
-                        key: _previewMeasureKey,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxWidth: maxContentWidth,
+                // 3. Hidden measurement pass (offstage) — unmounted immediately
+                // once frame 1 records preview and platter dimensions so we don't
+                // keep a duplicate GlassContainer.card(useOwnLayer: true) alive
+                // across the entire context menu animation.
+                if (_measuredPreviewSize == null ||
+                    _measuredPlatterSize == null)
+                  Offstage(
+                    offstage: true,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        KeyedSubtree(
+                          key: _previewMeasureKey,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: maxContentWidth,
+                            ),
+                            child: previewWidget,
                           ),
-                          child: previewWidget,
                         ),
-                      ),
-                      KeyedSubtree(
-                        key: _platterMeasureKey,
-                        child: SizedBox(
-                          width: widget.menuWidth,
-                          child: buildPlatter(isMeasurement: true),
+                        KeyedSubtree(
+                          key: _platterMeasureKey,
+                          child: SizedBox(
+                            width: widget.menuWidth,
+                            child: buildPlatter(isMeasurement: true),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-
-              // 4. Hero morphing card: the row layer fades out while the preview
-              // layer fades in, each carrying its own opaque background.
-              Positioned.fromRect(
-                rect: cardRect,
-                child: GestureDetector(
-                  onTap: _dismissMenu,
-                  behavior: HitTestBehavior.opaque,
-                  child: DecoratedBox(
-                    decoration: ShapeDecoration(
-                      shape: RoundedSuperellipseBorder(borderRadius: cardRadii),
-                      shadows: cardShadows,
-                    ),
-                    child: ClipRSuperellipse(
-                      borderRadius: cardRadii,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          if (widget.previewChild != null && rowAlpha > 0.0)
-                            Opacity(
-                              opacity: rowAlpha,
-                              child: ColoredBox(
-                                color: cardColor,
-                                child: Transform.scale(
-                                  scale: rowScale,
-                                  child: OverflowBox(
-                                    alignment: Alignment.center,
-                                    minWidth: widget.targetRect.width,
-                                    maxWidth: widget.targetRect.width,
-                                    minHeight: widget.targetRect.height,
-                                    maxHeight: widget.targetRect.height,
-                                    child: widget.previewChild!,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          if (previewAlpha > 0.0)
-                            Opacity(
-                              opacity: previewAlpha,
-                              child: ColoredBox(
-                                color: cardColor,
-                                child: Transform.scale(
-                                  scale: previewScale,
-                                  child: OverflowBox(
-                                    alignment: Alignment.center,
-                                    minWidth: restingPreviewRect.width,
-                                    maxWidth: restingPreviewRect.width,
-                                    minHeight: restingPreviewRect.height,
-                                    maxHeight: restingPreviewRect.height,
-                                    child: previewWidget,
-                                  ),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      ],
                     ),
                   ),
-                ),
-              ),
 
-              // 5. Action platter — scales from/into the preview/trigger center
-              // and fades through GlassMaterializeScope (no ancestor Opacity
-              // saveLayer over useOwnLayer glass).
-              if (platterGlassProgress > 0.0)
+                // 4. Hero morphing card: the row layer fades out while the preview
+                // layer fades in, each carrying its own opaque background.
                 Positioned.fromRect(
-                  rect: restingPlatterRect,
-                  child: Transform.scale(
-                    scale: platterScale,
-                    alignment: Alignment.center,
-                    origin: cardRect.center - restingPlatterRect.center,
-                    child: buildPlatter(
-                      glassProgress: platterGlassProgress,
-                      contentOpacity: platterContentOpacity,
+                  rect: cardRect,
+                  child: GestureDetector(
+                    onTap: _dismissMenu,
+                    behavior: HitTestBehavior.opaque,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(
+                        shape:
+                            RoundedSuperellipseBorder(borderRadius: cardRadii),
+                        shadows: cardShadows,
+                      ),
+                      child: ClipRSuperellipse(
+                        borderRadius: cardRadii,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            if (widget.previewChild != null && rowAlpha > 0.0)
+                              Opacity(
+                                opacity: rowAlpha,
+                                child: ColoredBox(
+                                  color: cardColor,
+                                  child: Transform.scale(
+                                    scale: rowScale,
+                                    child: OverflowBox(
+                                      alignment: Alignment.center,
+                                      minWidth: widget.targetRect.width,
+                                      maxWidth: widget.targetRect.width,
+                                      minHeight: widget.targetRect.height,
+                                      maxHeight: widget.targetRect.height,
+                                      child: widget.previewChild!,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if (previewAlpha > 0.0)
+                              Opacity(
+                                opacity: previewAlpha,
+                                child: ColoredBox(
+                                  color: cardColor,
+                                  child: Transform.scale(
+                                    scale: previewScale,
+                                    child: OverflowBox(
+                                      alignment: Alignment.center,
+                                      minWidth: restingPreviewRect.width,
+                                      maxWidth: restingPreviewRect.width,
+                                      minHeight: restingPreviewRect.height,
+                                      maxHeight: restingPreviewRect.height,
+                                      child: previewWidget,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),
-            ],
-          ),
-        );
-      },
+
+                // 5. Action platter — scales from/into the preview/trigger center
+                // and fades through GlassMaterializeScope (no ancestor Opacity
+                // saveLayer over useOwnLayer glass).
+                if (platterGlassProgress > 0.0)
+                  Positioned.fromRect(
+                    rect: restingPlatterRect,
+                    child: Transform.scale(
+                      scale: platterScale,
+                      alignment: Alignment.center,
+                      origin: cardRect.center - restingPlatterRect.center,
+                      child: buildPlatter(
+                        glassProgress: platterGlassProgress,
+                        contentOpacity: platterContentOpacity,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 }
