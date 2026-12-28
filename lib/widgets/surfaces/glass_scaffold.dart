@@ -610,9 +610,9 @@ class GlassScaffold extends StatelessWidget {
               ? topFadeHeight
               : topFadeHeight -
                   VerticalBarTitleRow.collapseExtent *
-                      (largeTitle.isSearchPresented
-                          ? 1.0
-                          : largeTitle.collapseProgress),
+                      VerticalBarTitleRow.effectiveCollapseProgress(
+                        largeTitle,
+                      ),
           child!,
         ),
         child: bodyContent,

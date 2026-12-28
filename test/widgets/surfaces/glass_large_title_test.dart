@@ -797,7 +797,7 @@ void main() {
 
         setState(() => showLarge = false);
         await tester.pump();
-        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(hasLargeTitleAttached(ctrl), isFalse);
         expect(
           gateDoubleProperty(tester, barTitle(), 'effectiveOpacity'),
           1.0,
@@ -1387,7 +1387,7 @@ void main() {
           ),
         );
         // Frame 1 with GlassLargeTitle mounted: exactly one heading (no flash).
-        expect(ctrl.hasAttachedTitle, isTrue);
+        expect(hasLargeTitleAttached(ctrl), isTrue);
         final mountedHeadings =
             find.semantics.byLabel('Projects').evaluate().toList();
         expect(mountedHeadings, hasLength(1));
@@ -1396,7 +1396,7 @@ void main() {
         // Frame 1 after unmounting GlassLargeTitle: inline title takes over immediately.
         setState(() => showLarge = false);
         await tester.pump();
-        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(hasLargeTitleAttached(ctrl), isFalse);
         final detachedHeadings =
             find.semantics.byLabel('Projects').evaluate().toList();
         expect(detachedHeadings, hasLength(1));
@@ -1405,7 +1405,7 @@ void main() {
         // Frame 1 after remounting GlassLargeTitle: hands back immediately.
         setState(() => showLarge = true);
         await tester.pump();
-        expect(ctrl.hasAttachedTitle, isTrue);
+        expect(hasLargeTitleAttached(ctrl), isTrue);
         final remountedHeadings =
             find.semantics.byLabel('Projects').evaluate().toList();
         expect(remountedHeadings, hasLength(1));
@@ -1475,7 +1475,7 @@ void main() {
         expect(disposeCount, 0);
         final initialState = titleKey.currentState;
         expect(initialState, isNotNull);
-        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(hasLargeTitleAttached(ctrl), isFalse);
         expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
 
         // Attach GlassLargeTitle: State is preserved and inline heading hides.
@@ -1484,7 +1484,7 @@ void main() {
         expect(initCount, 1);
         expect(disposeCount, 0);
         expect(identical(titleKey.currentState, initialState), isTrue);
-        expect(ctrl.hasAttachedTitle, isTrue);
+        expect(hasLargeTitleAttached(ctrl), isTrue);
         expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
 
         // Detach GlassLargeTitle again: State is still the same instance.
@@ -1493,7 +1493,7 @@ void main() {
         expect(initCount, 1);
         expect(disposeCount, 0);
         expect(identical(titleKey.currentState, initialState), isTrue);
-        expect(ctrl.hasAttachedTitle, isFalse);
+        expect(hasLargeTitleAttached(ctrl), isFalse);
         expect(find.semantics.byLabel('Home').evaluate(), hasLength(1));
         handle.dispose();
       },
@@ -1840,6 +1840,503 @@ void main() {
         expect(initCount, 1);
         expect(disposeCount, 0);
         expect(identical(titleKey.currentState, firstState), isTrue);
+      },
+      variant: apple,
+    );
+
+    RenderProxyBox findInlineGate(WidgetTester tester, Finder barTitle) {
+      RenderObject? current = tester.renderObject(barTitle);
+      while (current != null &&
+          current.runtimeType.toString() != '_RenderLargeTitleInlineGate') {
+        current = current.parent;
+      }
+      expect(current, isNotNull);
+      return current! as RenderProxyBox;
+    }
+
+    double inlineGateOpacity(WidgetTester tester, Finder barTitle) {
+      final gate = findInlineGate(tester, barTitle);
+      return gate
+          .toDiagnosticsNode()
+          .getProperties()
+          .firstWhere((p) => p.name == 'effectiveOpacity')
+          .value! as double;
+    }
+
+    testWidgets(
+      'remounting at offset 0 mid-dismiss-spring stops the dismiss spring '
+      'immediately even when collapseProgress is already 0.0',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final ctrl = GlassLargeTitleController();
+          addTearDown(ctrl.dispose);
+          var showList = true;
+          late StateSetter setState;
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: StatefulBuilder(
+                builder: (context, setter) {
+                  setState = setter;
+                  return GlassScaffold(
+                    appBar: GlassAppBar(
+                      title: const Text('Feed'),
+                      largeTitleController: ctrl,
+                    ),
+                    body: showList
+                        ? CustomScrollView(
+                            controller: ctrl.scrollController,
+                            slivers: [
+                              const SliverToBoxAdapter(
+                                child: SizedBox(height: 44),
+                              ),
+                              GlassLargeTitle(text: 'Feed', controller: ctrl),
+                              SliverList.builder(
+                                itemCount: 40,
+                                itemBuilder: (_, i) => SizedBox(
+                                  height: 50,
+                                  child: Text('Row $i'),
+                                ),
+                              ),
+                            ],
+                          )
+                        : const Center(child: Text('Loading')),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final barTitle = find.descendant(
+            of: find.byType(GlassAppBar),
+            matching: find.text('Feed'),
+          );
+
+          // Scroll to 200 -> settled inline visible, then jump to 0 to launch
+          // the 670 ms dismiss spring while collapseProgress is already 0.0.
+          ctrl.scrollController.jumpTo(200);
+          await tester.pumpAndSettle();
+          ctrl.scrollController.jumpTo(0);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(ctrl.collapseProgress, 0.0);
+          expect(inlineGateOpacity(tester, barTitle), greaterThan(0.1));
+          expect(tester.binding.transientCallbackCount, greaterThan(0));
+
+          // Unmount and remount a fresh CustomScrollView at offset 0 mid-spring.
+          setState(() => showList = false);
+          await tester.pump();
+          setState(() => showList = true);
+          await tester.pump();
+
+          // Dismiss spring must stop immediately on frame 1 of remount.
+          expect(ctrl.collapseProgress, 0.0);
+          expect(inlineGateOpacity(tester, barTitle), 0.0);
+          expect(tester.binding.transientCallbackCount, 0);
+          final headings = find.semantics.byLabel('Feed').evaluate().toList();
+          expect(headings, hasLength(1));
+        } finally {
+          handle.dispose();
+        }
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'transient second ScrollPosition attach does not clobber '
+      'collapseProgress, and 2 -> 1 detach syncs frame 1 with single heading '
+      'and no animation',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          final ctrl = GlassLargeTitleController();
+          addTearDown(ctrl.dispose);
+          var showPrimary = true;
+          var showSecondary = false;
+          late StateSetter setState;
+
+          Widget buildView(String keyName) => CustomScrollView(
+                key: ValueKey<String>(keyName),
+                controller: ctrl.scrollController,
+                scrollBehavior:
+                    const CupertinoScrollBehavior().copyWith(scrollbars: false),
+                slivers: [
+                  const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                  GlassLargeTitle(text: 'Library', controller: ctrl),
+                  SliverList.builder(
+                    itemCount: 40,
+                    itemBuilder: (_, i) => SizedBox(
+                      height: 50,
+                      child: Text('$keyName $i'),
+                    ),
+                  ),
+                ],
+              );
+
+          await tester.pumpWidget(
+            CupertinoApp(
+              home: StatefulBuilder(
+                builder: (context, setter) {
+                  setState = setter;
+                  return GlassScaffold(
+                    appBar: GlassAppBar(
+                      title: const Text('Library'),
+                      largeTitleController: ctrl,
+                    ),
+                    body: Stack(
+                      children: [
+                        if (showPrimary) buildView('primary'),
+                        if (showSecondary) buildView('secondary'),
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final barTitle = find.descendant(
+            of: find.byType(GlassAppBar),
+            matching: find.text('Library'),
+          );
+
+          // Scroll primary to 200 (collapsed, inline title fully visible).
+          ctrl.scrollController.jumpTo(200);
+          await tester.pumpAndSettle();
+          expect(ctrl.collapseProgress, 1.0);
+          expect(inlineGateOpacity(tester, barTitle), 1.0);
+
+          // Mount a transient second ScrollPosition at offset 0: must NOT clobber
+          // primary's collapseProgress (1.0) or inline visibility.
+          setState(() => showSecondary = true);
+          await tester.pump();
+          expect(ctrl.scrollController.positions.length, 2);
+          expect(ctrl.collapseProgress, 1.0);
+          expect(inlineGateOpacity(tester, barTitle), 1.0);
+
+          // Detach primary (2 -> 1) so secondary at offset 0 is the sole
+          // surviving position: onDetach syncs synchronously during finalizeTree
+          // with zero duplicate headings and zero spring animation.
+          setState(() => showPrimary = false);
+          await tester.pump();
+          expect(ctrl.scrollController.positions.length, 1);
+          expect(ctrl.collapseProgress, 0.0);
+          expect(inlineGateOpacity(tester, barTitle), 0.0);
+          expect(tester.binding.transientCallbackCount, 0);
+          expect(find.semantics.byLabel('Library').evaluate(), hasLength(1));
+
+          // Next frame flushes the updated semantics tree with surviving large
+          // title as the single heading and still zero animation.
+          await tester.pump();
+          expect(tester.binding.transientCallbackCount, 0);
+          final syncedAt0 =
+              find.semantics.byLabel('Library').evaluate().toList();
+          expect(syncedAt0, hasLength(1));
+          final survivingLarge = find.descendant(
+            of: find.byType(GlassLargeTitle),
+            matching: find.text('Library'),
+          );
+          expect(syncedAt0.single.id, tester.getSemantics(survivingLarge).id);
+
+          // Now test the reverse 2 -> 1 transition: mount primary again (now at
+          // offset 0), scroll secondary to 50 (partially still in viewport but
+          // past the 0.85 handover threshold), then detach primary so secondary
+          // becomes sole surviving position.
+          setState(() => showPrimary = true);
+          await tester.pump();
+          expect(ctrl.scrollController.positions.length, 2);
+          ctrl.scrollController.positions.first.jumpTo(50);
+          await tester.pump();
+          expect(ctrl.collapseProgress, 0.0);
+
+          setState(() => showPrimary = false);
+          await tester.pump();
+          expect(ctrl.scrollController.positions.length, 1);
+          expect(ctrl.collapseProgress, greaterThanOrEqualTo(0.85));
+          expect(inlineGateOpacity(tester, barTitle), 1.0);
+          expect(tester.binding.transientCallbackCount, 0);
+          expect(find.semantics.byLabel('Library').evaluate(), hasLength(1));
+
+          await tester.pump();
+          expect(tester.binding.transientCallbackCount, 0);
+          final syncedAt50 =
+              find.semantics.byLabel('Library').evaluate().toList();
+          expect(syncedAt50, hasLength(1));
+          expect(syncedAt50.single.id, tester.getSemantics(barTitle).id);
+        } finally {
+          handle.dispose();
+        }
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'scrolling while GlassLargeTitle is detached under '
+      'showInlineTitleWhenDetached: true starts no spring ticker',
+      (tester) async {
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = false;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  edgeFade: false,
+                  appBar: GlassAppBar(
+                    title: const Text('Detached'),
+                    largeTitleController: ctrl,
+                    surfaceStyle: GlassAppBarSurfaceStyle.transparent,
+                  ),
+                  body: CustomScrollView(
+                    controller: ctrl.scrollController,
+                    scrollBehavior: const CupertinoScrollBehavior()
+                        .copyWith(scrollbars: false),
+                    slivers: [
+                      const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                      if (showLarge)
+                        GlassLargeTitle(text: 'Detached', controller: ctrl),
+                      SliverFixedExtentList.builder(
+                        itemExtent: 50,
+                        itemCount: 40,
+                        itemBuilder: (_, i) => Text('Item $i'),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(hasLargeTitleAttached(ctrl), isFalse);
+
+        final barTitle = find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('Detached'),
+        );
+
+        // Scroll past reveal threshold while detached: no spring ticker may run.
+        // Flutter's ScrollPosition schedules one post-layout ScrollMetricsNotification
+        // microtask for _ScrollSemantics, so after flushing Frame 1 there must
+        // be zero transient ticker callbacks and pumpAndSettle settles in 1 frame.
+        ctrl.scrollController.jumpTo(200);
+        expect(tester.binding.transientCallbackCount, 0);
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(await tester.pumpAndSettle(), 1);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+
+        // Scroll back to 0 while detached: still no spring ticker.
+        ctrl.scrollController.jumpTo(0);
+        expect(tester.binding.transientCallbackCount, 0);
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(await tester.pumpAndSettle(), 1);
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+
+        // Scroll to 200 again, then mount GlassLargeTitle: inline stays visible.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pump();
+        setState(() => showLarge = true);
+        await tester.pump();
+        expect(hasLargeTitleAttached(ctrl), isTrue);
+        expect(inlineGateOpacity(tester, barTitle), 1.0);
+        expect(tester.binding.transientCallbackCount, 0);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'swapping controller mid-spring with identical visible state stops the '
+      'old spring cleanly',
+      (tester) async {
+        final ctrlA = GlassLargeTitleController();
+        final ctrlB = GlassLargeTitleController();
+        addTearDown(ctrlA.dispose);
+        addTearDown(ctrlB.dispose);
+        var active = ctrlA;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('SwapSpring'),
+                    largeTitleController: active,
+                  ),
+                  body: CustomScrollView(
+                    controller: active.scrollController,
+                    slivers: [
+                      const SliverToBoxAdapter(child: SizedBox(height: 44)),
+                      GlassLargeTitle(text: 'SwapSpring', controller: active),
+                      SliverList.builder(
+                        itemCount: 40,
+                        itemBuilder: (_, i) => SizedBox(
+                          height: 50,
+                          child: Text('Row $i'),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final barTitle = find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('SwapSpring'),
+        );
+
+        // Collapse on ctrlA, then jump to 0 so both inline dismiss spring and
+        // large-title handover fade are running with target _visible == false.
+        ctrlA.scrollController.jumpTo(200);
+        await tester.pumpAndSettle();
+        ctrlA.scrollController.jumpTo(0);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 80));
+        expect(tester.binding.transientCallbackCount, greaterThan(0));
+        expect(inlineGateOpacity(tester, barTitle), greaterThan(0.1));
+
+        // Swap to fresh ctrlB (whose visible state is ALSO false): old spring
+        // and handover fade must stop immediately instead of coasting.
+        setState(() => active = ctrlB);
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, 0);
+        expect(inlineGateOpacity(tester, barTitle), 0.0);
+        await tester.pump();
+        expect(tester.binding.transientCallbackCount, 0);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      '_RenderLargeTitleInlineGate.paintsChild reflects hidden, visible, and '
+      'detached states',
+      (tester) async {
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar(
+                    title: const Text('GatePaint'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showLarge
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 44),
+                            ),
+                            GlassLargeTitle(
+                              text: 'GatePaint',
+                              controller: ctrl,
+                            ),
+                            SliverList.builder(
+                              itemCount: 40,
+                              itemBuilder: (_, i) => SizedBox(
+                                height: 50,
+                                child: Text('Row $i'),
+                              ),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Empty')),
+                );
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final barTitle = find.descendant(
+          of: find.byType(GlassAppBar),
+          matching: find.text('GatePaint'),
+        );
+        final gate = findInlineGate(tester, barTitle);
+        final child = gate.child!;
+
+        // Attached & expanded -> hidden, paintsChild must be false.
+        expect(gate.paintsChild(child), isFalse);
+
+        // Attached & collapsed -> visible, paintsChild must be true.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pumpAndSettle();
+        expect(gate.paintsChild(child), isTrue);
+
+        // Return to expanded -> hidden again.
+        ctrl.scrollController.jumpTo(0);
+        await tester.pumpAndSettle();
+        expect(gate.paintsChild(child), isFalse);
+
+        // Detach while at offset 0 -> detached override shows title, paintsChild true.
+        setState(() => showLarge = false);
+        await tester.pump();
+        expect(gate.paintsChild(child), isTrue);
+      },
+      variant: apple,
+    );
+
+    testWidgets(
+      'reportMeasuredHeight ignores non-positive heights even when attached',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+        var notifyCount = 0;
+
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: CustomScrollView(
+              controller: ctrl.scrollController,
+              slivers: [
+                SliverList.builder(
+                  itemCount: 20,
+                  itemBuilder: (_, i) => SizedBox(
+                    height: 50,
+                    child: Text('Row $i'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        ctrl.scrollController.jumpTo(26);
+        await tester.pump();
+        expect(ctrl.collapseProgress, closeTo(0.5, 0.01));
+
+        ctrl.addListener(() => notifyCount++);
+        ctrl.reportMeasuredHeight(0);
+        ctrl.reportMeasuredHeight(-24);
+        expect(notifyCount, 0);
+        expect(ctrl.collapseProgress, closeTo(0.5, 0.01));
       },
       variant: apple,
     );

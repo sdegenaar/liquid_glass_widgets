@@ -1070,6 +1070,111 @@ void main() {
       expect(opacities, contains(0.0));
     });
 
+    testDuo(
+      'showInlineTitleWhenDetached keeps strip title row visible when '
+      'GlassLargeTitle detaches from a scrolled view',
+      (tester) async {
+        setScreen(tester);
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+        var showLarge = true;
+        late StateSetter setState;
+
+        await tester.pumpWidget(
+          shellApp(
+            StatefulBuilder(
+              builder: (context, setter) {
+                setState = setter;
+                return GlassScaffold(
+                  appBar: GlassAppBar.pinned(
+                    title: const Text('Mailboxes'),
+                    largeTitleController: ctrl,
+                  ),
+                  body: showLarge
+                      ? CustomScrollView(
+                          controller: ctrl.scrollController,
+                          slivers: [
+                            GlassLargeTitle(
+                              text: 'Mailboxes',
+                              controller: ctrl,
+                            ),
+                            SliverList.builder(
+                              itemCount: 40,
+                              itemBuilder: (context, i) =>
+                                  SizedBox(height: 60, child: Text('Row $i')),
+                            ),
+                          ],
+                        )
+                      : const Center(child: Text('Empty')),
+                );
+              },
+            ),
+          ),
+        );
+        await settle(tester);
+
+        final restingTop = tester.getRect(rowTitle()).top;
+
+        // Scroll past collapse: strip title row hides at opacity 0.0.
+        ctrl.scrollController.jumpTo(200);
+        await tester.pump();
+        expect(ctrl.collapseProgress, 1.0);
+        expect(
+          tester
+              .widgetList<Opacity>(
+                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
+              )
+              .map((o) => o.opacity),
+          contains(0.0),
+        );
+
+        // Detach GlassLargeTitle (e.g. switching to empty/loading state):
+        // strip title row must reappear at full opacity and resting position
+        // even though collapseProgress remained 1.0.
+        setState(() => showLarge = false);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          tester
+              .widgetList<Opacity>(
+                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
+              )
+              .every((o) => o.opacity == 1.0),
+          isTrue,
+        );
+        expect(tester.getRect(rowTitle()).top, closeTo(restingTop, 0.5));
+        final titleIgnore = tester.widget<IgnorePointer>(
+          find
+              .ancestor(
+                of: rowTitle(),
+                matching: find.byType(IgnorePointer),
+              )
+              .first,
+        );
+        expect(titleIgnore.ignoring, isFalse);
+
+        // Re-attach fresh GlassLargeTitle at offset 0 and scroll down again:
+        // strip title row resumes collapsing with scroll.
+        setState(() => showLarge = true);
+        await settle(tester);
+        expect(ctrl.collapseProgress, 0.0);
+        expect(tester.getRect(rowTitle()).top, closeTo(restingTop, 0.5));
+
+        ctrl.scrollController.jumpTo(200);
+        await tester.pump();
+        expect(
+          tester
+              .widgetList<Opacity>(
+                find.ancestor(of: rowTitle(), matching: find.byType(Opacity)),
+              )
+              .map((o) => o.opacity),
+          contains(0.0),
+        );
+      },
+    );
+
     testDuo('turns its search bar into a magnifier at the bottom of the strip',
         (tester) async {
       setScreen(tester);

@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../constants/glass_defaults.dart';
@@ -76,6 +77,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   /// after the title collapse completes. Defaults to `44.0` (standard iOS
   /// search bar height). Overridden automatically by [GlassLargeTitle] after
   /// first layout when a `searchBar` is provided.
+  ///
   /// [showInlineTitleWhenDetached] — when `true`, a paired [GlassAppBar]
   /// shows its inline title (and heading semantics) whenever no
   /// [GlassLargeTitle] is mounted for this controller, such as while the page
@@ -98,12 +100,7 @@ class GlassLargeTitleController extends ChangeNotifier {
   final bool showInlineTitleWhenDetached;
 
   late final ScrollController _scrollController;
-  final Set<Object> _attachedTitles = {};
   bool _disposed = false;
-
-  /// Whether at least one [GlassLargeTitle] is currently mounted for this
-  /// controller.
-  bool get hasAttachedTitle => _attachedTitles.isNotEmpty;
 
   void _notifyAttachmentListeners() {
     if (_disposed) return;
@@ -112,15 +109,12 @@ class GlassLargeTitleController extends ChangeNotifier {
 
   void _attachTitle(Object owner) {
     if (_disposed) return;
-    final wasAttached = _attachedTitles.isNotEmpty;
-    _attachedTitles.add(owner);
-    if (!wasAttached) _notifyAttachmentListeners();
+    if (attachLargeTitle(this, owner)) _notifyAttachmentListeners();
   }
 
   void _detachTitle(Object owner) {
     if (_disposed) return;
-    if (!_attachedTitles.remove(owner)) return;
-    if (_attachedTitles.isEmpty) _notifyAttachmentListeners();
+    if (detachLargeTitle(this, owner)) _notifyAttachmentListeners();
   }
 
   // Both mutable — overridden by self-measurement from GlassLargeTitle.
@@ -166,7 +160,8 @@ class GlassLargeTitleController extends ChangeNotifier {
   /// Called automatically by [GlassLargeTitle] after first layout. You do not
   /// normally need to call this yourself.
   void reportMeasuredHeight(double height) {
-    if (height > 0 && height != _collapseTitleHeight) {
+    if (height <= 0) return;
+    if (height != _collapseTitleHeight) {
       _collapseTitleHeight = height;
       _updateState();
     } else if (_scrollController.positions.length == 1) {
@@ -205,7 +200,23 @@ class GlassLargeTitleController extends ChangeNotifier {
   }
 
   void _onPositionAttached(ScrollPosition position) {
+    if (_disposed || _scrollController.positions.length != 1) return;
+    _syncFromSolePosition(position);
+  }
+
+  void _onPositionDetached(ScrollPosition position) {
     if (_disposed) return;
+    // ScrollController.detach invokes onDetach BEFORE removing `position`
+    // from `positions`, so a 2 -> 1 transition observes 2 positions here.
+    final remaining = [
+      for (final p in _scrollController.positions)
+        if (!identical(p, position)) p,
+    ];
+    if (remaining.length != 1) return;
+    _syncFromSolePosition(remaining.single);
+  }
+
+  void _syncFromSolePosition(ScrollPosition position) {
     final offset = position.hasPixels
         ? position.pixels
         : _scrollController.initialScrollOffset;
@@ -214,17 +225,10 @@ class GlassLargeTitleController extends ChangeNotifier {
     final newSearchProgress = _searchBarHeight > 0
         ? (searchOffset / _searchBarHeight).clamp(0.0, 1.0)
         : 0.0;
-    final wasInlineVisible = isLargeTitleInlineVisible(this, _collapseProgress);
-    final nextInlineVisible =
-        resetLargeTitleInlineVisible(this, newTitleProgress);
-    final changed = newTitleProgress != _collapseProgress ||
-        newSearchProgress != _searchBarCollapseProgress ||
-        offset != _rawScrollOffset ||
-        nextInlineVisible != wasInlineVisible;
+    resetLargeTitleInlineVisible(this, newTitleProgress);
     _rawScrollOffset = offset;
     _collapseProgress = newTitleProgress;
     _searchBarCollapseProgress = newSearchProgress;
-    if (!changed) return;
     bumpLargeTitleResetEpoch(this);
     _notifyAttachmentListeners();
     final phase = SchedulerBinding.instance.schedulerPhase;
@@ -235,27 +239,6 @@ class GlassLargeTitleController extends ChangeNotifier {
       });
     } else {
       notifyListeners();
-    }
-  }
-
-  void _onPositionDetached(ScrollPosition position) {
-    if (_disposed) return;
-    // ScrollController.detach invokes onDetach BEFORE removing `position`
-    // from `positions`, so a 2 -> 1 transition observes 2 positions here.
-    final remaining = _scrollController.positions
-        .where((p) => !identical(p, position))
-        .toList(growable: false);
-    if (remaining.length != 1) return;
-    final phase = SchedulerBinding.instance.schedulerPhase;
-    if (phase == SchedulerPhase.persistentCallbacks ||
-        phase == SchedulerPhase.midFrameMicrotasks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!_disposed && _scrollController.positions.length == 1) {
-          _updateState();
-        }
-      });
-    } else {
-      _updateStateForPosition(remaining.single);
     }
   }
 
@@ -302,7 +285,6 @@ class GlassLargeTitleController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    _attachedTitles.clear();
     disposeLargeTitleHandoverState(this);
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
@@ -434,6 +416,9 @@ class GlassLargeTitle extends StatefulWidget {
   ///
   /// Accepts any [EdgeInsetsGeometry] — pass [EdgeInsetsDirectional] for
   /// correct RTL mirroring (e.g. `EdgeInsetsDirectional.only(start: 32)`).
+  /// Horizontal safe-area insets from [MediaQuery.paddingOf] (such as
+  /// landscape notch or Dynamic Island margins) are added automatically on top
+  /// of this value.
   ///
   /// Defaults to `EdgeInsetsDirectional.fromSTEB(24, 0, 24, 8)`, matching
   /// the iOS 26 large-title insets (start=24, end=24, bottom=8).
@@ -442,7 +427,8 @@ class GlassLargeTitle extends StatefulWidget {
   /// Padding around the search bar, when [searchBar] is provided.
   ///
   /// Accepts any [EdgeInsetsGeometry] — pass [EdgeInsetsDirectional] for
-  /// correct RTL mirroring.
+  /// correct RTL mirroring. Horizontal safe-area insets from
+  /// [MediaQuery.paddingOf] are added automatically on top of this value.
   ///
   /// Defaults to `EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 4)`,
   /// matching iOS 26's search bar insets under a large title.
@@ -540,11 +526,9 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
         widget.controller,
         widget.controller.collapseProgress,
       );
-      if (next != _inlineVisible) {
-        _inlineVisible = next;
-        _handoverFade.stop();
-        _handoverFade.value = next ? 0.0 : 1.0;
-      }
+      _inlineVisible = next;
+      _handoverFade.stop();
+      _handoverFade.value = next ? 0.0 : 1.0;
       _scheduleMeasure();
     }
     if (oldWidget.fontSize != widget.fontSize ||
@@ -593,9 +577,13 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
       widget.controller,
       widget.controller.collapseProgress,
     );
-    if (next != _inlineVisible) {
+    if (resetChanged) {
       _inlineVisible = next;
-      if (_bar != null || resetChanged) {
+      _handoverFade.stop();
+      _handoverFade.value = next ? 0.0 : 1.0;
+    } else if (next != _inlineVisible) {
+      _inlineVisible = next;
+      if (_bar != null) {
         _handoverFade.stop();
         _handoverFade.value = next ? 0.0 : 1.0;
       } else {
@@ -827,7 +815,8 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
                         // bar title starts to fade in, the bar's title is the one
                         // read, so a screen reader neither reads the title twice
                         // nor stops on it after it has faded out behind the bar.
-                        child: ExcludeSemantics(
+                        child: _LargeTitleSemanticsGate(
+                          controller: widget.controller,
                           excluding: isLargeTitleInlineVisible(
                             widget.controller,
                             progress,
@@ -886,5 +875,85 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
         ),
       ),
     );
+  }
+}
+
+/// Keeps the large title's heading semantics synchronously complementary to
+/// [GlassAppBar]'s inline title gate across sole-position attach/detach resets
+/// that happen during `finalizeTree` (before `flushSemantics`).
+class _LargeTitleSemanticsGate extends SingleChildRenderObjectWidget {
+  const _LargeTitleSemanticsGate({
+    required this.controller,
+    required this.excluding,
+    super.child,
+  });
+
+  final GlassLargeTitleController controller;
+  final bool excluding;
+
+  @override
+  _RenderLargeTitleSemanticsGate createRenderObject(BuildContext context) =>
+      _RenderLargeTitleSemanticsGate(
+        controller: controller,
+        excluding: excluding,
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderLargeTitleSemanticsGate renderObject,
+  ) {
+    renderObject
+      ..controller = controller
+      ..excluding = excluding;
+  }
+}
+
+class _RenderLargeTitleSemanticsGate extends RenderProxyBox {
+  _RenderLargeTitleSemanticsGate({
+    required GlassLargeTitleController controller,
+    required bool excluding,
+  })  : _controller = controller,
+        _excluding = excluding;
+
+  GlassLargeTitleController _controller;
+  bool _excluding;
+
+  set controller(GlassLargeTitleController value) {
+    if (identical(_controller, value)) return;
+    if (attached) {
+      removeLargeTitleAttachmentListener(_controller, markNeedsSemanticsUpdate);
+    }
+    _controller = value;
+    if (attached) {
+      addLargeTitleAttachmentListener(_controller, markNeedsSemanticsUpdate);
+    }
+    markNeedsSemanticsUpdate();
+  }
+
+  set excluding(bool value) {
+    if (_excluding == value) return;
+    _excluding = value;
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    addLargeTitleAttachmentListener(_controller, markNeedsSemanticsUpdate);
+  }
+
+  @override
+  void detach() {
+    removeLargeTitleAttachmentListener(_controller, markNeedsSemanticsUpdate);
+    super.detach();
+  }
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) {
+    if (isLargeTitleInlineVisible(_controller, _controller.collapseProgress)) {
+      return;
+    }
+    super.visitChildrenForSemantics(visitor);
   }
 }

@@ -86,9 +86,9 @@ class VerticalBarBackground extends StatelessWidget {
                   : ListenableBuilder(
                       listenable: controller,
                       builder: (context, _) => row(
-                        controller.isSearchPresented
-                            ? 1.0
-                            : controller.collapseProgress,
+                        VerticalBarTitleRow.effectiveCollapseProgress(
+                          controller,
+                        ),
                       ),
                     ),
             ),

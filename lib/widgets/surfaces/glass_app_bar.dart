@@ -4,7 +4,6 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/scheduler.dart';
 
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -868,11 +867,9 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
         widget.controller,
         widget.controller.collapseProgress,
       );
-      if (next != _visible) {
-        _visible = next;
-        _anim.stop();
-        _anim.value = next ? 1.0 : 0.0;
-      }
+      _visible = next;
+      _anim.stop();
+      _anim.value = next ? 1.0 : 0.0;
     }
   }
 
@@ -887,22 +884,11 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
   void _onAttachmentChanged() {
     if (!mounted) return;
     if (widget.controller.showInlineTitleWhenDetached &&
-        !widget.controller.hasAttachedTitle &&
+        !hasLargeTitleAttached(widget.controller) &&
         _anim.isAnimating) {
       // Stop the spring ticker immediately so it never ticks invisibly while
       // the detached override is showing the inline title at full opacity.
       _anim.stop();
-      final phase = SchedulerBinding.instance.schedulerPhase;
-      if (phase == SchedulerPhase.persistentCallbacks ||
-          phase == SchedulerPhase.midFrameMicrotasks) {
-        SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_anim.isAnimating) {
-            _anim.value = _visible ? 1.0 : 0.0;
-          }
-        });
-      } else {
-        _anim.value = _visible ? 1.0 : 0.0;
-      }
     }
   }
 
@@ -912,6 +898,17 @@ class _LargeTitleInlineRevealState extends State<_LargeTitleInlineReveal>
       widget.controller.collapseProgress,
     );
     final currentEpoch = largeTitleResetEpoch(widget.controller);
+    if (widget.controller.showInlineTitleWhenDetached &&
+        !hasLargeTitleAttached(widget.controller)) {
+      final wasAnimating = _anim.isAnimating;
+      if (wasAnimating) _anim.stop();
+      final changed =
+          currentEpoch != _seenResetEpoch || next != _visible || wasAnimating;
+      _seenResetEpoch = currentEpoch;
+      _visible = next;
+      if (changed && mounted) setState(() {});
+      return;
+    }
     if (currentEpoch != _seenResetEpoch) {
       _seenResetEpoch = currentEpoch;
       _visible = next;
@@ -1136,7 +1133,8 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
   }
 
   bool get _isDetached =>
-      _controller.showInlineTitleWhenDetached && !_controller.hasAttachedTitle;
+      _controller.showInlineTitleWhenDetached &&
+      !hasLargeTitleAttached(_controller);
 
   bool get _hasPendingReset =>
       largeTitleResetEpoch(_controller) != _syncedResetEpoch;
@@ -1173,6 +1171,10 @@ class _RenderLargeTitleInlineGate extends RenderProxyBox {
 
   @override
   bool get alwaysNeedsCompositing => _needsEffectLayers;
+
+  @override
+  bool paintsChild(RenderObject child) =>
+      _isDetached || (_effectiveOpacity * 255.0).round().clamp(0, 255) > 0;
 
   @override
   void paint(PaintingContext context, Offset offset) {

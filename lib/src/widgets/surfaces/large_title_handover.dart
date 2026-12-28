@@ -106,14 +106,45 @@ bool resetLargeTitleInlineVisible(Object controller, double progress) {
   return next;
 }
 
+/// Internal per-controller set of currently mounted [GlassLargeTitle] state
+/// objects so [GlassLargeTitleController] does not expose internal attachment
+/// queries on the frozen 1.x public API.
+final Expando<Set<Object>> _attachedTitlesState =
+    Expando<Set<Object>>('largeTitleAttachedTitles');
+
+/// Returns whether at least one [GlassLargeTitle] is currently mounted for
+/// [controller].
+bool hasLargeTitleAttached(Object controller) =>
+    _attachedTitlesState[controller]?.isNotEmpty ?? false;
+
+/// Registers [owner] as an attached [GlassLargeTitle] for [controller].
+///
+/// Returns `true` when attachment transitioned from none (`0`) to at least one.
+bool attachLargeTitle(Object controller, Object owner) {
+  final titles = _attachedTitlesState[controller] ??= <Object>{};
+  final wasAttached = titles.isNotEmpty;
+  titles.add(owner);
+  return !wasAttached;
+}
+
+/// Unregisters [owner] as an attached [GlassLargeTitle] for [controller].
+///
+/// Returns `true` when attachment transitioned to none (`0`).
+bool detachLargeTitle(Object controller, Object owner) {
+  final titles = _attachedTitlesState[controller];
+  if (titles == null || !titles.remove(owner)) return false;
+  return titles.isEmpty;
+}
+
 /// Internal per-controller synchronous attachment/reset listeners used by
-/// [GlassAppBar] so [GlassLargeTitleController] does not expose internal
-/// coordination hooks on the frozen 1.x public API.
+/// [GlassAppBar] and [VerticalBarTitleRow] so [GlassLargeTitleController] does
+/// not expose internal coordination hooks on the frozen 1.x public API.
 final Expando<List<VoidCallback>> _attachmentListenersState =
     Expando<List<VoidCallback>>('largeTitleAttachmentListeners');
 
-/// Internal monotonic counter incremented whenever a fresh [ScrollPosition]
-/// attaches and resets [GlassLargeTitleController.collapseProgress].
+/// Internal monotonic counter incremented whenever a sole [ScrollPosition]
+/// attaches or remains after a multi-position detach and snaps
+/// [GlassLargeTitleController.collapseProgress].
 final Expando<int> _resetEpochState = Expando<int>('largeTitleResetEpoch');
 
 /// Registers a synchronous attachment/reset listener for [controller].
@@ -154,6 +185,7 @@ int bumpLargeTitleResetEpoch(Object controller) {
 /// Releases all internal handover state associated with [controller].
 void disposeLargeTitleHandoverState(Object controller) {
   _inlineVisibleState[controller] = null;
+  _attachedTitlesState[controller] = null;
   _attachmentListenersState[controller] = null;
   _resetEpochState[controller] = null;
 }
