@@ -27,9 +27,8 @@ import '../../utils/accessibility_config.dart' as glass_config;
 // `AccessibilityFeatures.reduceMotion` directly when no scope is in the tree.
 // However, live rebuilds when iOS or macOS toggles
 // `AccessibilityFeatures.reduceMotion` without also toggling
-// [MediaQueryData.disableAnimations] require [GlassAccessibilityScope] (or
-// `LiquidGlassWidgets.wrap`) in the widget tree so its
-// [WidgetsBindingObserver] can notify descendants.
+// [MediaQueryData.disableAnimations] require [GlassAccessibilityScope] in the
+// widget tree so its [WidgetsBindingObserver] can notify descendants.
 //
 // ## Why add GlassAccessibilityScope at all?
 //
@@ -119,8 +118,7 @@ class GlassAccessibilityData {
   ///
   /// Note: live rebuilds on iOS/macOS when `AccessibilityFeatures.reduceMotion`
   /// toggles without toggling [MediaQueryData.disableAnimations] require
-  /// [GlassAccessibilityScope] (or `LiquidGlassWidgets.wrap`) in the widget
-  /// tree.
+  /// [GlassAccessibilityScope] in the widget tree.
   static GlassAccessibilityData of(BuildContext context) {
     // 1. Prefer an explicit scope — allows overrides and avoids duplicate
     // MediaQuery lookups in subtrees that do add the scope.
@@ -167,8 +165,8 @@ class GlassAccessibilityData {
 /// glass widgets below it in the widget tree.
 ///
 /// Live rebuilds on iOS/macOS `AccessibilityFeatures.reduceMotion`-only
-/// toggles require [GlassAccessibilityScope] (or `LiquidGlassWidgets.wrap`) in
-/// the widget tree. See the file-level documentation for full usage details.
+/// toggles require [GlassAccessibilityScope] in the widget tree. See the
+/// file-level documentation for full usage details.
 class GlassAccessibilityScope extends StatefulWidget {
   /// Creates a [GlassAccessibilityScope].
   ///

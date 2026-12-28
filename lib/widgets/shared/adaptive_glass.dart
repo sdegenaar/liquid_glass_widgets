@@ -6,11 +6,12 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/widgets/shared/impeller_override.dart';
 import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import 'package:flutter/foundation.dart'
-    show kIsWeb, defaultTargetPlatform, TargetPlatform, visibleForTesting;
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
@@ -128,7 +129,7 @@ class AdaptiveGlass extends StatelessWidget {
   /// false when using Skia or web renderers.
   ///
   /// This is the same check used internally by liquid_glass_renderer.
-  static bool get _canUseImpeller => ui.ImageFilter.isShaderFilterSupported;
+  static bool get _canUseImpeller => isImpellerShaderFilterSupported;
 
   /// Static helper to render glass in a grouped context without creating a new layer.
   /// This is the adaptive replacement for [LiquidGlass.withOwnLayer].
@@ -200,18 +201,7 @@ class AdaptiveGlass extends StatelessWidget {
     );
   }
 
-  /// Resolves the [LiquidGlassSettings] passed to [LiquidGlass.withOwnLayer]
-  /// (and used as the base before visibility scaling on lower tiers) for a
-  /// given [settings], [useOwnLayer], and ancestor [inherited] layer.
-  ///
-  /// When [useOwnLayer] is `false` (for example in [AdaptiveGlass.grouped])
-  /// and [settings] does not explicitly override [GlassBodyMode] or specify a
-  /// non-transparent [LiquidGlassSettings.glassColor], the ancestor
-  /// [InheritedLiquidGlass.settings] take precedence even when the widget
-  /// falls back to its own layer (such as inside a [GlassIsolationScope] or
-  /// without an ancestor layer).
-  @visibleForTesting
-  static LiquidGlassSettings resolveOwnLayerSettingsForTest({
+  static LiquidGlassSettings _resolveOwnLayerSettings({
     required LiquidGlassSettings settings,
     required bool useOwnLayer,
     InheritedLiquidGlass? inherited,
@@ -251,7 +241,7 @@ class AdaptiveGlass extends StatelessWidget {
     // the caller has intentionally requested a different body mode —
     // otherwise GlassBodyMode.clear tintColor requests are silently
     // discarded and the capsule stays neutral grey.
-    final resolvedSettings = resolveOwnLayerSettingsForTest(
+    final resolvedSettings = _resolveOwnLayerSettings(
       settings: settings,
       useOwnLayer: useOwnLayer,
       inherited: inherited,
