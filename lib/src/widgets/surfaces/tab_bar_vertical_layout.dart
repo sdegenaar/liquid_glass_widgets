@@ -342,10 +342,10 @@ class _TabBarVerticalLayoutState extends State<TabBarVerticalLayout>
   }
 
   void _closeSearch() {
-    final config = widget.searchConfig!;
+    final config = widget.searchConfig;
     FocusManager.instance.primaryFocus?.unfocus();
-    config.onSearchToggle(false);
-    config.onCancelTap?.call();
+    config?.onSearchToggle(false);
+    config?.onCancelTap?.call();
   }
 
   /// The capsule of tabs, which comes alive under a finger.

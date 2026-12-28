@@ -1280,8 +1280,11 @@ class SearchPillState extends State<SearchPill> {
               ),
               IgnorePointer(
                 child: ExcludeFocus(
-                  excluding: !widget.isActive,
+                  excluding:
+                      !(widget.isActive && widget.config.expandWhenActive),
                   child: ExcludeSemantics(
+                    excluding:
+                        !(widget.isActive && widget.config.expandWhenActive),
                     child: Opacity(
                       opacity: 0,
                       child: _buildExpanded(iconColor, micColor),
