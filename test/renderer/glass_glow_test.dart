@@ -872,5 +872,89 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'multi-touch pointer release preserves second active pointer and ignores disabled-start pointers',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(true);
+        addTearDown(enabled.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: enabled,
+                builder: (_, isEnabled, __) => GlassGlow(
+                  enabled: isEnabled,
+                  child: const ColoredBox(
+                    color: Colors.transparent,
+                    child: SizedBox(width: 120, height: 120),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final layerState =
+            tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+        final center = tester.getCenter(find.byType(GlassGlow));
+
+        // 1. Multi-touch while enabled: releasing pointer 1 keeps pointer 2 active.
+        final p1 = await tester.startGesture(center, pointer: 1);
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        final p2 = await tester.startGesture(
+          center + const Offset(10, 0),
+          pointer: 2,
+        );
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p1.up();
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p2.moveBy(const Offset(20, 0));
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p2.up();
+        await tester.pumpAndSettle();
+        expect(layerState.dragging, isFalse);
+
+        // 2. Pointer started while disabled must not kill a later enabled pointer.
+        enabled.value = false;
+        await tester.pump();
+
+        final disabledPtr = await tester.startGesture(center, pointer: 3);
+        await tester.pump();
+        expect(layerState.dragging, isFalse);
+
+        enabled.value = true;
+        await tester.pump();
+
+        final activePtr = await tester.startGesture(
+          center + const Offset(10, 0),
+          pointer: 4,
+        );
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await disabledPtr.up();
+        await tester.pump();
+        expect(
+          layerState.dragging,
+          isTrue,
+          reason:
+              'Releasing a pointer started while disabled must not remove an active pointer touch',
+        );
+
+        await activePtr.up();
+        await tester.pumpAndSettle();
+        expect(layerState.dragging, isFalse);
+      },
+    );
   });
 }
