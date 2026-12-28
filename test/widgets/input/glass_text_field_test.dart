@@ -2,6 +2,8 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart'
+    show GlassGlowLayer, GlassGlowLayerState;
 
 import '../../shared/test_helpers.dart';
 
@@ -1251,4 +1253,219 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('GlassTextField disabled guards and controller-less onLineCountChanged',
+      () {
+    testWidgets(
+      'disabled field ignores suffix tap, press scale, and glow',
+      (tester) async {
+        var suffixTapped = false;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: GlassTextField(
+                  enabled: false,
+                  pressScale: 1.05,
+                  suffixIcon: const Icon(CupertinoIcons.clear),
+                  suffixSemanticLabel: 'Clear',
+                  onSuffixTap: () => suffixTapped = true,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final glow = tester.widget<GlassGlow>(find.byType(GlassGlow));
+        expect(glow.enabled, isFalse);
+
+        final gesture = await tester
+            .startGesture(tester.getCenter(find.byType(GlassTextField)));
+        await tester.pump();
+        expect(
+          tester.widget<AnimatedScale>(find.byType(AnimatedScale)).scale,
+          1.0,
+        );
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byIcon(CupertinoIcons.clear),
+            warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(suffixTapped, isFalse);
+      },
+    );
+
+    testWidgets(
+      'onLineCountChanged reports line count changes when controller is null',
+      (tester) async {
+        final lineCounts = <int>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: GlassTextField(
+                  maxLines: null,
+                  minLines: 1,
+                  onLineCountChanged: lineCounts.add,
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts, isNotEmpty);
+        expect(lineCounts.last, 1);
+
+        await tester.enterText(
+          find.byType(CupertinoTextField),
+          'line one\nline two\nline three',
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts.last, greaterThan(1));
+
+        await tester.enterText(find.byType(CupertinoTextField), 'single');
+        await tester.pumpAndSettle();
+        expect(lineCounts.last, 1);
+      },
+    );
+
+    testWidgets(
+      'late-attached onLineCountChanged fires with actual line count after typing while callback was null',
+      (tester) async {
+        final attachCallback = ValueNotifier<bool>(false);
+        addTearDown(attachCallback.dispose);
+        final lineCounts = <int>[];
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: attachCallback,
+                  builder: (_, attached, __) => GlassTextField(
+                    maxLines: null,
+                    minLines: 1,
+                    onLineCountChanged: attached ? lineCounts.add : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Type multi-line text while onLineCountChanged is null.
+        await tester.enterText(
+          find.byType(CupertinoTextField),
+          'line one\nline two\nline three',
+        );
+        await tester.pumpAndSettle();
+        expect(lineCounts, isEmpty);
+
+        // Attach onLineCountChanged on rebuild — must measure and fire.
+        attachCallback.value = true;
+        await tester.pumpAndSettle();
+        expect(
+          lineCounts,
+          isNotEmpty,
+          reason:
+              'Attaching onLineCountChanged after typing while null must report the current line count',
+        );
+        expect(lineCounts.last, greaterThan(1));
+      },
+    );
+
+    testWidgets(
+      'toggling enabled preserves stateful bottom and suffixIcon child State and clears glow',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(true);
+        addTearDown(enabled.dispose);
+        var suffixMounts = 0;
+        var bottomMounts = 0;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: AdaptiveLiquidGlassLayer(
+              settings: defaultTestGlassSettings,
+              child: SizedBox(
+                width: 300,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => GlassTextField(
+                    enabled: isEnabled,
+                    suffixIcon: _StatefulMountTracker(
+                      onInit: () => suffixMounts++,
+                      child: const Icon(CupertinoIcons.clear),
+                    ),
+                    bottom: _StatefulMountTracker(
+                      onInit: () => bottomMounts++,
+                      child: const SizedBox(height: 24, child: Text('Footer')),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        final glowLayerState =
+            tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+        final gesture = await tester
+            .startGesture(tester.getCenter(find.byType(GlassTextField)));
+        await tester.pump();
+        expect(glowLayerState.dragging, isTrue);
+
+        enabled.value = false;
+        await tester.pumpAndSettle();
+        expect(glowLayerState.dragging, isFalse);
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        enabled.value = true;
+        await tester.pumpAndSettle();
+        expect(suffixMounts, 1);
+        expect(bottomMounts, 1);
+
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+      },
+    );
+  });
+}
+
+class _StatefulMountTracker extends StatefulWidget {
+  const _StatefulMountTracker({
+    required this.onInit,
+    required this.child,
+  });
+
+  final VoidCallback onInit;
+  final Widget child;
+
+  @override
+  State<_StatefulMountTracker> createState() => _StatefulMountTrackerState();
+}
+
+class _StatefulMountTrackerState extends State<_StatefulMountTracker> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

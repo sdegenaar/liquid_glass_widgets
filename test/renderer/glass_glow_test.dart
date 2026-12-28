@@ -719,4 +719,242 @@ void main() {
       },
     );
   });
+
+  group('GlassGlow enabled: false guards', () {
+    testWidgets(
+      'GlassGlow(enabled: false) defers hit-testing so sibling behind it receives taps',
+      (tester) async {
+        var behindTapped = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 120,
+                height: 120,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: () => behindTapped++,
+                      child: const SizedBox.expand(),
+                    ),
+                    const GlassGlow(
+                      enabled: false,
+                      hitTestBehavior: HitTestBehavior.opaque,
+                      child: SizedBox.expand(),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.byType(GlassGlow));
+        await tester.pump();
+        expect(
+          behindTapped,
+          1,
+          reason:
+              'Disabled GlassGlow must use HitTestBehavior.deferToChild so it does not absorb hit-tests on siblings behind it',
+        );
+      },
+    );
+
+    testWidgets(
+      'enabling GlassGlow mid-drag (false -> true or true -> false -> true) does not ignite glow',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(false);
+        addTearDown(enabled.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: SizedBox(
+                width: 200,
+                height: 200,
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: enabled,
+                  builder: (_, isEnabled, __) => GlassGlow(
+                    enabled: isEnabled,
+                    glowOnTapOnly: true,
+                    child: Listener(
+                      behavior: HitTestBehavior.opaque,
+                      onPointerDown: (_) {},
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final layerState =
+            tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+        final center = tester.getCenter(find.byType(GlassGlow));
+
+        // 1. Start pointer down while disabled, then re-enable mid-drag.
+        final gesture1 = await tester.startGesture(center);
+        await tester.pump();
+        expect(layerState.dragging, isFalse);
+
+        enabled.value = true;
+        await tester.pump();
+        await gesture1.moveBy(const Offset(5, 0));
+        await tester.pump();
+        expect(
+          layerState.dragging,
+          isFalse,
+          reason:
+              'Re-enabling GlassGlow during an existing pointer move must not ignite glow',
+        );
+
+        await gesture1.up();
+        await tester.pumpAndSettle();
+
+        // 2. Start pointer down while enabled, disable mid-drag, re-enable mid-drag.
+        final gesture2 = await tester.startGesture(center);
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        enabled.value = false;
+        await tester.pump();
+        expect(layerState.dragging, isFalse);
+
+        enabled.value = true;
+        await tester.pump();
+        await gesture2.moveBy(const Offset(5, 0));
+        await tester.pump();
+        expect(
+          layerState.dragging,
+          isFalse,
+          reason:
+              'Disabling and re-enabling mid-drag must not re-ignite glow on move',
+        );
+
+        await gesture2.up();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    testWidgets(
+      'GlassGlow(enabled: false, pulse: 0.8) forwards pulse: 0.0 to GlassGlowLayer',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(false);
+        addTearDown(enabled.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: ValueListenableBuilder<bool>(
+              valueListenable: enabled,
+              builder: (_, isEnabled, __) => GlassGlow(
+                enabled: isEnabled,
+                pulse: 0.8,
+                child: const SizedBox(width: 100, height: 100),
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          tester.widget<GlassGlowLayer>(find.byType(GlassGlowLayer)).pulse,
+          0.0,
+        );
+
+        enabled.value = true;
+        await tester.pump();
+        expect(
+          tester.widget<GlassGlowLayer>(find.byType(GlassGlowLayer)).pulse,
+          0.8,
+        );
+      },
+    );
+
+    testWidgets(
+      'multi-touch pointer release preserves second active pointer and ignores disabled-start pointers',
+      (tester) async {
+        final enabled = ValueNotifier<bool>(true);
+        addTearDown(enabled.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Center(
+              child: ValueListenableBuilder<bool>(
+                valueListenable: enabled,
+                builder: (_, isEnabled, __) => GlassGlow(
+                  enabled: isEnabled,
+                  child: const ColoredBox(
+                    color: Colors.transparent,
+                    child: SizedBox(width: 120, height: 120),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final layerState =
+            tester.state<GlassGlowLayerState>(find.byType(GlassGlowLayer));
+        final center = tester.getCenter(find.byType(GlassGlow));
+
+        // 1. Multi-touch while enabled: releasing pointer 1 keeps pointer 2 active.
+        final p1 = await tester.startGesture(center, pointer: 1);
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        final p2 = await tester.startGesture(
+          center + const Offset(10, 0),
+          pointer: 2,
+        );
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p1.up();
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p2.moveBy(const Offset(20, 0));
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await p2.up();
+        await tester.pumpAndSettle();
+        expect(layerState.dragging, isFalse);
+
+        // 2. Pointer started while disabled must not kill a later enabled pointer.
+        enabled.value = false;
+        await tester.pump();
+
+        final disabledPtr = await tester.startGesture(center, pointer: 3);
+        await tester.pump();
+        expect(layerState.dragging, isFalse);
+
+        enabled.value = true;
+        await tester.pump();
+
+        final activePtr = await tester.startGesture(
+          center + const Offset(10, 0),
+          pointer: 4,
+        );
+        await tester.pump();
+        expect(layerState.dragging, isTrue);
+
+        await disabledPtr.up();
+        await tester.pump();
+        expect(
+          layerState.dragging,
+          isTrue,
+          reason:
+              'Releasing a pointer started while disabled must not remove an active pointer touch',
+        );
+
+        await activePtr.up();
+        await tester.pumpAndSettle();
+        expect(layerState.dragging, isFalse);
+      },
+    );
+  });
 }

@@ -617,6 +617,181 @@ void main() {
       expect(closeCount, 1);
       expect(find.text('First'), findsNothing);
     });
+
+    testWidgets('long label truncates without RenderFlex overflow at width 90',
+        (tester) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: const [
+                  SizedBox(
+                    width: 90,
+                    child: GlassPullDownButton(
+                      label: 'Very Long Pull Down Label',
+                      items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  GlassPullDownButton(
+                    label: 'Very Long Explicit Width Label',
+                    buttonWidth: 90,
+                    items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Very Long Pull Down Label'), findsOneWidget);
+      expect(find.text('Very Long Explicit Width Label'), findsOneWidget);
+    });
+
+    testWidgets(
+        'renders inside IntrinsicWidth and unbounded horizontal SingleChildScrollView without crashing',
+        (tester) async {
+      await tester.pumpWidget(
+        const CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IntrinsicWidth(
+                    child: GlassPullDownButton(
+                      key: ValueKey('intrinsic_pd'),
+                      label: 'Intrinsic Options',
+                      items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                    ),
+                  ),
+                  SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        GlassPullDownButton(
+                          key: ValueKey('unbounded_pd'),
+                          label: 'Unbounded Horizontal Scroll Options',
+                          items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      final intrinsicSize =
+          tester.getSize(find.byKey(const ValueKey('intrinsic_pd')));
+      final unboundedSize =
+          tester.getSize(find.byKey(const ValueKey('unbounded_pd')));
+      expect(intrinsicSize.width, greaterThan(100.0));
+      expect(intrinsicSize.height, 44.0);
+      expect(unboundedSize.width, greaterThan(200.0));
+      expect(unboundedSize.height, 44.0);
+    });
+
+    testWidgets(
+        '_RenderBoundedLabelRow supports computeDryLayout without debug assertions',
+        (tester) async {
+      await tester.pumpWidget(
+        const CupertinoApp(
+          home: CupertinoPageScaffold(
+            child: Center(
+              child: GlassPullDownButton(
+                label: 'Dry Layout Options',
+                buttonWidth: 160,
+                items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Locate _RenderBoundedLabelRow as the direct parent of the label Text.
+      final textRo = tester.renderObject<RenderBox>(
+        find.text('Dry Layout Options'),
+      );
+      final rowRo = textRo.parent! as RenderBox;
+
+      final dryCurrent = rowRo.getDryLayout(rowRo.constraints);
+      expect(dryCurrent, equals(rowRo.size));
+
+      final dryLoose = rowRo.getDryLayout(
+        const BoxConstraints(maxWidth: 200, maxHeight: 44),
+      );
+      expect(dryLoose.width, greaterThan(0.0));
+      expect(dryLoose.height, greaterThan(0.0));
+
+      final dryNarrow = rowRo.getDryLayout(
+        const BoxConstraints(maxWidth: 24, maxHeight: 44),
+      );
+      expect(dryNarrow.width, closeTo(20.0, 0.5));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'very narrow labeled pull-down button centers icon cleanly without overflow in LTR and RTL',
+        (tester) async {
+      for (final direction in [TextDirection.ltr, TextDirection.rtl]) {
+        await tester.pumpWidget(
+          CupertinoApp(
+            home: Directionality(
+              textDirection: direction,
+              child: const CupertinoPageScaffold(
+                child: Center(
+                  child: GlassPullDownButton(
+                    key: ValueKey('narrow_pd'),
+                    icon: Icon(CupertinoIcons.ellipsis_circle),
+                    label: 'Long Label',
+                    buttonWidth: 24,
+                    buttonHeight: 44,
+                    items: [GlassMenuItem(title: 'Item', onTap: _noop)],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull, reason: direction.name);
+
+        final buttonRect =
+            tester.getRect(find.byKey(const ValueKey('narrow_pd')));
+        final iconRect =
+            tester.getRect(find.byIcon(CupertinoIcons.ellipsis_circle));
+
+        expect(
+          iconRect.left,
+          greaterThanOrEqualTo(buttonRect.left - 0.1),
+          reason: '${direction.name}: icon must stay within left button bound',
+        );
+        expect(
+          iconRect.right,
+          lessThanOrEqualTo(buttonRect.right + 0.1),
+          reason: '${direction.name}: icon must stay within right button bound',
+        );
+        expect(
+          iconRect.center.dx,
+          closeTo(buttonRect.center.dx, 0.5),
+          reason:
+              '${direction.name}: icon must be centered cleanly when label width is 0',
+        );
+      }
+    });
   });
 }
 

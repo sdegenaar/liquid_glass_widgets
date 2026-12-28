@@ -101,11 +101,11 @@ class GlassGlow extends StatefulWidget {
   /// Only clips the additive glow effect, not the child widget.
   final CustomClipper<Path>? clipper;
 
-  /// Whether the glow is active at all.
+  /// Whether the glow responds to pointer events.
   ///
-  /// When false, the widget renders as a plain passthrough to [child] with
-  /// zero overhead. Useful for disabling glow in specific states without
-  /// restructuring the widget tree.
+  /// When false, pointer events are ignored and any active glow fades out
+  /// while keeping [GlassGlowLayer] and [child] stably mounted so stateful
+  /// descendants are never remounted when toggling [enabled].
   ///
   /// Defaults to true.
   final bool enabled;
@@ -125,7 +125,9 @@ class GlassGlow extends StatefulWidget {
 }
 
 class _GlassGlowState extends State<GlassGlow> {
-  Offset? _initialPointerDown;
+  final GlobalKey<GlassGlowLayerState> _layerKey =
+      GlobalKey<GlassGlowLayerState>();
+  final Map<int, Offset> _activePointers = <int, Offset>{};
   bool _glowSuppressed = false;
 
   // BUG 3 FIX: Reset suppression flag when glowOnTapOnly is toggled off at
@@ -137,28 +139,38 @@ class _GlassGlowState extends State<GlassGlow> {
     if (oldWidget.glowOnTapOnly && !widget.glowOnTapOnly) {
       _glowSuppressed = false;
     }
+    if (oldWidget.enabled && !widget.enabled) {
+      _activePointers.clear();
+      _glowSuppressed = false;
+      _layerKey.currentState?.removeTouch();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Fast-path: no overhead if glow is disabled entirely.
-    if (!widget.enabled) return widget.child;
-
+    // Keep GlassGlowLayer -> Builder -> Listener -> widget.child stably mounted
+    // regardless of widget.enabled (matching LiquidStretch's tree-stability
+    // invariant) so toggling enabled never remounts stateful descendants.
     return GlassGlowLayer(
+      key: _layerKey,
       clipper: widget.clipper,
-      pulse: widget.pulse,
+      pulse: widget.enabled ? widget.pulse : 0.0,
       child: Builder(
         builder: (innerContext) => Listener(
-          behavior: widget.hitTestBehavior,
+          behavior: widget.enabled
+              ? widget.hitTestBehavior
+              : HitTestBehavior.deferToChild,
           onPointerDown: (event) {
-            _initialPointerDown = event.localPosition;
+            if (!widget.enabled) return;
+            _activePointers[event.pointer] = event.localPosition;
             _glowSuppressed = false;
             _handlePointer(innerContext, event);
           },
           onPointerMove: (event) {
+            final downPos = _activePointers[event.pointer];
+            if (!widget.enabled || downPos == null) return;
             if (widget.glowOnTapOnly && !_glowSuppressed) {
-              final delta =
-                  event.localPosition - (_initialPointerDown ?? Offset.zero);
+              final delta = event.localPosition - downPos;
               if (delta.distance > 10.0) {
                 _glowSuppressed = true;
                 _removeTouch(innerContext);
@@ -167,8 +179,16 @@ class _GlassGlowState extends State<GlassGlow> {
             }
             if (!_glowSuppressed) _handlePointer(innerContext, event);
           },
-          onPointerUp: (event) => _removeTouch(innerContext),
-          onPointerCancel: (event) => _removeTouch(innerContext),
+          onPointerUp: (event) {
+            if (_activePointers.remove(event.pointer) == null) return;
+            if (_activePointers.isNotEmpty || !widget.enabled) return;
+            _removeTouch(innerContext);
+          },
+          onPointerCancel: (event) {
+            if (_activePointers.remove(event.pointer) == null) return;
+            if (_activePointers.isNotEmpty || !widget.enabled) return;
+            _removeTouch(innerContext);
+          },
           child: widget.child,
         ),
       ),

@@ -265,5 +265,126 @@ void main() {
       expect(find.byIcon(CupertinoIcons.xmark_circle_fill), findsOneWidget);
       expect(find.byIcon(CupertinoIcons.xmark), findsNothing);
     });
+
+    testWidgets('disabled search bar blocks clear action and keeps text',
+        (tester) async {
+      final controller = TextEditingController(text: 'locked query');
+      addTearDown(controller.dispose);
+      var changedCalls = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: AdaptiveLiquidGlassLayer(
+                settings: defaultTestGlassSettings,
+                child: GlassSearchBar(
+                  controller: controller,
+                  enabled: false,
+                  onChanged: (_) => changedCalls++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(CupertinoIcons.clear_circled_solid), findsNothing);
+      final field = tester.widget<GlassTextField>(find.byType(GlassTextField));
+      expect(field.onSuffixTap, isNull);
+
+      // Tapping the right edge where the clear button would sit must not clear.
+      final fieldRect = tester.getRect(find.byType(GlassTextField));
+      await tester.tapAt(Offset(fieldRect.right - 16, fieldRect.center.dy));
+      await tester.pumpAndSettle();
+
+      expect(controller.text, equals('locked query'));
+      expect(changedCalls, equals(0));
+    });
+
+    testWidgets('readOnly search bar blocks clear action and keeps text',
+        (tester) async {
+      final controller = TextEditingController(text: 'readonly query');
+      addTearDown(controller.dispose);
+      var changedCalls = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: AdaptiveLiquidGlassLayer(
+                settings: defaultTestGlassSettings,
+                child: GlassSearchBar(
+                  controller: controller,
+                  readOnly: true,
+                  onChanged: (_) => changedCalls++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byIcon(CupertinoIcons.clear_circled_solid), findsNothing);
+      final field = tester.widget<GlassTextField>(find.byType(GlassTextField));
+      expect(field.onSuffixTap, isNull);
+
+      final fieldRect = tester.getRect(find.byType(GlassTextField));
+      await tester.tapAt(Offset(fieldRect.right - 16, fieldRect.center.dy));
+      await tester.pumpAndSettle();
+
+      expect(controller.text, equals('readonly query'));
+      expect(changedCalls, equals(0));
+    });
+
+    testWidgets(
+        'readOnly search bar cancel button unfocuses and fires onCancel without clearing text',
+        (tester) async {
+      final controller = TextEditingController(text: 'readonly query');
+      final focusNode = FocusNode();
+      addTearDown(controller.dispose);
+      addTearDown(focusNode.dispose);
+      var cancelCalls = 0;
+      var changedCalls = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: Center(
+            child: SizedBox(
+              width: 300,
+              child: AdaptiveLiquidGlassLayer(
+                settings: defaultTestGlassSettings,
+                child: GlassSearchBar(
+                  controller: controller,
+                  focusNode: focusNode,
+                  readOnly: true,
+                  showsCancelButton: true,
+                  cancelButtonAlwaysVisible: true,
+                  onCancel: () => cancelCalls++,
+                  onChanged: (_) => changedCalls++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      focusNode.requestFocus();
+      await tester.pumpAndSettle();
+      expect(focusNode.hasFocus, isTrue);
+
+      await tester.tap(find.byIcon(CupertinoIcons.xmark));
+      await tester.pumpAndSettle();
+
+      expect(focusNode.hasFocus, isFalse);
+      expect(cancelCalls, equals(1));
+      expect(changedCalls, equals(0));
+      expect(controller.text, equals('readonly query'));
+    });
   });
 }

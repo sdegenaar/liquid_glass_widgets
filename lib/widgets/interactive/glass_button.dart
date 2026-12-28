@@ -1124,9 +1124,15 @@ class _GlassButtonState extends State<GlassButton>
     // In glass mode, dim interior content rather than wrapping AdaptiveGlass in
     // an ancestor Opacity saveLayer — on Impeller Metal, a fractional Opacity
     // saveLayer isolates the backdrop and causes the glass shader to disappear.
-    final contentWidget = (!isSolid && !widget.enabled)
-        ? Opacity(opacity: 0.5, child: rawContentWidget)
-        : rawContentWidget;
+    // Use GlassControlledOpacity so the node stays stably mounted at opacity
+    // 1.0 (preserving child State across enabled toggles) while keeping
+    // alwaysNeedsCompositing == false and avoiding an unnecessary OpacityLayer.
+    final contentWidget = isSolid
+        ? rawContentWidget
+        : GlassControlledOpacity(
+            opacity: widget.enabled ? 1.0 : 0.5,
+            child: rawContentWidget,
+          );
 
     // 2. Build the inner content (Ambient base + Glow/Solid + Icon/Child)
     //
@@ -1281,6 +1287,7 @@ class _GlassButtonState extends State<GlassButton>
       // GlassGlowLayer.paint(), leaving the Impeller shader and its texture
       // headroom completely untouched.
       final glowContent = GlassGlow(
+        enabled: widget.enabled,
         clipper: ShapeBorderClipper(shape: widget.shape),
         glowColor: effectiveGlowColor,
         glowRadius: effectiveGlowRadius,
@@ -1408,6 +1415,7 @@ class _GlassButtonState extends State<GlassButton>
     }
 
     final stretchContent = LiquidStretch(
+      enabled: widget.enabled,
       // A fixed factor when one is given; otherwise the native sizing.
       interactionScale: effectiveInteractionScale ?? 1.0,
       pressGrowth: effectiveInteractionScale == null
@@ -1435,12 +1443,16 @@ class _GlassButtonState extends State<GlassButton>
     // Apply group opacity when disabled in solid mode (no backdrop shader).
     // Glass mode dims interior content inside AdaptiveGlass above so Impeller's
     // glass shader never renders beneath a fractional Opacity saveLayer.
-    final innerWidget = (widget.enabled || !isSolid)
-        ? stretchWidget
-        : Opacity(
-            opacity: 0.5,
+    // Use GlassControlledOpacity so the node stays stably mounted at opacity
+    // 1.0 (preserving child State across enabled toggles) while keeping
+    // alwaysNeedsCompositing == false so skipBoundary and
+    // opensRenderPassBelow() remain intact.
+    final innerWidget = isSolid
+        ? GlassControlledOpacity(
+            opacity: widget.enabled ? 1.0 : 0.5,
             child: stretchWidget,
-          );
+          )
+        : stretchWidget;
 
     // ---------------------------------------------------------------------------
     // GlassFocusRegion abstracts the focus ring painting and keyboard intent
