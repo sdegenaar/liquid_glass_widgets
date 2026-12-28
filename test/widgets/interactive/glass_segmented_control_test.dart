@@ -3,12 +3,14 @@ import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/renderer/glass_backdrop_group_boundary.dart';
 import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart';
 import 'package:liquid_glass_widgets/src/widgets/interactive/scrollable_segment_content.dart';
 import 'package:liquid_glass_widgets/src/widgets/interactive/segmented_control_internal.dart';
+import 'package:liquid_glass_widgets/src/widgets/surfaces/lens_content_warp.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
 
 import '../../shared/test_helpers.dart';
@@ -2729,5 +2731,989 @@ void main() {
       expect(settled.exactWidth!, closeTo(initialWidth, 1.0));
       expect(settled.thickness, closeTo(0.0, 0.01));
     });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Unselected state (GlassSegmentedControl.noSelection == -1)
+  // ──────────────────────────────────────────────────────────────────────────
+  group('GlassSegmentedControl.noSelection (unselected state)', () {
+    test('noSelection sentinel and constructor bounds assertions', () {
+      expect(GlassSegmentedControl.noSelection, equals(-1));
+
+      // Fixed constructor accepts noSelection (-1).
+      final fixed = GlassSegmentedControl(
+        segments: const [
+          GlassSegment(label: 'One'),
+          GlassSegment(label: 'Two'),
+        ],
+        selectedIndex: GlassSegmentedControl.noSelection,
+        onSegmentSelected: (_) {},
+      );
+      expect(fixed.selectedIndex, equals(-1));
+
+      // Fixed constructor rejects values below noSelection and >= length.
+      expect(
+        () => GlassSegmentedControl(
+          segments: const [
+            GlassSegment(label: 'One'),
+            GlassSegment(label: 'Two'),
+          ],
+          selectedIndex: -2,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassSegmentedControl(
+          segments: const [
+            GlassSegment(label: 'One'),
+            GlassSegment(label: 'Two'),
+          ],
+          selectedIndex: 2,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+
+      // Scrollable constructor accepts noSelection (-1) including 1 segment.
+      final scrollable = GlassSegmentedControl.scrollable(
+        segments: const [GlassSegment(label: 'Only')],
+        selectedIndex: GlassSegmentedControl.noSelection,
+        onSegmentSelected: (_) {},
+      );
+      expect(scrollable.selectedIndex, equals(-1));
+
+      // Scrollable constructor rejects values below noSelection and >= length.
+      expect(
+        () => GlassSegmentedControl.scrollable(
+          segments: const [GlassSegment(label: 'Only')],
+          selectedIndex: -2,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+      expect(
+        () => GlassSegmentedControl.scrollable(
+          segments: const [GlassSegment(label: 'Only')],
+          selectedIndex: 1,
+          onSegmentSelected: (_) {},
+        ),
+        throwsAssertionError,
+      );
+    });
+
+    testWidgets(
+      'fixed mode: renders no indicator pill, uses unselected styling, and selects index 0 or others on tap',
+      (tester) async {
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+
+        for (final nativeLens in [false, true]) {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          int selected = GlassSegmentedControl.noSelection;
+          final tapped = <int>[];
+          late StateSetter outerSetState;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 300,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return GlassSegmentedControl(
+                      quality: nativeLens
+                          ? GlassQuality.premium
+                          : GlassQuality.standard,
+                      unselectedTextStyle: const TextStyle(
+                        color: Color(0xFF112233),
+                        fontWeight: FontWeight.w400,
+                      ),
+                      selectedTextStyle: const TextStyle(
+                        color: Color(0xFF445566),
+                        fontWeight: FontWeight.w700,
+                      ),
+                      segments: const [
+                        GlassSegment(label: 'Zero'),
+                        GlassSegment(label: 'One'),
+                        GlassSegment(label: 'Two'),
+                      ],
+                      selectedIndex: selected,
+                      onSegmentSelected: (i) {
+                        tapped.add(i);
+                        setState(() => selected = i);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // No indicator pill or native lens overlay when unselected.
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          expect(find.byType(LensContentWarp), findsNothing);
+
+          // All labels use unselected style.
+          for (final label in const ['Zero', 'One', 'Two']) {
+            final textStyle = DefaultTextStyle.of(
+              tester.element(find.text(label)),
+            ).style;
+            expect(textStyle.color, const Color(0xFF112233));
+          }
+
+          // Tapping index 0 while unselected selects index 0 cleanly.
+          await tester.tapAt(tester.getCenter(find.text('Zero')));
+          await tester.pump();
+          expect(selected, 0);
+          expect(tapped, [0]);
+          final firstIndicator = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.byType(AnimatedGlassIndicator),
+              )
+              .first;
+          expect(
+            (firstIndicator.alignment as AlignmentDirectional).start,
+            closeTo(-1.0, 0.01),
+          );
+          await tester.pumpAndSettle();
+
+          // Programmatic reset back to noSelection hides the indicator cleanly.
+          outerSetState(() => selected = GlassSegmentedControl.noSelection);
+          await tester.pump();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          expect(find.byType(LensContentWarp), findsNothing);
+          await tester.pumpAndSettle();
+
+          // Transition noSelection -> index 2 mounts pill directly at +1.0 on
+          // frame 1 without flying in from -1.0 or 0.0.
+          await tester.tapAt(tester.getCenter(find.text('Two')));
+          await tester.pump();
+          expect(selected, 2);
+          expect(tapped, [0, 2]);
+          final twoIndicator = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.byType(AnimatedGlassIndicator),
+              )
+              .first;
+          expect(
+            (twoIndicator.alignment as AlignmentDirectional).start,
+            closeTo(1.0, 0.01),
+          );
+          await tester.pumpAndSettle();
+        }
+      },
+    );
+
+    testWidgets(
+      'fixed mode: noSelection -> noSelection rebuilds, disabled segments, drag/cancel, and mid-drag reset are safe',
+      (tester) async {
+        int selected = GlassSegmentedControl.noSelection;
+        bool enabled = true;
+        int rebuildCounter = 0;
+        List<GlassSegment> segments = const [
+          GlassSegment(label: 'A'),
+          GlassSegment(label: 'Blocked', enabled: false),
+          GlassSegment(label: 'C'),
+        ];
+        final selections = <int>[];
+        late StateSetter outerSetState;
+
+        await tester.pumpWidget(
+          createTestApp(
+            child: SizedBox(
+              width: 300,
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  outerSetState = setState;
+                  return GlassSegmentedControl(
+                    key: ValueKey('fixed_${rebuildCounter % 1}'),
+                    quality: GlassQuality.standard,
+                    enabled: enabled,
+                    segments: segments,
+                    selectedIndex: selected,
+                    onSegmentSelected: (i) {
+                      selections.add(i);
+                      setState(() => selected = i);
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Unrelated parent rebuilds while unselected stay stable with zero
+        // scheduled animation frames.
+        outerSetState(() => rebuildCounter++);
+        await tester.pump();
+        expect(tester.binding.hasScheduledFrame, isFalse);
+        expect(find.byType(AnimatedGlassIndicator), findsNothing);
+
+        // List-length change while unselected stays safe.
+        outerSetState(() {
+          segments = const [
+            GlassSegment(label: 'A'),
+            GlassSegment(label: 'Blocked', enabled: false),
+            GlassSegment(label: 'C'),
+            GlassSegment(label: 'D'),
+          ];
+        });
+        await tester.pump();
+        expect(find.byType(AnimatedGlassIndicator), findsNothing);
+
+        // Tapping a disabled segment while unselected is a no-op.
+        await tester.tap(find.text('Blocked'), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(selections, isEmpty);
+        expect(selected, GlassSegmentedControl.noSelection);
+
+        // Dragging and cancelling while unselected safely no-ops without RangeError.
+        final unselectedDrag = await tester.startGesture(
+          tester.getCenter(find.text('Blocked')),
+        );
+        await tester.pump();
+        await unselectedDrag.moveBy(const Offset(90, 0));
+        await tester.pump();
+        await unselectedDrag.up();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(AnimatedGlassIndicator), findsNothing);
+
+        final cancelledDrag = await tester.startGesture(
+          tester.getCenter(find.text('Blocked')),
+        );
+        await tester.pump();
+        await cancelledDrag.moveBy(const Offset(40, 0));
+        await tester.pump();
+        await cancelledDrag.cancel();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        // Disabling and re-enabling while unselected is safe.
+        outerSetState(() => enabled = false);
+        await tester.pump();
+        outerSetState(() => enabled = true);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+
+        // Programmatic reset to noSelection mid-drag clears drag state cleanly.
+        outerSetState(() => selected = 0);
+        await tester.pumpAndSettle();
+        final midDrag = await tester.startGesture(
+          tester.getCenter(find.text('A')),
+        );
+        await tester.pump();
+        await midDrag.moveBy(const Offset(120, 0));
+        await tester.pump();
+        outerSetState(() => selected = GlassSegmentedControl.noSelection);
+        await tester.pump();
+        await midDrag.moveBy(const Offset(40, 0));
+        await tester.pump();
+        await midDrag.up();
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        expect(selected, GlassSegmentedControl.noSelection);
+        expect(find.byType(AnimatedGlassIndicator), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'fixed mode: semantics, keyboard activation, focus preservation, vertical mode, and RTL with noSelection',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+
+        try {
+          for (final nativeLens in [false, true]) {
+            SegmentedControlContent.debugNativeLensSupported = nativeLens;
+            int selected = GlassSegmentedControl.noSelection;
+
+            await tester.pumpWidget(
+              createTestApp(
+                child: SizedBox(
+                  width: 320,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      return GlassSegmentedControl(
+                        quality: nativeLens
+                            ? GlassQuality.premium
+                            : GlassQuality.standard,
+                        segments: const [
+                          GlassSegment(label: 'Alpha'),
+                          GlassSegment(label: 'Beta', enabled: false),
+                          GlassSegment(label: 'Gamma'),
+                        ],
+                        selectedIndex: selected,
+                        onSegmentSelected: (i) => setState(() => selected = i),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            // None of the segments report isSelected: true while unselected.
+            for (final label in const ['Alpha', 'Beta', 'Gamma']) {
+              final data = tester
+                  .getSemantics(find.bySemanticsLabel(label))
+                  .getSemanticsData();
+              expect(data.hasFlag(SemanticsFlag.isButton), isTrue);
+              expect(data.hasFlag(SemanticsFlag.hasSelectedState), isTrue);
+              expect(data.hasFlag(SemanticsFlag.isSelected), isFalse);
+            }
+            final disabledData = tester
+                .getSemantics(find.bySemanticsLabel('Beta'))
+                .getSemanticsData();
+            expect(disabledData.hasFlag(SemanticsFlag.isEnabled), isFalse);
+            expect(disabledData.hasAction(SemanticsAction.tap), isFalse);
+
+            // Keyboard traversal (Tab + Right arrow) and Space activation work
+            // safely from noSelection and preserve focus across selection mount.
+            await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+            await tester.pump();
+            final firstFocus = FocusManager.instance.primaryFocus;
+            expect(firstFocus, isNotNull);
+
+            await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+            await tester.pump();
+            expect(tester.takeException(), isNull);
+
+            await tester.sendKeyEvent(LogicalKeyboardKey.space);
+            await tester.pumpAndSettle();
+            expect(selected, isNot(GlassSegmentedControl.noSelection));
+            expect(FocusManager.instance.primaryFocus, isNotNull);
+          }
+
+          // Vertical mode with noSelection.
+          SegmentedControlContent.debugNativeLensSupported = false;
+          int verticalSelected = GlassSegmentedControl.noSelection;
+          await tester.pumpWidget(
+            createTestApp(
+              child: StatefulBuilder(
+                builder: (context, setState) {
+                  return GlassSegmentedControl(
+                    direction: Axis.vertical,
+                    height: 44,
+                    segmentExtent: 48,
+                    quality: GlassQuality.standard,
+                    segments: const [
+                      GlassSegment(label: 'Top'),
+                      GlassSegment(label: 'Bottom'),
+                    ],
+                    selectedIndex: verticalSelected,
+                    onSegmentSelected: (i) =>
+                        setState(() => verticalSelected = i),
+                  );
+                },
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          await tester.tap(find.text('Top'));
+          await tester.pumpAndSettle();
+          expect(verticalSelected, 0);
+          expect(find.byType(AnimatedGlassIndicator), findsOneWidget);
+
+          // RTL mode with noSelection.
+          int rtlSelected = GlassSegmentedControl.noSelection;
+          await tester.pumpWidget(
+            createTestApp(
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: SizedBox(
+                  width: 300,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      return GlassSegmentedControl(
+                        quality: GlassQuality.standard,
+                        segments: const [
+                          GlassSegment(label: 'Start'),
+                          GlassSegment(label: 'Mid'),
+                          GlassSegment(label: 'End'),
+                        ],
+                        selectedIndex: rtlSelected,
+                        onSegmentSelected: (i) =>
+                            setState(() => rtlSelected = i),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          await tester.tap(find.text('End'));
+          await tester.pump();
+          expect(rtlSelected, 2);
+          final rtlIndicator = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.byType(AnimatedGlassIndicator),
+              )
+              .first;
+          expect(
+            (rtlIndicator.alignment as AlignmentDirectional).start,
+            closeTo(1.0, 0.01),
+          );
+          await tester.pumpAndSettle();
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'scrollable mode: renders no indicator pill, taps index 0/others, teleports directly on first selection, and resets cleanly',
+      (tester) async {
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+
+        for (final nativeLens in [false, true]) {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          int selected = GlassSegmentedControl.noSelection;
+          final tapped = <int>[];
+          late StateSetter outerSetState;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 380,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return GlassSegmentedControl.scrollable(
+                      quality: nativeLens
+                          ? GlassQuality.premium
+                          : GlassQuality.standard,
+                      selectionAlignment: SegmentSelectionAlignment.center,
+                      segments: const [
+                        GlassSegment(id: '0', label: 'Zero'),
+                        GlassSegment(id: '1', label: 'First'),
+                        GlassSegment(id: '2', label: 'Second'),
+                      ],
+                      selectedIndex: selected,
+                      onSegmentSelected: (i) {
+                        tapped.add(i);
+                        setState(() => selected = i);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // After _measureTabs completes, still zero indicator pill or lens.
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          expect(find.byType(LensContentWarp), findsNothing);
+
+          // Tap index 2 while unselected -> pill mounts immediately at index 2's
+          // exact offset without flying in from 0.0.
+          final secondRectBefore = tester.getRect(find.text('Second'));
+          final barRect = tester.getRect(find.byType(ScrollableSegmentContent));
+          await tester.tap(find.text('Second'));
+          await tester.pump();
+
+          expect(selected, 2);
+          expect(tapped, [2]);
+          final indicatorOnFrame1 = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.byType(AnimatedGlassIndicator),
+              )
+              .first;
+          final expectedApproxOffset =
+              secondRectBefore.left - barRect.left - 16.0;
+          expect(
+            indicatorOnFrame1.exactOffset!,
+            closeTo(expectedApproxOffset, 4.0),
+          );
+          expect(indicatorOnFrame1.exactWidth!, greaterThan(20.0));
+          await tester.pumpAndSettle();
+
+          // Programmatic reset to noSelection hides indicator and cancels any
+          // pending centering timer cleanly.
+          outerSetState(() => selected = GlassSegmentedControl.noSelection);
+          await tester.pump();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          expect(find.byType(LensContentWarp), findsNothing);
+          await tester.pumpAndSettle();
+
+          // Tap index 0 while unselected selects index 0.
+          await tester.tap(find.text('Zero'));
+          await tester.pumpAndSettle();
+          expect(selected, 0);
+          expect(tapped, [2, 0]);
+          expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+        }
+      },
+    );
+
+    testWidgets(
+      'scrollable mode: disabled segments, drag/scroll/cancel, mid-drag reset, regrid, dividers, RTL, single-segment, and semantics',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+        SegmentedControlContent.debugNativeLensSupported = true;
+
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        int selected = GlassSegmentedControl.noSelection;
+        bool enabled = true;
+        List<GlassSegment> segments = const [
+          GlassSegment(id: 'a', label: 'Alpha'),
+          GlassSegment(id: 'b', label: 'Blocked', enabled: false),
+          GlassSegment(id: 'c', label: 'Gamma'),
+          GlassSegment(id: 'd', label: 'Delta'),
+          GlassSegment(id: 'e', label: 'Epsilon'),
+          GlassSegment(id: 'f', label: 'Zeta'),
+        ];
+        final selections = <int>[];
+        late StateSetter outerSetState;
+
+        try {
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 240,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return GlassSegmentedControl.scrollable(
+                      quality: GlassQuality.premium,
+                      scrollController: controller,
+                      regridDuration: const Duration(milliseconds: 180),
+                      dividerSettings: const DividerSettings(
+                        thickness: 1,
+                        isHideAutomatically: true,
+                      ),
+                      enabled: enabled,
+                      segments: segments,
+                      selectedIndex: selected,
+                      onSegmentSelected: (i) {
+                        selections.add(i);
+                        setState(() => selected = i);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Semantics: all visible segments report selected: false, and
+          // disabled segment has no tap action.
+          final alphaSemantics = tester
+              .getSemantics(find.bySemanticsLabel('Alpha'))
+              .getSemanticsData();
+          expect(alphaSemantics.hasFlag(SemanticsFlag.isButton), isTrue);
+          expect(
+            alphaSemantics.hasFlag(SemanticsFlag.hasSelectedState),
+            isTrue,
+          );
+          expect(alphaSemantics.hasFlag(SemanticsFlag.isSelected), isFalse);
+
+          final disabledSemantics = tester
+              .getSemantics(find.bySemanticsLabel('Blocked'))
+              .getSemanticsData();
+          expect(disabledSemantics.hasFlag(SemanticsFlag.isEnabled), isFalse);
+          expect(disabledSemantics.hasFlag(SemanticsFlag.isSelected), isFalse);
+          expect(disabledSemantics.hasAction(SemanticsAction.tap), isFalse);
+
+          // All dividers are visible (opacity 1.0) while unselected.
+          final dividersWhileUnselected = tester.widgetList<AnimatedOpacity>(
+            find.descendant(
+              of: find.byType(ScrollableSegmentContent),
+              matching: find.byType(AnimatedOpacity),
+            ),
+          );
+          expect(dividersWhileUnselected, isNotEmpty);
+          expect(
+            dividersWhileUnselected.every((d) => d.opacity == 1.0),
+            isTrue,
+          );
+
+          // Tapping disabled segment is a no-op.
+          await tester.tap(find.text('Blocked'));
+          await tester.pumpAndSettle();
+          expect(selections, isEmpty);
+
+          // Horizontal drag scrolls the overflowing strip cleanly while
+          // unselected without RangeError on _tabOffsets[-1].
+          await tester.drag(
+            find.byType(GlassSegmentedControl),
+            const Offset(-200, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(controller.offset, greaterThan(40));
+          expect(selections, isEmpty);
+
+          // Tapping a scrolled-to segment under nativeLens preserves scroll
+          // offset (does not reset to 0) and mounts the indicator cleanly.
+          final offsetBeforeTap = controller.offset;
+          await tester.tap(find.text('Delta'));
+          await tester.pump();
+          expect(selected, 3);
+          expect(controller.offset, closeTo(offsetBeforeTap, 1.0));
+          await tester.pumpAndSettle();
+
+          // Mid-drag programmatic reset to noSelection is safe.
+          final pillCenter = tester.getCenter(find.text('Delta').first);
+          final midDrag = await tester.startGesture(pillCenter);
+          await tester.pump();
+          await midDrag.moveBy(const Offset(30, 0));
+          await tester.pump();
+          outerSetState(() => selected = GlassSegmentedControl.noSelection);
+          await tester.pump();
+          await midDrag.moveBy(const Offset(20, 0));
+          await tester.pump();
+          await midDrag.cancel();
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+
+          // List-length mutation with regridDuration > 0 and disabling while
+          // unselected must not crash.
+          outerSetState(() {
+            segments = const [
+              GlassSegment(id: 'a', label: 'Alpha'),
+              GlassSegment(id: 'c', label: 'Gamma'),
+              GlassSegment(id: 'f', label: 'Zeta'),
+            ];
+          });
+          await tester.pumpAndSettle();
+          outerSetState(() => enabled = false);
+          await tester.pump();
+          outerSetState(() => enabled = true);
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+
+          // Single-segment scrollable control with noSelection.
+          int singleSelected = GlassSegmentedControl.noSelection;
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 200,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return GlassSegmentedControl.scrollable(
+                      quality: GlassQuality.standard,
+                      segments: const [GlassSegment(label: 'Solo')],
+                      selectedIndex: singleSelected,
+                      onSegmentSelected: (i) =>
+                          setState(() => singleSelected = i),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          await tester.tap(find.text('Solo'));
+          await tester.pumpAndSettle();
+          expect(singleSelected, 0);
+          expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+
+          // RTL scrollable control with noSelection.
+          int rtlSelected = GlassSegmentedControl.noSelection;
+          await tester.pumpWidget(
+            createTestApp(
+              child: Directionality(
+                textDirection: TextDirection.rtl,
+                child: SizedBox(
+                  width: 300,
+                  child: StatefulBuilder(
+                    builder: (context, setState) {
+                      return GlassSegmentedControl.scrollable(
+                        quality: GlassQuality.standard,
+                        segments: const [
+                          GlassSegment(label: 'First'),
+                          GlassSegment(label: 'Second'),
+                          GlassSegment(label: 'Third'),
+                        ],
+                        selectedIndex: rtlSelected,
+                        onSegmentSelected: (i) =>
+                            setState(() => rtlSelected = i),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          await tester.tap(find.text('First'));
+          await tester.pumpAndSettle();
+          expect(rtlSelected, 0);
+          expect(find.byType(AnimatedGlassIndicator), findsWidgets);
+
+          // ScrollableSegmentContent non-scrollable branch with noSelection.
+          final fixedController = ScrollController();
+          addTearDown(fixedController.dispose);
+          int nonScrollableSelected = GlassSegmentedControl.noSelection;
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 300,
+                height: 44,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return ScrollableSegmentContent(
+                      tabs: const [
+                        GlassSegment(label: 'One'),
+                        GlassSegment(label: 'Two'),
+                        GlassSegment(label: 'Three'),
+                      ],
+                      selectedIndex: nonScrollableSelected,
+                      onTabSelected: (i) =>
+                          setState(() => nonScrollableSelected = i),
+                      isScrollable: false,
+                      scrollController: fixedController,
+                      indicatorColor: null,
+                      selectedLabelStyle: null,
+                      unselectedLabelStyle: null,
+                      selectedIconColor: null,
+                      unselectedIconColor: null,
+                      iconSize: 20,
+                      labelPadding: const EdgeInsets.symmetric(horizontal: 12),
+                      quality: GlassQuality.standard,
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          await tester.drag(
+            find.byType(ScrollableSegmentContent),
+            const Offset(80, 0),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.takeException(), isNull);
+          expect(nonScrollableSelected, GlassSegmentedControl.noSelection);
+          await tester.tap(find.text('Three'));
+          await tester.pumpAndSettle();
+          expect(nonScrollableSelected, 2);
+          expect(find.byType(AnimatedGlassIndicator), findsOneWidget);
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
+
+    testWidgets(
+      'disabled fixed GlassSegmentedControl does not steal taps from an enclosing GestureDetector',
+      (tester) async {
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+
+        for (final nativeLens in [false, true]) {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          int parentTaps = 0;
+          int segmentTaps = 0;
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => parentTaps++,
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSegmentedControl(
+                    quality: nativeLens
+                        ? GlassQuality.premium
+                        : GlassQuality.standard,
+                    enabled: false,
+                    segments: const [
+                      GlassSegment(label: 'One'),
+                      GlassSegment(label: 'Two'),
+                    ],
+                    selectedIndex: 0,
+                    onSegmentSelected: (_) => segmentTaps++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tapAt(tester.getCenter(find.text('Two').first));
+          await tester.pumpAndSettle();
+
+          expect(segmentTaps, 0);
+          expect(parentTaps, 1);
+        }
+      },
+    );
+
+    testWidgets(
+      'standalone fixed GlassSegmentedControl with noSelection allows drag-off cancellation without firing onSegmentSelected',
+      (tester) async {
+        addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null,
+        );
+
+        for (final nativeLens in [false, true]) {
+          SegmentedControlContent.debugNativeLensSupported = nativeLens;
+          final selections = <int>[];
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: Center(
+                child: SizedBox(
+                  width: 300,
+                  child: GlassSegmentedControl(
+                    quality: nativeLens
+                        ? GlassQuality.premium
+                        : GlassQuality.standard,
+                    segments: const [
+                      GlassSegment(label: 'One'),
+                      GlassSegment(label: 'Two'),
+                      GlassSegment(label: 'Three'),
+                    ],
+                    selectedIndex: GlassSegmentedControl.noSelection,
+                    onSegmentSelected: selections.add,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Press down on segment 'Two' and drag vertically off the control
+          // before lifting — must cancel without firing onSegmentSelected.
+          final gesture = await tester.startGesture(
+            tester.getCenter(find.text('Two')),
+          );
+          await tester.pump();
+          expect(selections, isEmpty);
+          await gesture.moveBy(const Offset(0, 120));
+          await tester.pump();
+          await gesture.up();
+          await tester.pumpAndSettle();
+
+          expect(selections, isEmpty);
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+        }
+      },
+    );
+
+    testWidgets(
+      'ScrollableSegmentContent transitioning to noSelection mid-morph aborts morph, clears selected semantics/styling, and stops scroll anchoring',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+
+        List<GlassSegment> segments = const [
+          GlassSegment(id: 'a', label: 'Alpha'),
+          GlassSegment(id: 'b', label: 'Beta'),
+          GlassSegment(id: 'c', label: 'Gamma'),
+          GlassSegment(id: 'd', label: 'Delta'),
+        ];
+        int selected = 2;
+        late StateSetter outerSetState;
+
+        try {
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 240,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    outerSetState = setState;
+                    return GlassSegmentedControl.scrollable(
+                      quality: GlassQuality.standard,
+                      scrollController: controller,
+                      regridDuration: const Duration(milliseconds: 240),
+                      unselectedTextStyle: const TextStyle(
+                        color: Color(0xFF112233),
+                      ),
+                      selectedTextStyle: const TextStyle(
+                        color: Color(0xFF990000),
+                      ),
+                      segments: segments,
+                      selectedIndex: selected,
+                      onSegmentSelected: (i) => setState(() => selected = i),
+                    );
+                  },
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          // Trigger a re-grid morph by adding segments around surviving 'Gamma'.
+          outerSetState(() {
+            segments = const [
+              GlassSegment(id: 'x', label: 'Extra Prefix'),
+              GlassSegment(id: 'a', label: 'Alpha'),
+              GlassSegment(id: 'b', label: 'Beta'),
+              GlassSegment(id: 'c', label: 'Gamma'),
+              GlassSegment(id: 'd', label: 'Delta'),
+              GlassSegment(id: 'y', label: 'Extra Suffix'),
+            ];
+            selected = 3; // 'Gamma'
+          });
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 60));
+
+          // Transition to noSelection while the morph animation is still active.
+          outerSetState(() {
+            selected = GlassSegmentedControl.noSelection;
+          });
+          await tester.pump();
+          final offsetAfterAbort = controller.offset;
+
+          // Advance past the original morph duration — scroll anchoring must
+          // have stopped and no stale selected state may remain.
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(controller.offset, closeTo(offsetAfterAbort, 0.5));
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          expect(find.byType(AnimatedGlassIndicator), findsNothing);
+          expect(controller.offset, closeTo(offsetAfterAbort, 0.5));
+
+          // Every segment reports selected: false and renders with unselected style.
+          for (final label in const [
+            'Extra Prefix',
+            'Alpha',
+            'Beta',
+            'Gamma',
+            'Delta',
+            'Extra Suffix',
+          ]) {
+            final semanticsData = tester
+                .getSemantics(find.bySemanticsLabel(label))
+                .getSemanticsData();
+            expect(semanticsData.hasFlag(SemanticsFlag.isSelected), isFalse);
+            final textWidget = tester.widget<Text>(find.text(label));
+            expect(textWidget.style?.color, const Color(0xFF112233));
+          }
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }
