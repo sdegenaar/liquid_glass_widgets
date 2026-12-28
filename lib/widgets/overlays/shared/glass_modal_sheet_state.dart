@@ -48,6 +48,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   bool _isInteractingWithChild = false;
   bool _suppressScalingForSession = false;
+  int? _activePointer;
+  bool _didApplyDrag = false;
 
   // ── Unified Gesture & Scroll ──────────────────────────────────────────────
   final GestureArena _gestureArena = GestureArena();
@@ -559,8 +561,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         (_geometry.fitsContent &&
             _currentState == GlassSheetState.hidden &&
             _animationController.isAnimating)) {
+      _isInteractingWithChild = false;
       return;
     }
+    if (_activePointer != null) {
+      _isInteractingWithChild = false;
+      return;
+    }
+    _activePointer = event.pointer;
+    _didApplyDrag = false;
     _layoutPerPointer = _layoutPixelsPerPointerPixel(event);
 
     // ALWAYS initialize the gesture arena so swipes can start from anywhere,
@@ -655,6 +664,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerMove(PointerMoveEvent event) {
     if (!mounted) return;
+    if (event.pointer != _activePointer) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     if (_isInteractingWithChild) {
       return;
@@ -716,7 +726,10 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerUp(PointerUpEvent event) {
     if (!mounted) return;
+    if (event.pointer != _activePointer) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
+    _activePointer = null;
+    _didApplyDrag = false;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
     _saturationController.reverse();
@@ -756,9 +769,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
+    if (event.pointer != _activePointer) return;
     if (_geometry.fitsContent && event.pointer != _fitted.pointer) return;
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;
+    final didApplyDrag = _didApplyDrag;
+    _activePointer = null;
+    _didApplyDrag = false;
     _fitted.pointer = null;
     _isInteractingWithChild = false;
     _suppressScalingForSession = false;
@@ -767,32 +784,19 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     _frozenState = null;
 
     if (_geometry.fitsContent) {
-      // Never dismiss on cancel — restore the settled detent before letting
-      // the fitted slide settle back to rest.
-      if (wasDragging || _currentState != _settledState) {
+      // Never dismiss on cancel and never clobber an active morph close —
+      // restore the settled detent only if this pointer actually dragged
+      // the sheet, then let the fitted slide finish cleanly.
+      if (didApplyDrag && !_fitted.morphClosing) {
         _currentState = _settledState;
       }
       _finishFittedSlide();
-      if (_fitted.heldGeometry == null &&
-          !_animationController.isAnimating &&
-          (_animationController.value -
-                      _geometry.positionForState(
-                          _settledState, _layoutSize.height))
-                  .abs() >
-              0.002) {
-        _snapToState(_settledState);
-      }
       return;
     }
 
-    final settledPos =
-        _geometry.positionForState(_settledState, _layoutSize.height);
-    if ((wasDragging || !_animationController.isAnimating) &&
-        ((_animationController.value - settledPos).abs() > 0.002 ||
-            _currentState != _settledState)) {
-      _currentState = _settledState;
-      _snapToState(_settledState);
-    }
+    if (!wasDragging || !didApplyDrag) return;
+    _currentState = _settledState;
+    _snapToState(_settledState);
   }
 
   /// The geometry of the frame the sheet shows now, as a detent of its own.
@@ -848,6 +852,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // No sized layout means nothing visible is being dragged; dividing by
     // zero here would park the sheet at infinity for good.
     if (layoutHeight <= 0) return;
+    _didApplyDrag = true;
     // The finger's travel in the sheet's layout pixels.
     final delta = (currentY - _gestureArena.dragStartY) * _layoutPerPointer;
     double newPosition =
