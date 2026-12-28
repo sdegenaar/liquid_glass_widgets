@@ -48,11 +48,13 @@ class GlassFocusRegion extends StatefulWidget {
     this.semanticLabel,
     this.semanticsIdentifier,
     this.isButton = false,
+    this.isLink = false,
     this.isSlider = false,
     this.tracksSelection = false,
     this.isSelected = false,
     this.toggled,
     this.checked,
+    this.mutuallyExclusiveChecked = true,
     this.onKeyboardActivate,
     this.onKeyboardIncrease,
     this.onKeyboardDecrease,
@@ -64,7 +66,11 @@ class GlassFocusRegion extends StatefulWidget {
     this.semanticOnIncrease,
     this.semanticOnDecrease,
     super.key,
-  });
+  }) : assert(
+          !(isLink && checked != null),
+          'GlassFocusRegion cannot set both isLink: true and a non-null '
+          'checked value.',
+        );
 
   /// Observe mode: paints the focus ring by listening to an external
   /// [FocusNode] without creating a [FocusableActionDetector].
@@ -90,11 +96,13 @@ class GlassFocusRegion extends StatefulWidget {
         semanticLabel = null,
         semanticsIdentifier = null,
         isButton = false,
+        isLink = false,
         isSlider = false,
         tracksSelection = false,
         isSelected = false,
         toggled = null,
         checked = null,
+        mutuallyExclusiveChecked = true,
         onKeyboardActivate = null,
         onKeyboardIncrease = null,
         onKeyboardDecrease = null,
@@ -159,6 +167,13 @@ class GlassFocusRegion extends StatefulWidget {
   /// Whether this region should announce as a button to screen readers.
   final bool isButton;
 
+  /// Whether this region should announce as a link to screen readers.
+  ///
+  /// When true, sets `link: true` and suppresses `button` because macOS
+  /// `AXPlatformNodeCocoa` prioritizes `button` over `link` (which would
+  /// otherwise expose the node as `AXButton` instead of `AXLink`).
+  final bool isLink;
+
   /// Whether this is a slider for screen readers.
   final bool isSlider;
 
@@ -177,12 +192,18 @@ class GlassFocusRegion extends StatefulWidget {
   /// The toggled state (for switches). If null, this semantic is not applied.
   final bool? toggled;
 
-  /// The checked state of a radio button: when non-null the region reads as
-  /// a checked or unchecked item of a mutually exclusive group, in place of
-  /// the button role, which takes precedence over a checked state on macOS
-  /// (the bridge gives `button` its role first). If null, this semantic is
-  /// not applied.
+  /// The checked state of a radio button or checkbox: when non-null the region
+  /// reads as checked or unchecked in place of the button role, which takes
+  /// precedence over a checked state on macOS (the bridge gives `button` its
+  /// role first). If null, this semantic is not applied.
   final bool? checked;
+
+  /// Whether a non-null [checked] state belongs to a mutually exclusive group
+  /// (radio button) rather than an independent checkbox.
+  ///
+  /// Defaults to `true` (`inMutuallyExclusiveGroup: true`). Set to `false` to
+  /// emit checkbox semantics (`inMutuallyExclusiveGroup: null`).
+  final bool mutuallyExclusiveChecked;
 
   /// Callback fired when the user presses Space or Enter while focused.
   final VoidCallback? onKeyboardActivate;
@@ -237,6 +258,10 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   // Observe-mode only tracking to differentiate mouse clicks from Tab traversal.
   bool _hadRecentPointerEvent = false;
   bool _suppressRing = false;
+
+  // Tracks whether the pointer is currently inside the region so disabling and
+  // re-enabling under a stationary cursor restores hover for non-focusable regions.
+  bool _pointerInside = false;
 
   late ValueNotifier<bool> _isFocusedNotifier;
   late ValueNotifier<bool> _isHoveredNotifier;
@@ -339,6 +364,7 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
 
   void _configureObserveMode({required bool initial}) {
     _teardownInteractiveFocusNode();
+    _pointerInside = false;
     _syncNotifiers(initial: initial, observeMode: true);
     if (!identical(_observedNode, widget.observedFocusNode)) {
       _observedNode?.removeListener(_onObservedFocusChange);
@@ -485,6 +511,27 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       canRequestFocusChanged:
           oldWidget.canRequestFocus != widget.canRequestFocus,
     );
+
+    if (oldWidget.enabled != widget.enabled ||
+        oldWidget.canRequestFocus != widget.canRequestFocus) {
+      final keepHoverOnFocusable = _pointerInside &&
+          widget.enabled &&
+          FocusManager.instance.highlightMode == FocusHighlightMode.traditional;
+      _syncHover(
+        forceReset: (oldWidget.enabled && !widget.enabled) ||
+            (!oldWidget.canRequestFocus &&
+                widget.canRequestFocus &&
+                !keepHoverOnFocusable),
+      );
+    }
+  }
+
+  void _syncHover({bool forceReset = false}) {
+    if (!widget.canRequestFocus) {
+      _isHoveredNotifier.value = _pointerInside && widget.enabled;
+    } else if (forceReset) {
+      _isHoveredNotifier.value = false;
+    }
   }
 
   @override
@@ -532,11 +579,22 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
   /// An enabled region that cannot take focus still reacts to the mouse.
   /// FocusableActionDetector only reports hover while it is enabled, which it
   /// is not here, so a MouseRegion drives the hover notifier instead.
+  ///
+  /// The [MouseRegion] stays mounted and active across `enabled` and
+  /// `canRequestFocus` transitions so [child]'s [Element] and subtree state are
+  /// never unmounted and hover recovers under a stationary cursor when
+  /// re-enabled.
   Widget _withHover(Widget child) {
-    if (!widget.enabled || widget.canRequestFocus) return child;
     return MouseRegion(
-      onEnter: (_) => _isHoveredNotifier.value = true,
-      onExit: (_) => _isHoveredNotifier.value = false,
+      cursor: MouseCursor.defer,
+      onEnter: (_) {
+        _pointerInside = true;
+        _syncHover();
+      },
+      onExit: (_) {
+        _pointerInside = false;
+        _syncHover();
+      },
       child: child,
     );
   }
@@ -583,13 +641,18 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       // ancestor container (which would concatenate the label with unrelated
       // text, e.g. an app-bar title, and put the tap on a different node).
       container: widget.isButton ||
+          widget.isLink ||
           widget.isSlider ||
           widget.checked != null ||
           widget.toggled != null ||
           hasSemanticLabel,
-      button: widget.isButton && widget.checked == null,
+      button: widget.isButton && !widget.isLink && widget.checked == null,
+      link: widget.isLink ? true : null,
       checked: widget.checked,
-      inMutuallyExclusiveGroup: widget.checked != null ? true : null,
+      inMutuallyExclusiveGroup:
+          widget.checked != null && widget.mutuallyExclusiveChecked
+              ? true
+              : null,
       slider: widget.isSlider,
       // Only set `selected` when this region tracks selection state.
       // Passing `selected: false` unconditionally emits `hasSelectedState`
@@ -606,10 +669,10 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
       increasedValue: widget.semanticIncreasedValue,
       decreasedValue: widget.semanticDecreasedValue,
       enabled: widget.enabled,
-      onTap: widget.semanticOnTap,
-      onLongPress: widget.semanticOnLongPress,
-      onIncrease: widget.semanticOnIncrease,
-      onDecrease: widget.semanticOnDecrease,
+      onTap: widget.enabled ? widget.semanticOnTap : null,
+      onLongPress: widget.enabled ? widget.semanticOnLongPress : null,
+      onIncrease: widget.enabled ? widget.semanticOnIncrease : null,
+      onDecrease: widget.enabled ? widget.semanticOnDecrease : null,
       child: _withHover(
         FocusableActionDetector(
           // FocusableActionDetector writes its own `enabled` into the focus
@@ -630,7 +693,11 @@ class _GlassFocusRegionState extends State<GlassFocusRegion> {
               ? SystemMouseCursors.click
               : SystemMouseCursors.basic,
           onShowFocusHighlight: (v) => _isFocusedNotifier.value = v,
-          onShowHoverHighlight: (v) => _isHoveredNotifier.value = v,
+          onShowHoverHighlight: (isHovered) {
+            if (widget.canRequestFocus) {
+              _isHoveredNotifier.value = isHovered;
+            }
+          },
           child: ValueListenableBuilder<bool>(
             valueListenable: _isFocusedNotifier,
             builder: (context, isFocused, child) =>

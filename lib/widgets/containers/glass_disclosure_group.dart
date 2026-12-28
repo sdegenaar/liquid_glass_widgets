@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../types/glass_quality.dart';
 import '../../types/glass_surface_style.dart';
+import '../shared/glass_accessibility_scope.dart';
 import '../shared/glass_focus_region.dart';
 import '../shared/glass_solid_surface.dart';
 import 'glass_container.dart';
@@ -139,7 +140,14 @@ class GlassDisclosureGroup extends StatefulWidget {
 
   /// Controlled expansion state.
   ///
-  /// When non-null, the widget operates in controlled mode and reflects this state.
+  /// When non-null, the widget operates in strict controlled mode: user taps
+  /// and programmatic calls ([GlassDisclosureGroupState.toggle],
+  /// [GlassDisclosureGroupState.expand],
+  /// [GlassDisclosureGroupState.collapse]) invoke [onExpansionChanged] without
+  /// mutating local state or starting animations. The parent owns the expansion
+  /// state and drives transitions by updating [isExpanded]. When
+  /// [onExpansionChanged] is null in controlled mode, tapping the header is a
+  /// no-op and does not fire haptics.
   final bool? isExpanded;
 
   /// Initial expansion state when [isExpanded] is null.
@@ -242,6 +250,7 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
 
   bool _isExpanded = false;
   bool _isPressed = false;
+  bool _reduceMotion = false;
   final ValueNotifier<bool> _isFocused = ValueNotifier(false);
 
   /// Whether the disclosure group is currently expanded.
@@ -281,6 +290,12 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+  }
+
+  @override
   void didUpdateWidget(covariant GlassDisclosureGroup oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.animationDuration != oldWidget.animationDuration) {
@@ -308,21 +323,39 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
 
   /// Toggles the disclosure group expansion state.
   void toggle() {
-    _setExpanded(!_isExpanded);
+    _handleUserExpansion(!_isExpanded);
   }
 
   /// Programmatically expands the disclosure group.
   void expand() {
     if (!_isExpanded) {
-      _setExpanded(true);
+      _handleUserExpansion(true);
     }
   }
 
   /// Programmatically collapses the disclosure group.
   void collapse() {
     if (_isExpanded) {
-      _setExpanded(false);
+      _handleUserExpansion(false);
     }
+  }
+
+  void _handleUserExpansion(bool next) {
+    if (_isExpanded == next) return;
+    if (widget.isExpanded != null) {
+      // Controlled mode: the parent owns the expansion state. Notify it
+      // without mutating local state or starting animations; didUpdateWidget
+      // drives the transition when the parent updates `isExpanded`.
+      final onExpansionChanged = widget.onExpansionChanged;
+      if (onExpansionChanged != null) {
+        if (widget.enableHaptics) {
+          HapticFeedback.selectionClick();
+        }
+        onExpansionChanged(next);
+      }
+      return;
+    }
+    _setExpanded(next, notify: true);
   }
 
   void _setExpanded(bool expanded, {bool notify = true}) {
@@ -334,8 +367,10 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
 
     setState(() {
       _isExpanded = expanded;
-      if (widget.spring != null) {
-        final target = _isExpanded ? 1.0 : 0.0;
+      final target = _isExpanded ? 1.0 : 0.0;
+      if (_reduceMotion) {
+        _controller.value = target;
+      } else if (widget.spring != null) {
         _controller
             .animateWith(
           SpringSimulation(widget.spring!, _controller.value, target, 0.0),
@@ -376,11 +411,15 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
         GlassSurfaceStyle.glass;
 
     // The rows of a closed group stay built (clipped to zero height), so
-    // keep them out of keyboard focus: Tab would otherwise stop on rows that
-    // cannot be seen, and Space or Enter would activate them.
-    final childrenWidgets = ExcludeFocus(
+    // keep them out of keyboard focus and the semantics tree: Tab would
+    // otherwise stop on rows that cannot be seen, Space or Enter would
+    // activate them, and screen readers would still traverse hidden children.
+    final childrenWidgets = ExcludeSemantics(
       excluding: !_isExpanded,
-      child: _buildChildren(context, effectiveSurfaceStyle),
+      child: ExcludeFocus(
+        excluding: !_isExpanded,
+        child: _buildChildren(context, effectiveSurfaceStyle),
+      ),
     );
 
     final expandedContent = AnimatedBuilder(
@@ -389,7 +428,7 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
         return ClipRect(
           child: Align(
             alignment: Alignment.topCenter,
-            heightFactor: _heightFactor.value,
+            heightFactor: _heightFactor.value.clamp(0.0, 1.0),
             child: child,
           ),
         );
@@ -484,6 +523,7 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
             child: CustomPaint(
               painter: _DisclosureChevronPainter(
                 color: CupertinoColors.label.resolveFrom(context),
+                isRtl: isRtl,
               ),
             ),
           ),
@@ -553,7 +593,9 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
           child: ValueListenableBuilder<bool>(
             valueListenable: _isFocused,
             builder: (context, isFocused, child) => AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
+              duration: _reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 150),
               color: _isPressed || isFocused
                   ? CupertinoColors.systemGrey4
                       .resolveFrom(context)
@@ -635,12 +677,16 @@ class GlassDisclosureGroupState extends State<GlassDisclosureGroup>
   }
 }
 
-/// Bold, rounded chevron (pointing right) matching the SF Symbols
-/// `chevron.right` weight SwiftUI uses for `DisclosureGroup`.
+/// Bold, rounded chevron (pointing right in LTR, left in RTL) matching the
+/// SF Symbols `chevron.right` weight SwiftUI uses for `DisclosureGroup`.
 class _DisclosureChevronPainter extends CustomPainter {
-  const _DisclosureChevronPainter({required this.color});
+  const _DisclosureChevronPainter({
+    required this.color,
+    this.isRtl = false,
+  });
 
   final Color color;
+  final bool isRtl;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -652,13 +698,19 @@ class _DisclosureChevronPainter extends CustomPainter {
       ..strokeJoin = StrokeJoin.round;
     final cx = size.width / 2;
     final cy = size.height / 2;
-    final path = Path()
-      ..moveTo(cx - 2.6, cy - 5.2)
-      ..lineTo(cx + 2.6, cy)
-      ..lineTo(cx - 2.6, cy + 5.2);
+    final path = isRtl
+        ? (Path()
+          ..moveTo(cx + 2.6, cy - 5.2)
+          ..lineTo(cx - 2.6, cy)
+          ..lineTo(cx + 2.6, cy + 5.2))
+        : (Path()
+          ..moveTo(cx - 2.6, cy - 5.2)
+          ..lineTo(cx + 2.6, cy)
+          ..lineTo(cx - 2.6, cy + 5.2));
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(_DisclosureChevronPainter old) => old.color != color;
+  bool shouldRepaint(_DisclosureChevronPainter old) =>
+      old.color != color || old.isRtl != isRtl;
 }
