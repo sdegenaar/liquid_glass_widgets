@@ -1,3 +1,17 @@
+# 1.34.1
+
+Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, and hardens `GlassSlider`, `GlassModalSheet`, and `GlassTabBar` edge cases.
+
+## Bug Fixes
+
+- **iOS 15–17 Simulator Metal constant-buffer budget (#719, #732):** Packed non-sampler uniforms across the fragment shaders so every shader stays within iOS 15–17 Simulator's Metal constant-buffer limit (≤ 12 buffers) without stepping down from `GlassQuality.premium` to `.standard`, and added automated buffer-budget checks to shader validation and unit tests.
+- **iOS 27 Dark Mode curved-rim aliasing over high-contrast text (#718, #732):** Smoothed exterior rim refraction sampling along curved corners and kept Dark Mode outer rim lighting cleanly anti-aliased inside the SDF edge, eliminating white speckling over white-on-black text while preserving colored backdrop rimbleed.
+- **`GlassSlider` mid-drag disable and degenerate-bounds safety (#726):** Delivers `onChangeEnd` cleanly when a slider is disabled or its range collapses mid-drag, and degrades gracefully without throwing or emitting invalid values for `max <= min`, non-finite bounds, `NaN` values, or non-positive `divisions`.
+- **`GlassModalSheet` pointer-cancel snapback and covered-route dismissal (#727):** Springs both standard and content-fitted sheets back to their settled detent on mid-drag pointer cancellation, ensures `GlassModalSheet.show()` removes only its own route when dismissed while covered by another route, and keeps pointer state responsive if `detents` changes to fitted mid-touch.
+- **`GlassTabBar` single-tab, narrow-layout, focus, and accessory hardening (#728):** Guards single-tab drags, narrow center-anchored bars, and mid-touch tab count reductions against `NaN` or out-of-bounds indices, excludes hidden search fields from keyboard focus and semantics when collapsed or minimized, and smoothly collapses disabled bottom accessories out of layout, hit-testing, and focus.
+
+Thanks to [@imariman](https://github.com/imariman) (#726, #727, #728) for the slider, modal sheet, and tab bar hardening fixes.
+
 # 1.34.0
 
 Adds full Flutter 3.41+ native parameter pass-through across text inputs, `GlassReorderableList`, and `GlassDatePicker`, fixes pre-layout tab-bar `ScrollController` swaps and pre-1900 calendar paging, and introduces the Takt Braun showcase app with refreshed Dark/Light README visuals.

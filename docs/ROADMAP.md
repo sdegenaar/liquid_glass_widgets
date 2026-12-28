@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2026-12-27 (v1.34.0)
+> Last updated: 2026-12-28 (v1.34.1)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -9,7 +9,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 
 ---
 
-## Current Status (1.34.0)
+## Current Status (1.34.1)
 
 | Criterion | Status | Notes |
 |---|---|---|
@@ -60,6 +60,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | iOS 26/27 optics calibration, Dark frost pass removal, refresh-rate recovery & fork compatibility | ✅ Done (1.32.1) | Live UIKit calibration for iOS 26 clarity/dome (`#698`), iOS 27 regular & clear rim refraction (`#694`, `#695`), single-pass iOS 27 Dark frost (`#696`), `GlassAdaptiveScope` refresh-rate state preservation (`#700`, `#701`), and `TargetPlatform`-fork-safe `GlassTextMagnifier` (`#697`, `#699`) |
 | Custom `GlassBarItem.menu(child:)`, adaptive scroll-edge blur shedding & full-package zero-leak audit | ✅ Done (1.33.0) | `GlassBarItem.menu(child:)` intrinsic custom triggers (`#709`, `#710`), `GlassAdaptiveScope` `.blur` → `.soft` priority shedding (`#702`, `#703`), 4-batch full-library memory/GPU/lifecycle leak fixes (`#704`–`#707`), global opt-out `LeakTesting`, zero-warning `dart doc` + format CI gates, stress/accessibility matrices, `GlassDatePicker.compact` AX5 Dynamic Type fix & Impeller memory soak test (`#708`) |
 | Full control pass-through parity, Takt Braun showcase & Dark/Light macro README visuals | ✅ Done (1.34.0) | All Flutter 3.41+ non-decoration `CupertinoTextField` parameters across `GlassTextField` / `.search` / `GlassTextArea` / `GlassPasswordField` / `GlassSearchBar` / `GlassTabBar.searchable` (`#714`, `#715`), full `CustomScrollView` / `SliverReorderableList` & `CupertinoDatePicker` pass-through + year-bounded `_MonthYearWheel` and pre-1900 paging fix (`#716`), `GlassTabBar.minimizable` pre-layout `ScrollController` swap fix, standalone Takt Braun Timer & Routines showcase app, and refreshed hero & Dark/Light macro tab bar reels (`#713`) |
+| Metal buffer budget, Dark curved-rim AA & control hardening | ✅ Done (1.34.1) | Packed all fragment shaders to ≤ 12 Metal constant buffers for iOS 15–17 Simulators + CI/test budget guardrails (`#719`, `#732`), smooth curved-rim exterior refraction & Dark Mode outer AA gating (`#718`, `#732`), and edge-case hardening across `GlassSlider` (`#726`), `GlassModalSheet` (`#727`), and `GlassTabBar` (`#728`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
 | `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
