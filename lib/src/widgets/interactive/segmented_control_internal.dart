@@ -200,19 +200,17 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   }
 
   void _onDragEnd(DragEndDetails details) {
-    setState(() {
-      _isDragging = false;
-      _isDown = false;
-    });
-
     final box = context.findRenderObject()! as RenderBox;
     final currentRelative = (_mainAlign + 1) / 2;
     final segmentWidth = 1.0 / widget.segments.length;
     final indicatorWidth = 1.0 / widget.segments.length;
     final draggableRange = 1.0 - indicatorWidth;
-    final mainVelocity = widget.direction == Axis.horizontal
+    final rawMainVelocity = widget.direction == Axis.horizontal
         ? details.velocity.pixelsPerSecond.dx
         : details.velocity.pixelsPerSecond.dy;
+    final isRtlHorizontal = widget.direction == Axis.horizontal &&
+        Directionality.of(context) == TextDirection.rtl;
+    final mainVelocity = isRtlHorizontal ? -rawMainVelocity : rawMainVelocity;
     final mainExtent =
         widget.direction == Axis.horizontal ? box.size.width : box.size.height;
     final velocityX = (mainVelocity / mainExtent) / draggableRange;
@@ -224,9 +222,16 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       itemCount: widget.segments.length,
     );
 
-    _mainAlign = _computeAlignmentForSegment(targetSegmentIndex);
+    final canSelect = widget.segments[targetSegmentIndex].enabled;
+    final resolvedIndex = canSelect ? targetSegmentIndex : widget.selectedIndex;
 
-    if (targetSegmentIndex != widget.selectedIndex) {
+    setState(() {
+      _isDragging = false;
+      _isDown = false;
+      _mainAlign = _computeAlignmentForSegment(resolvedIndex);
+    });
+
+    if (canSelect && targetSegmentIndex != widget.selectedIndex) {
       widget.onSegmentSelected(targetSegmentIndex);
     }
   }
@@ -240,18 +245,22 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         itemWidth: 1.0 / widget.segments.length,
         itemCount: widget.segments.length,
       );
+      final canSelect = widget.segments[targetSegmentIndex].enabled;
+      final resolvedIndex =
+          canSelect ? targetSegmentIndex : widget.selectedIndex;
       setState(() {
         _isDragging = false;
         _isDown = false;
-        _mainAlign = _computeAlignmentForSegment(targetSegmentIndex);
+        _mainAlign = _computeAlignmentForSegment(resolvedIndex);
       });
-      if (targetSegmentIndex != widget.selectedIndex) {
+      if (canSelect && targetSegmentIndex != widget.selectedIndex) {
         widget.onSegmentSelected(targetSegmentIndex);
       }
     } else {
-      setState(
-        () => _mainAlign = _computeAlignmentForSegment(widget.selectedIndex),
-      );
+      setState(() {
+        _isDown = false;
+        _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+      });
     }
   }
 
@@ -833,8 +842,13 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                   isSelected: widget.selectedIndex == i,
                   semanticLabel: widget.segments[i].semanticLabel ??
                       widget.segments[i].label,
-                  onKeyboardActivate: () => _onSegmentTap(i),
-                  semanticOnTap: () => _onSegmentTap(i),
+                  onKeyboardActivate:
+                      widget.enabled && widget.segments[i].enabled
+                          ? () => _onSegmentTap(i)
+                          : null,
+                  semanticOnTap: widget.enabled && widget.segments[i].enabled
+                      ? () => _onSegmentTap(i)
+                      : null,
                   shape: const LiquidRoundedRectangle(borderRadius: 8.0),
                   child: Center(
                     child: IgnorePointer(
@@ -893,8 +907,12 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                 isSelected: widget.selectedIndex == i,
                 semanticLabel: widget.segments[i].semanticLabel ??
                     widget.segments[i].label,
-                onKeyboardActivate: () => _onSegmentTap(i),
-                semanticOnTap: () => _onSegmentTap(i),
+                onKeyboardActivate: widget.enabled && widget.segments[i].enabled
+                    ? () => _onSegmentTap(i)
+                    : null,
+                semanticOnTap: widget.enabled && widget.segments[i].enabled
+                    ? () => _onSegmentTap(i)
+                    : null,
                 shape: const LiquidRoundedRectangle(borderRadius: 8.0),
                 child: const SizedBox.expand(),
               ),
