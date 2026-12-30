@@ -1037,6 +1037,62 @@ void main() {
       });
     }
 
+    for (final (quality, brightness, intensity) in [
+      (GlassQuality.standard, Brightness.light, 0.0),
+      (GlassQuality.standard, Brightness.dark, 0.0),
+      (GlassQuality.premium, Brightness.light, 0.0),
+      (GlassQuality.premium, Brightness.dark, 0.0),
+      (GlassQuality.minimal, Brightness.light, 1.0),
+      (GlassQuality.minimal, Brightness.dark, 0.0),
+    ]) {
+      testWidgets(
+          '${quality.name} ${brightness.name}: the glass adds '
+          '${intensity == 0 ? 'no light' : 'its darkening'} to the press',
+          (tester) async {
+        await tester.pumpWidget(
+          host(
+            GlassButton(
+              icon: const Icon(Icons.star),
+              onTap: () {},
+              quality: quality,
+            ),
+            brightness: brightness,
+          ),
+        );
+
+        final gesture = await pressAndHold(tester);
+        final glass = tester.widget<AdaptiveGlass>(
+          find.descendant(
+            of: find.byType(GlassButton),
+            matching: find.byType(AdaptiveGlass),
+          ),
+        );
+        expect(glass.glowIntensity, intensity);
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    testWidgets('a solid button keeps the softer dark-mode light',
+        (tester) async {
+      await tester.pumpWidget(
+        host(
+          GlassButton(
+            icon: const Icon(Icons.star),
+            onTap: () {},
+            surfaceStyle: GlassSurfaceStyle.solid,
+          ),
+          brightness: Brightness.dark,
+        ),
+      );
+
+      final gesture = await pressAndHold(tester);
+      final light = tester.widget<ColoredBox>(pressLight(0xFFFFFF));
+      expect(light.color.a, closeTo(0.14, 0.005));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets("the theme's colour for the brightness lights the press",
         (tester) async {
       for (final (brightness, colour) in [

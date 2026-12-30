@@ -1737,8 +1737,8 @@ class _PressAmbientLiftState extends State<PressAmbientLift>
 
   @override
   Widget build(BuildContext context) {
-    // GlassButton's ambientBaseLight defaults: measured against a native
-    // light-mode press, halved in dark mode.
+    // GlassButton's ambientBaseLight defaults: measured against native
+    // light- and dark-mode presses.
     final target = GlassTheme.brightnessOf(context) == Brightness.dark
         ? GlassDefaults.ambientBaseLightDark
         : GlassDefaults.ambientBaseLight;

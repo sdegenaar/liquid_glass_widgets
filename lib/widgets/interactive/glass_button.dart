@@ -25,17 +25,15 @@ import '../surfaces/glass_app_bar.dart';
 /// This button provides a complete liquid glass experience with:
 /// - Liquid glass visual effect with customizable settings
 /// - Spring inflation when pressed, with a subtle squash & stretch on drag
-/// - Touch-responsive glow effect on interaction (Impeller) or shader-based
-///   glow (Skia)
+/// - Touch-responsive glow effect on interaction
 /// - Full control over all animation and visual properties
 /// - Accessibility support with semantic labels
 /// - Flexible content support (icon or custom child)
 ///
 /// ## Platform Rendering
 ///
-/// The glow effect adapts to the platform:
-/// - **Impeller**: Uses advanced compositing via [GlassGlow]
-/// - **Skia/Web**: Animates shader saturation parameter for frosted glow
+/// The pressed highlight is the same on Impeller and Skia/Web: an even base
+/// light ([ambientBaseLight]) with a [GlassGlow] sheen on top.
 ///
 /// ## Usage Modes
 ///
@@ -718,8 +716,8 @@ class GlassButton extends StatefulWidget {
   ///
   /// - null (default): [GlassDefaults.ambientBaseLight] — the even lift of a
   ///   pressed iOS 26 surface, measured at about +15 luma with the refraction
-  ///   still showing through — halved to [GlassDefaults.ambientBaseLightDark]
-  ///   in dark mode, where the same overlay reads as a flash
+  ///   still showing through — and [GlassDefaults.ambientBaseLightDark] in
+  ///   dark mode, halved for [GlassSurfaceStyle.solid]
   /// - 0.0: No ambient base light
   /// - 0.6: Near-white, closer to a frosted highlight
   ///
@@ -1157,9 +1155,9 @@ class _GlassButtonState extends State<GlassButton>
     final double effectiveAmbientBaseLight = widget.ambientBaseLight ??
         (useDarkPressOverlay
             ? 0.12
-            : (isDark
-                ? GlassDefaults.ambientBaseLightDark
-                : GlassDefaults.ambientBaseLight));
+            : isDark
+                ? (isSolid ? 0.14 : GlassDefaults.ambientBaseLightDark)
+                : GlassDefaults.ambientBaseLight);
 
     final ambientOverlay = AnimatedBuilder(
       animation: _overlayListenable,
@@ -1376,15 +1374,18 @@ class _GlassButtonState extends State<GlassButton>
                       widget.style == GlassButtonStyle.prominent ||
                       widget.style == GlassButtonStyle.clear));
 
-          // Pass glow intensity directly to AdaptiveGlass for Skia shader feedback.
-          // On Impeller, GlassGlow widget is used instead (separate from glass effect).
-          // On Skia/Web, glowIntensity controls shader-based additive brightness.
+          // The ambient base light and GlassGlow already are the whole pressed
+          // highlight. The shaders' additive glow on top of them washes the
+          // surface and its rim out to white, so only the light-mode frosted
+          // fallback, which darkens instead, takes the intensity.
           return AdaptiveGlass(
             shape: widget.shape,
             settings: baseSettings, // Preserve user's saturation setting!
             quality: effectiveQuality,
             useOwnLayer: effectiveUseOwnLayer,
-            glowIntensity: _saturationAnimation.value, // 0.0-1.0 animation
+            glowIntensity: effectiveQuality == GlassQuality.minimal && !isDark
+                ? _saturationAnimation.value
+                : 0.0,
             // isStationary: true → pass isInteractive:false so _FrostedFallback
             // keeps its BackdropFilter blur in GlassQuality.minimal (the guard
             // only bites on the minimal path; standard/premium are unaffected).

@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassButton` flashed white when pressed in standard quality:** The shader added its own glow on top of the ambient base light and the sheen, which washed the surface and its rim out to white on light pages. The press now brightens as much as a native iOS 27 glass button. The dark-mode lift (`GlassDefaults.ambientBaseLightDark`), so far an estimate, is now measured too and goes from 0.14 to 0.3.
+
 # 1.35.0
 
 Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, adds cancel-action ordering, `Escape` dismissal, detached large titles, disabled/link/checkbox list tiles, and `waitForLongPress` context menus, and hardens interaction, accessibility, and viewport edge cases across the library.
