@@ -2,7 +2,7 @@
 
 ## Bug Fixes
 
-- **`GlassSegmentedControl` and `GlassPullDownButton` in scroll views:** A swipe that starts on the control now scrolls the page without lifting the pill, selecting a segment, or opening the menu. A finger that rests for 150 ms still takes hold of the control, as on iOS. `GlassMenu(enableContinuousSwipe: true)` behaves the same; controls outside a scroll view react on touch down as before.
+- **`GlassSegmentedControl` and `GlassPullDownButton` in scroll views:** A swipe that starts on the control now scrolls the page without lifting the pill, selecting a segment, or opening the menu. A finger that rests for 150 ms still takes hold of the control, as on iOS: the selected pill lifts, an unselected segment dims and is selected on release. `GlassMenu(enableContinuousSwipe: true)` behaves the same; controls outside a scroll view react on touch down as before.
 
 # 1.35.0
 

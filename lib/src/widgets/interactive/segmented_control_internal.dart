@@ -161,8 +161,8 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   /// Whether [ScrollTouchDelayRecognizer] has claimed the current touch.
   bool _isHeld = false;
 
-  /// Segment under a delayed touch, selected in [_onHoldStart].
-  int? _delayedSegment;
+  /// Unselected segment under a held touch: dimmed now, selected on release.
+  int? _pressedSegment;
 
   /// Current main-axis alignment of the indicator in the range [-1, 1].
   late double _mainAlign =
@@ -201,6 +201,8 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     if (oldWidget.enabled && !widget.enabled) {
       _isDown = false;
       _isDragging = false;
+      _pressedSegment = null;
+      _isHeld = false;
       _tapDownSelectedIndex = null;
       if (hasSelection) {
         _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
@@ -244,11 +246,31 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     );
   }
 
+  /// The segment a held touch would select if released at [globalPosition].
+  int? _selectableSegmentAt(Offset globalPosition) {
+    final box = context.findRenderObject()! as RenderBox;
+    final position = box.globalToLocal(globalPosition);
+    final reach = (Offset.zero & box.size).inflate(_kReleaseReach);
+    if (!widget.enabled || !reach.contains(position)) return null;
+
+    final isHorizontal = widget.direction == Axis.horizontal;
+    var fraction = isHorizontal
+        ? position.dx / box.size.width
+        : position.dy / box.size.height;
+    if (isHorizontal && Directionality.of(context) == TextDirection.rtl) {
+      fraction = 1 - fraction;
+    }
+    final count = widget.segments.length;
+    final index = (fraction * count).floor().clamp(0, count - 1);
+    final canSelect =
+        index != widget.selectedIndex && widget.segments[index].enabled;
+    return canSelect ? index : null;
+  }
+
   // ── Gesture handlers ──────────────────────────────────────────────────────
 
   void _onPointerDown(PointerDownEvent event) {
     if (!mounted) return;
-    _delayedSegment = null;
     _isTouchDelayed = delaysTouchForScroll(context, event);
     if (!_isTouchDelayed && _hasSelection) setState(() => _isDown = true);
   }
@@ -259,19 +281,29 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       // A claimed long press reports no cancel of its own.
       _onDragCancel();
     } else if (!_isDragging) {
-      setState(() => _isDown = false);
+      setState(() {
+        _isDown = false;
+        _pressedSegment = null;
+      });
     }
     _isHeld = false;
   }
 
   void _onHoldStart(LongPressStartDetails details) {
     _isHeld = true;
-    if (_hasSelection) setState(() => _isDown = true);
-    final segment = _delayedSegment;
-    if (segment != null) _onSegmentTap(segment);
+    setState(() {
+      _pressedSegment = _selectableSegmentAt(details.globalPosition);
+      _isDown = _pressedSegment == null;
+    });
   }
 
   void _onHoldMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (!_isDown) {
+      // The touch began on an unselected segment, so the pill stays put.
+      final segment = _selectableSegmentAt(details.globalPosition);
+      if (segment != _pressedSegment) setState(() => _pressedSegment = segment);
+      return;
+    }
     final offset = details.offsetFromOrigin;
     final distance =
         widget.direction == Axis.horizontal ? offset.dx : offset.dy;
@@ -284,6 +316,10 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   void _onHoldEnd(LongPressEndDetails details) {
     _isHeld = false;
     if (_isDragging) _onDragEnd(DragEndDetails(velocity: details.velocity));
+    if (_pressedSegment == null) return;
+    setState(() => _pressedSegment = null);
+    final segment = _selectableSegmentAt(details.globalPosition);
+    if (segment != null) _onSegmentTap(segment);
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
@@ -396,10 +432,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   }
 
   void _onSegmentTapDown(int index) {
-    if (_isTouchDelayed) {
-      _delayedSegment = index;
-      return;
-    }
+    if (_isTouchDelayed) return;
     if (!widget.enabled || !widget.segments[index].enabled) return;
     if (index != widget.selectedIndex) {
       _tapDownSelectedIndex = index;
@@ -417,6 +450,9 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   // ── Build ─────────────────────────────────────────────────────────────────
 
   static const double _kMinLensBleed = 24.0;
+
+  /// How far outside the control a held touch may lift and still select.
+  static const double _kReleaseReach = 70.0;
 
   static const _defaultDarkIndicatorColor =
       Color(0x4DEBEBF5); // rgba(235, 235, 245, 0.30)
@@ -1050,15 +1086,18 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                       ignoring: !widget.segments[i].enabled,
                       child: Opacity(
                         opacity: widget.segments[i].enabled ? 1.0 : 0.38,
-                        child: _buildSegmentContent(
-                          widget.segments[i],
-                          isSelected: widget.selectedIndex == i,
-                          selectedStyle: selectedStyle,
-                          unselectedStyle: unselectedStyle,
-                          selectedIconColor: selectedIconColor,
-                          unselectedIconColor: unselectedIconColor,
-                          animateStyle: !(widget.selectedIndex == i &&
-                              !animateSelectedTextStyle),
+                        child: _dimWhilePressed(
+                          i,
+                          child: _buildSegmentContent(
+                            widget.segments[i],
+                            isSelected: widget.selectedIndex == i,
+                            selectedStyle: selectedStyle,
+                            unselectedStyle: unselectedStyle,
+                            selectedIconColor: selectedIconColor,
+                            unselectedIconColor: unselectedIconColor,
+                            animateStyle: !(widget.selectedIndex == i &&
+                                !animateSelectedTextStyle),
+                          ),
                         ),
                       ),
                     ),
@@ -1127,19 +1166,32 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             child: Center(
               child: Opacity(
                 opacity: widget.segments[i].enabled ? 1.0 : 0.38,
-                child: _buildSegmentContent(
-                  widget.segments[i],
-                  isSelected: true,
-                  selectedStyle: style,
-                  unselectedStyle: style,
-                  selectedIconColor: iconColor,
-                  unselectedIconColor: iconColor,
-                  animateStyle: false,
+                child: _dimWhilePressed(
+                  i,
+                  child: _buildSegmentContent(
+                    widget.segments[i],
+                    isSelected: true,
+                    selectedStyle: style,
+                    unselectedStyle: style,
+                    selectedIconColor: iconColor,
+                    unselectedIconColor: iconColor,
+                    animateStyle: false,
+                  ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+
+  /// Fades the label under a held touch, with the timing of the native control.
+  Widget _dimWhilePressed(int index, {required Widget child}) {
+    return AnimatedOpacity(
+      opacity: _pressedSegment == index ? 0.2 : 1.0,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+      child: child,
     );
   }
 

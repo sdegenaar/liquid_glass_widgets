@@ -103,7 +103,15 @@ void main() {
       expect(reported, isEmpty);
     });
 
-    testWidgets('a resting finger belongs to the control', (tester) async {
+    double labelOpacity(WidgetTester tester, String label) => tester
+        .widget<AnimatedOpacity>(find
+            .ancestor(
+                of: find.text(label).first,
+                matching: find.byType(AnimatedOpacity))
+            .first)
+        .opacity;
+
+    testWidgets('a resting finger selects on release', (tester) async {
       await tester.pumpWidget(page(control()));
       await tester.pumpAndSettle();
 
@@ -111,16 +119,82 @@ void main() {
           await tester.startGesture(tester.getCenter(find.text('Two').first));
       await tester.pump(_rest);
       await tester.pump(const Duration(milliseconds: 100));
-      expect(reported, [1]);
-      expect(lift(tester), greaterThan(0));
+      expect(labelOpacity(tester, 'Two'), lessThan(1));
+      expect(lift(tester), 0);
+      expect(reported, isEmpty);
 
-      await swipeUp(tester, gesture);
+      // The page no longer scrolls.
+      await gesture.moveBy(const Offset(0, -40));
+      await tester.pump();
       expect(scroll.offset, 0);
 
       await gesture.up();
       await tester.pumpAndSettle();
+      expect(labelOpacity(tester, 'Two'), 1);
       expect(lift(tester), lessThan(0.01));
       expect(reported, [1]);
+    });
+
+    testWidgets('a held finger selects the segment it is released on',
+        (tester) async {
+      await tester.pumpWidget(page(control()));
+      await tester.pumpAndSettle();
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Three').first));
+      await tester.pump(_rest);
+      await gesture.moveTo(tester.getCenter(find.text('Two').first));
+      await tester.pump();
+      expect(labelOpacity(tester, 'Three'), 1);
+      expect(labelOpacity(tester, 'Two'), lessThan(1));
+      expect(lift(tester), 0);
+
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(reported, [1]);
+    });
+
+    testWidgets(
+        'a held finger selects nothing on the pill, far away or on '
+        'cancel', (tester) async {
+      await tester.pumpWidget(page(control()));
+      await tester.pumpAndSettle();
+      final three = tester.getCenter(find.text('Three').first);
+
+      for (final target in [
+        tester.getCenter(find.text('One').first),
+        three + const Offset(0, 200),
+      ]) {
+        final gesture = await tester.startGesture(three);
+        await tester.pump(_rest);
+        await gesture.moveTo(target);
+        await tester.pump();
+        expect(labelOpacity(tester, 'Three'), 1);
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      final gesture = await tester.startGesture(three);
+      await tester.pump(_rest);
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+      expect(labelOpacity(tester, 'Three'), 1);
+      expect(reported, isEmpty);
+    });
+
+    testWidgets('a held finger finds its segment in right-to-left order',
+        (tester) async {
+      await tester.pumpWidget(page(
+        Directionality(textDirection: TextDirection.rtl, child: control()),
+      ));
+      await tester.pumpAndSettle();
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Three').first));
+      await tester.pump(_rest);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(reported, [2]);
     });
 
     testWidgets('the pill follows a finger that rested first', (tester) async {
