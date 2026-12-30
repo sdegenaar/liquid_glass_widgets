@@ -61,6 +61,10 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   }
 
   int? _swipePointerId;
+
+  /// Touch on a trigger in a scroll view that may still scroll the page; it
+  /// opens the menu in [_handleTriggerHold] instead of on touch down.
+  int? _delayedPointerId;
   Offset _swipeStartPosition = Offset.zero;
   bool _swipeArmed = false;
   bool _openedOnPointerDown = false;
@@ -647,7 +651,24 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                 onPointerMove: _handleTriggerPointerMove,
                 onPointerUp: _handleTriggerPointerUp,
                 onPointerCancel: _handleTriggerPointerCancel,
-                child: triggerWidget,
+                child: RawGestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  excludeFromSemantics: true,
+                  gestures: {
+                    if (widget.enableContinuousSwipe)
+                      ScrollTouchDelayRecognizer:
+                          GestureRecognizerFactoryWithHandlers<
+                              ScrollTouchDelayRecognizer>(
+                        () => ScrollTouchDelayRecognizer(
+                          context: this.context,
+                          debugOwner: this,
+                        ),
+                        (instance) =>
+                            instance.onLongPressStart = _handleTriggerHold,
+                      ),
+                  },
+                  child: triggerWidget,
+                ),
               ),
             ),
           ),
@@ -674,6 +695,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   void _handleTriggerPointerDown(PointerDownEvent event) {
     if (!widget.enableContinuousSwipe) return;
+    _delayedPointerId = null;
 
     if (_overlayController.isShowing &&
         !_morphController.isClosing &&
@@ -682,8 +704,26 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       return;
     }
 
-    _swipePointerId = event.pointer;
-    _swipeStartPosition = event.position;
+    if (delaysTouchForScroll(context, event)) {
+      _delayedPointerId = event.pointer;
+      return;
+    }
+
+    _openFromPointer(event.pointer, event.position);
+  }
+
+  /// The finger rested on a trigger in a scroll view, so the touch is no longer
+  /// going to scroll the page.
+  void _handleTriggerHold(LongPressStartDetails details) {
+    final pointer = _delayedPointerId;
+    if (!mounted || pointer == null) return;
+    _openFromPointer(pointer, details.globalPosition);
+  }
+
+  void _openFromPointer(int pointer, Offset position) {
+    _delayedPointerId = null;
+    _swipePointerId = pointer;
+    _swipeStartPosition = position;
     _swipeArmed = false;
     _openedOnPointerDown = true;
 

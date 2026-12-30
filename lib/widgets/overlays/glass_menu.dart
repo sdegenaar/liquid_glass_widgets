@@ -5,6 +5,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import '../../src/utils/glass_localizations.dart';
+import '../../src/utils/scroll_touch_delay.dart';
 import '../../src/widgets/surfaces/shell_chrome_barrier.dart';
 import '../../utils/glass_morph_controller.dart';
 import '../../utils/indicator_lens.dart';
@@ -320,7 +321,9 @@ class GlassMenu extends StatefulWidget {
   ///
   /// When true, pressing down on the trigger opens the menu immediately and
   /// allows the user to slide across items and release to activate in a single
-  /// unbroken gesture without lifting their finger.
+  /// unbroken gesture without lifting their finger. Inside a scroll view the
+  /// menu opens once the finger has rested for a moment, so a swipe that starts
+  /// on the trigger scrolls the page.
   ///
   /// If the finger is released within [continuousSwipeSlop] of the touch-down
   /// origin, the gesture is treated as a tap and the menu remains open for

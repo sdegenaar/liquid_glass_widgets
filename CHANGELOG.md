@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassSegmentedControl` and `GlassPullDownButton` in scroll views:** A swipe that starts on the control now scrolls the page without lifting the pill, selecting a segment, or opening the menu. A finger that rests for 150 ms still takes hold of the control, as on iOS. `GlassMenu(enableContinuousSwipe: true)` behaves the same; controls outside a scroll view react on touch down as before.
+
 # 1.35.0
 
 Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, adds cancel-action ordering, `Escape` dismissal, detached large titles, disabled/link/checkbox list tiles, and `waitForLongPress` context menus, and hardens interaction, accessibility, and viewport edge cases across the library.
