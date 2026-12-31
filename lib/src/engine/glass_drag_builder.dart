@@ -10,6 +10,7 @@
 
 import 'package:flutter/widgets.dart';
 import '../../types/interaction_notification.dart';
+import '../utils/pointer_claim_notification.dart';
 
 class GlassDragBuilder extends StatefulWidget {
   const GlassDragBuilder({
@@ -72,6 +73,10 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
 
   bool _shouldIgnoreCurrentPointer = false;
 
+  // The pointer this widget follows, and the one a control inside it has taken.
+  int? _pointer;
+  int? _claimedPointer;
+
   bool get isDragging => _rawOffset != null;
 
   /// Computes the exposed offset with continuous slop subtraction.
@@ -104,11 +109,24 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
     }
   }
 
+  void _handleClaim(int pointer) {
+    _claimedPointer = pointer;
+    if (pointer != _pointer || _rawOffset == null || !mounted) return;
+    setState(() {
+      _dragEngaged = false;
+      _rawOffset = null;
+      _lastExposedOffset = null;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    return NotificationListener<InteractionNotification>(
+    return NotificationListener<Notification>(
       onNotification: (notification) {
-        if (widget.suppressInteractionOnChildren) {
+        if (notification is PointerClaimNotification) {
+          _handleClaim(notification.pointer);
+        } else if (notification is InteractionNotification &&
+            widget.suppressInteractionOnChildren) {
           _shouldIgnoreCurrentPointer = true;
         }
         return false; // Let it bubble
@@ -116,13 +134,14 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
       child: Listener(
         behavior: widget.behavior,
         onPointerDown: (event) {
-          if (!widget.enabled) return;
+          if (!widget.enabled || event.pointer == _claimedPointer) return;
           if (widget.suppressInteractionOnChildren &&
               _shouldIgnoreCurrentPointer) {
             _shouldIgnoreCurrentPointer = false;
             return;
           }
           if (!mounted) return;
+          _pointer = event.pointer;
           setState(() {
             _dragEngaged = false;
             _rawOffset = Offset.zero;

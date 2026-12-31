@@ -52,6 +52,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   bool _isInteractingWithChild = false;
   bool _suppressScalingForSession = false;
   int? _activePointer;
+
+  /// The pointer a control in the sheet has taken for its own gesture.
+  int? _claimedPointer;
   bool _didApplyDrag = false;
 
   // ── Unified Gesture & Scroll ──────────────────────────────────────────────
@@ -656,8 +659,21 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // Gesture Handlers — Pointer Events (Content Zone)
   // ════════════════════════════════════════════════════════════════════════
 
+  /// Leaves [pointer] to the control that took it, putting the sheet back if
+  /// it already followed the finger.
+  void _yieldPointer(int pointer) {
+    _claimedPointer = pointer;
+    if (pointer == _activePointer) {
+      _onPointerCancel(PointerCancelEvent(pointer: pointer));
+    }
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) {
+      _isInteractingWithChild = false;
+      return;
+    }
     // A fitted sheet ignores touches while it slides out. One that a jump
     // left partly on screen can still be dragged back.
     if (_fitted.heldByTouchOrMorph ||
@@ -1666,9 +1682,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           );
         }
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: _onScrollNotification,
-          child: result,
+        return NotificationListener<PointerClaimNotification>(
+          onNotification: (notification) {
+            _yieldPointer(notification.pointer);
+            return false;
+          },
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: result,
+          ),
         );
       },
     );

@@ -1,3 +1,9 @@
+# Unreleased
+
+## Bug Fixes
+
+- **`GlassModalSheet` moved while sliding through a menu:** A finger that opened a `GlassMenu(enableContinuousSwipe: true)` or `GlassPullDownButton` inside a sheet and slid down to an item dragged the sheet along. The sheet now leaves that finger to the menu and follows the next one as usual.
+
 # 1.35.0
 
 Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, adds cancel-action ordering, `Escape` dismissal, detached large titles, disabled/link/checkbox list tiles, and `waitForLongPress` context menus, and hardens interaction, accessibility, and viewport edge cases across the library.
