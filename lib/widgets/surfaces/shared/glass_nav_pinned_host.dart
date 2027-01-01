@@ -1899,7 +1899,13 @@ GlassBarIconItem _backItem(
   GlassNavBarRegistration registration,
 ) {
   return GlassBarIconItem(
-    icon: const Icon(CupertinoIcons.back),
+    icon: Icon(
+      CupertinoIcons.back,
+      color: CupertinoDynamicColor.maybeResolve(
+        registration.backButtonColor,
+        context,
+      ),
+    ),
     id: _backItemId,
     label: Localizations.of<CupertinoLocalizations>(
           context,

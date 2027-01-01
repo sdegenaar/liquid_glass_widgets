@@ -177,6 +177,7 @@ class GlassPinnedBarChrome extends StatefulWidget {
     this.backButton = true,
     this.leadingItemsSupplementBackButton = false,
     this.onBack,
+    this.backButtonColor,
     this.buttonSize,
     this.toolbarHeight,
     this.buttonSettings,
@@ -225,6 +226,14 @@ class GlassPinnedBarChrome extends StatefulWidget {
   /// Set this for router-specific semantics such as go_router's
   /// `context.pop()`.
   final VoidCallback? onBack;
+
+  /// Colour of the automatic back button's chevron.
+  ///
+  /// Defaults to [CupertinoColors.label] when null. Set it where the chevron
+  /// should follow the content behind the bar rather than the app's
+  /// brightness, as the icons an app passes in [leading] and [actions] can
+  /// with [Icon.color]. Supports [CupertinoDynamicColor].
+  final Color? backButtonColor;
 
   /// Diameter of standalone bar buttons (the automatic back button and
   /// non-shared items), in logical pixels.
@@ -462,6 +471,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
         leading: widget.leading,
         showsBackButton: _showsBack,
         onBack: widget.onBack,
+        backButtonColor: widget.backButtonColor,
         buttonSize: widget.buttonSize,
         toolbarHeight: widget.toolbarHeight,
         buttonSettings: widget.buttonSettings,
@@ -543,7 +553,13 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
       return SizedBox(width: size, height: size);
     }
     return GlassButton(
-      icon: const Icon(CupertinoIcons.back),
+      icon: Icon(
+        CupertinoIcons.back,
+        color: CupertinoDynamicColor.maybeResolve(
+          widget.backButtonColor,
+          context,
+        ),
+      ),
       width: size,
       height: size,
       iconSize: GlassNavPinnedMetrics.iconSize,

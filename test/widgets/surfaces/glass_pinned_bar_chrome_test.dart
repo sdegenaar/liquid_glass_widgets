@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,8 +20,10 @@ void main() {
     Widget home, {
     bool shell = true,
     TextDirection textDirection = TextDirection.ltr,
+    Brightness brightness = Brightness.light,
   }) {
     return MaterialApp(
+      theme: ThemeData(brightness: brightness),
       builder: (context, child) {
         final content = Directionality(
           textDirection: textDirection,
@@ -46,6 +49,106 @@ void main() {
 
   Finder inBar(Finder matching) =>
       find.descendant(of: find.byType(AppBar), matching: matching);
+
+  group('backButtonColor', () {
+    Color? chevronColor(WidgetTester tester) => tester
+        .widget<RichText>(find.descendant(
+          of: find.byIcon(CupertinoIcons.back),
+          matching: find.byType(RichText),
+        ))
+        .text
+        .style
+        ?.color;
+
+    Future<void> pushScreen(
+      WidgetTester tester, {
+      required bool shell,
+      required ValueListenable<Color?> color,
+      Brightness brightness = Brightness.light,
+    }) async {
+      await tester.pumpWidget(shellApp(
+        const _MaterialBarScreen(
+          title: 'Inbox',
+          actionIcon: CupertinoIcons.add,
+        ),
+        shell: shell,
+        brightness: brightness,
+      ));
+      await settle(tester);
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+              builder: (_) => ValueListenableBuilder<Color?>(
+                valueListenable: color,
+                builder: (_, value, __) => _MaterialBarScreen(
+                  title: 'Thread',
+                  actionIcon: CupertinoIcons.add,
+                  backButtonColor: value,
+                ),
+              ),
+            ),
+          );
+      await settle(tester);
+      expect(
+        inHost(find.byIcon(CupertinoIcons.back)),
+        shell ? findsOneWidget : findsNothing,
+      );
+    }
+
+    for (final shell in [true, false]) {
+      final where = shell ? 'in the shell' : 'in-route';
+
+      testWidgets('colours the chevron $where and follows changes',
+          (tester) async {
+        final color = ValueNotifier<Color?>(null);
+        addTearDown(color.dispose);
+        await pushScreen(tester, shell: shell, color: color);
+        // The label colour, as before the option existed.
+        expect(chevronColor(tester), isSameColorAs(const Color(0xFF000000)));
+
+        color.value = const Color(0xFFFFFFFF);
+        await settle(tester);
+        expect(chevronColor(tester), isSameColorAs(const Color(0xFFFFFFFF)));
+
+        color.value = null;
+        await settle(tester);
+        expect(chevronColor(tester), isSameColorAs(const Color(0xFF000000)));
+      });
+
+      testWidgets('resolves a dynamic colour $where', (tester) async {
+        final color = ValueNotifier<Color?>(
+          const CupertinoDynamicColor.withBrightness(
+            color: Color(0xFF112233),
+            darkColor: Color(0xFF445566),
+          ),
+        );
+        addTearDown(color.dispose);
+        await pushScreen(
+          tester,
+          shell: shell,
+          color: color,
+          brightness: Brightness.dark,
+        );
+        expect(chevronColor(tester), isSameColorAs(const Color(0xFF445566)));
+      });
+    }
+
+    testWidgets('GlassAppBar.pinned passes it on', (tester) async {
+      await tester.pumpWidget(shellApp(const SizedBox()));
+      tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const GlassScaffold(
+                appBar: GlassAppBar.pinned(
+                  title: Text('Detail'),
+                  backButtonColor: Color(0xFFFFFFFF),
+                ),
+                body: SizedBox(),
+              ),
+            ),
+          );
+      await settle(tester);
+      expect(chevronColor(tester), isSameColorAs(const Color(0xFFFFFFFF)));
+    });
+  });
 
   group('horizontal inset', () {
     /// The chrome's own box, which is what the inset positions.
@@ -1351,11 +1454,13 @@ class _MaterialBarScreen extends StatelessWidget {
     this.platformViewBackdrop = false,
     this.buttonSettings,
     this.actionIconSize,
+    this.backButtonColor,
   });
 
   final String title;
   final IconData actionIcon;
   final double? actionIconSize;
+  final Color? backButtonColor;
   final VoidCallback? onBack;
   final bool backButton;
   final bool enabled;
@@ -1374,6 +1479,7 @@ class _MaterialBarScreen extends StatelessWidget {
       ],
       backButton: backButton,
       onBack: onBack,
+      backButtonColor: backButtonColor,
       enabled: enabled,
       horizontalInset: horizontalInset,
       platformViewBackdrop: platformViewBackdrop,
