@@ -353,8 +353,8 @@ class GlassScaffold extends StatelessWidget {
 
   /// The preferred height of the app bar, used for padding calculations.
   ///
-  /// When [appBar] is a [PreferredSizeWidget], this value is overridden by
-  /// [PreferredSizeWidget], this value is overridden by `preferredSize.height`. Defaults to 44.0.
+  /// When [appBar] (or its unwrapped bar) is a [PreferredSizeWidget], this
+  /// value is overridden by `preferredSize.height`. Defaults to 44.0.
   final double appBarHeight;
 
   /// The height of the bottom bar, used for padding calculations.
@@ -498,24 +498,19 @@ class GlassScaffold extends StatelessWidget {
             (bottom is GlassTabBar && bottom.followsVerticalBar));
 
     // Resolve effective bar heights.
-    // If appBar (or its unwrapped bar) implements PreferredSizeWidget, use its
-    // preferred height; otherwise fall back to the explicit appBarHeight.
+    // If appBar (or its unwrapped bar) supplies a preferred size, use its
+    // height; otherwise fall back to the explicit appBarHeight /
+    // bottomBarHeight so GlassBarWrapper around a non-PreferredSizeWidget
+    // (such as GlassToolbar) does not collapse to 0.
     final effectiveAppBarHeight = appBarInStrip
         ? verticalBar.rowTop + GlassVerticalBarMetrics.rowHeight
         : statusRow != null
             ? math.max(0.0, statusRow.bottom - topPad)
-            : appBar is PreferredSizeWidget
-                ? (appBar! as PreferredSizeWidget).preferredSize.height
-                : bar is PreferredSizeWidget
-                    ? bar.preferredSize.height
-                    : appBarHeight;
+            : _resolveScaffoldBarPreferredHeight(appBar) ?? appBarHeight;
     final effectiveBottomBarHeight = bottomBarInStrip
         ? 0.0
-        : bottomBar is PreferredSizeWidget
-            ? (bottomBar as PreferredSizeWidget).preferredSize.height
-            : bottom is PreferredSizeWidget
-                ? bottom.preferredSize.height
-                : (bottomBar != null ? (bottomBarHeight ?? 60.0) : 0.0);
+        : _resolveScaffoldBarPreferredHeight(bottomBar) ??
+            (bottomBar != null ? (bottomBarHeight ?? 60.0) : 0.0);
 
     // Resolve edge fade toggles.
     //
@@ -898,6 +893,30 @@ class GlassScaffold extends StatelessWidget {
       child: scaffold,
     );
   }
+}
+
+/// Resolves the preferred height of a scaffold bar or wrapper chain, returning
+/// `null` when neither an explicit [GlassBarWrapper] `preferredSize` nor any
+/// wrapped [PreferredSizeWidget] provides one (e.g. a wrapped [GlassToolbar]).
+double? _resolveScaffoldBarPreferredHeight(Widget? widget) {
+  var current = widget;
+  while (current != null) {
+    if (current is GlassBarWrapper) {
+      if (current._preferredSize != null) {
+        return current._preferredSize.height;
+      }
+      current = current.bar;
+    } else if (current is PreferredSizeWidget) {
+      return current.preferredSize.height;
+    } else if (current is KeyedSubtree) {
+      current = current.child;
+    } else if (current is ProxyWidget) {
+      current = current.child;
+    } else {
+      return null;
+    }
+  }
+  return null;
 }
 
 /// Peels transparent single-child bar wrappers ([GlassBarWrapper],

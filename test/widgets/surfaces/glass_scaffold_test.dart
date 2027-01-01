@@ -1065,6 +1065,97 @@ void main() {
         closeTo(bottomBar.preferredSize.height + 20.0, 0.01),
       );
     });
+
+    testWidgets(
+        'GlassBarWrapper around non-PreferredSizeWidget bars (e.g. '
+        'GlassToolbar) preserves fallback heights and explicit overrides',
+        (tester) async {
+      // 1. Wrapped GlassToolbar with default bottomBarHeight (60.0) and
+      //    wrapped plain appBar with custom appBarHeight (56.0).
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GlassScaffold(
+            extendBody: false,
+            appBarHeight: 56.0,
+            appBar: GlassBarWrapper(
+              bar: const SizedBox(height: 56.0),
+              builder: (_, bar) => Material(
+                type: MaterialType.transparency,
+                child: bar,
+              ),
+            ),
+            bottomBar: GlassBarWrapper(
+              bar: const GlassToolbar(
+                children: [Text('Action')],
+              ),
+              builder: (_, bar) => Material(
+                type: MaterialType.transparency,
+                child: bar,
+              ),
+            ),
+            body: const SizedBox.expand(key: ValueKey('non-extended-body')),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bodyRect =
+          tester.getRect(find.byKey(const ValueKey('non-extended-body')));
+      expect(bodyRect.top, closeTo(56.0, 0.01));
+      expect(600.0 - bodyRect.bottom, closeTo(60.0, 0.01));
+
+      // 2. Custom bottomBarHeight is honoured when GlassBarWrapper has no
+      //    explicit preferredSize, and explicit preferredSize wins when set.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GlassScaffold(
+            bottomBarHeight: 72.0,
+            bottomBar: KeyedSubtree(
+              key: const ValueKey('nested-toolbar-wrapper'),
+              child: GlassBarWrapper(
+                bar: const GlassToolbar(
+                  children: [Text('Action')],
+                ),
+                builder: (_, bar) => Material(
+                  type: MaterialType.transparency,
+                  child: bar,
+                ),
+              ),
+            ),
+            body: const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final edgeFallback = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(edgeFallback.bottomFadeHeight, closeTo(72.0 + 20.0, 0.01));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GlassScaffold(
+            bottomBarHeight: 72.0,
+            bottomBar: GlassBarWrapper(
+              preferredSize: const Size.fromHeight(50.0),
+              bar: const GlassToolbar(
+                children: [Text('Action')],
+              ),
+              builder: (_, bar) => Material(
+                type: MaterialType.transparency,
+                child: bar,
+              ),
+            ),
+            body: const SizedBox.expand(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final edgeExplicit = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(edgeExplicit.bottomFadeHeight, closeTo(50.0 + 20.0, 0.01));
+    });
   });
 }
 
