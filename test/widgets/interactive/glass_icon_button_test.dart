@@ -746,5 +746,124 @@ void main() {
         expect(glowOf(const Key('disabled_glow')).glowRadius, equals(0.0));
       },
     );
+
+    testWidgets(
+      'disabled GlassIconButton avoids tertiaryLabel double-dimming across filled, clear, transparent, and prominent styles in glass and solid modes',
+      (tester) async {
+        for (final brightness in Brightness.values) {
+          final expectedLabel = brightness == Brightness.light
+              ? CupertinoColors.label.color
+              : CupertinoColors.label.darkColor;
+
+          for (final surfaceStyle in GlassSurfaceStyle.values) {
+            for (final style in GlassButtonStyle.values) {
+              await tester.pumpWidget(
+                cupertinoHost(
+                  brightness: brightness,
+                  primaryColor: CupertinoColors.systemBlue,
+                  child: AdaptiveLiquidGlassLayer(
+                    settings: defaultTestGlassSettings,
+                    child: GlassIconButton(
+                      icon: const Icon(CupertinoIcons.star),
+                      surfaceStyle: surfaceStyle,
+                      style: style,
+                      onPressed: null,
+                    ),
+                  ),
+                ),
+              );
+              await tester.pumpAndSettle();
+
+              final resolvedColor = innerIconThemeOf(tester).color!;
+              final expectContrastingWhite =
+                  surfaceStyle == GlassSurfaceStyle.solid &&
+                      style == GlassButtonStyle.prominent;
+              final expectedColor = expectContrastingWhite
+                  ? CupertinoColors.white
+                  : expectedLabel;
+
+              expect(
+                resolvedColor.toARGB32(),
+                equals(expectedColor.toARGB32()),
+                reason:
+                    'Disabled $surfaceStyle/$style ($brightness) must use full-alpha '
+                    'foreground rather than tertiaryLabel',
+              );
+              expect(
+                resolvedColor.a,
+                equals(1.0),
+                reason:
+                    'Disabled $surfaceStyle/$style ($brightness) icon color must stay '
+                    'opaque so GlassButton dims it exactly once',
+              );
+
+              final controlledOpacities = tester
+                  .widgetList<GlassControlledOpacity>(
+                    find.descendant(
+                      of: find.byType(GlassIconButton),
+                      matching: find.byType(GlassControlledOpacity),
+                    ),
+                  )
+                  .where((o) => o.opacity == 0.5)
+                  .toList();
+              expect(
+                controlledOpacities,
+                hasLength(1),
+                reason:
+                    'Disabled $surfaceStyle/$style ($brightness) must dim exactly '
+                    'once via GlassControlledOpacity(0.5)',
+              );
+              expect(
+                find.descendant(
+                  of: find.byType(GlassIconButton),
+                  matching: find.byType(Opacity),
+                ),
+                findsNothing,
+              );
+            }
+          }
+        }
+      },
+    );
+
+    testWidgets(
+      'disabled GlassIconButton preserves explicit iconColor and dims once via GlassControlledOpacity(0.5)',
+      (tester) async {
+        for (final surfaceStyle in GlassSurfaceStyle.values) {
+          await tester.pumpWidget(
+            cupertinoHost(
+              brightness: Brightness.light,
+              child: AdaptiveLiquidGlassLayer(
+                settings: defaultTestGlassSettings,
+                child: GlassIconButton(
+                  icon: const Icon(CupertinoIcons.heart_fill),
+                  surfaceStyle: surfaceStyle,
+                  iconColor: CupertinoColors.systemPink,
+                  onPressed: null,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            innerIconThemeOf(tester).color!.toARGB32(),
+            equals(CupertinoColors.systemPink.color.toARGB32()),
+            reason:
+                '$surfaceStyle: explicit iconColor must not be overwritten or pre-dimmed',
+          );
+          final controlledOpacities = tester
+              .widgetList<GlassControlledOpacity>(
+                find.descendant(
+                  of: find.byType(GlassIconButton),
+                  matching: find.byType(GlassControlledOpacity),
+                ),
+              )
+              .where((o) => o.opacity == 0.5)
+              .toList();
+          expect(controlledOpacities, hasLength(1));
+        }
+      },
+    );
   });
 }

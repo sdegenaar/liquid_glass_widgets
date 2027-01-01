@@ -619,8 +619,10 @@ class GlassSegmentedControl extends StatefulWidget {
 
   /// Whether the control responds to taps, drags, and keyboard activation.
   ///
-  /// When `false`, interaction is blocked across all segments and the control
-  /// renders at 50% opacity (matching native disabled `UISegmentedControl`).
+  /// When `false`, interaction is blocked across all segments, the track
+  /// background stays opaque (matching native disabled `UISegmentedControl`),
+  /// and interior segment content and the resting indicator pill dim to 50%
+  /// opacity without wrapping glass shaders in an ancestor [Opacity] layer.
   /// Defaults to `true`.
   final bool enabled;
 
@@ -747,17 +749,14 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
         ),
       );
 
-      final effectiveContent =
-          widget.enabled ? content : Opacity(opacity: 0.5, child: content);
-
       if (widget.useOwnLayer) {
         return AdaptiveLiquidGlassLayer(
           settings: effectiveSettings,
           quality: effectiveQuality,
-          child: effectiveContent,
+          child: content,
         );
       }
-      return effectiveContent;
+      return content;
     }
 
     // ── Fixed mode: equal-width SegmentedControlContent ───────────────────────
@@ -810,16 +809,13 @@ class _GlassSegmentedControlState extends State<GlassSegmentedControl> {
       ),
     );
 
-    final effectiveControl =
-        widget.enabled ? control : Opacity(opacity: 0.5, child: control);
-
     if (widget.useOwnLayer) {
       return AdaptiveLiquidGlassLayer(
         settings: effectiveSettings,
         quality: effectiveQuality,
-        child: effectiveControl,
+        child: control,
       );
     }
-    return effectiveControl;
+    return control;
   }
 }

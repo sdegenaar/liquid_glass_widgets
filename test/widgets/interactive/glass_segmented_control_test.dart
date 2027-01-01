@@ -2,8 +2,11 @@
 import 'dart:ui';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_backdrop_group_boundary.dart';
+import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart';
 import 'package:liquid_glass_widgets/src/widgets/interactive/scrollable_segment_content.dart';
 import 'package:liquid_glass_widgets/src/widgets/interactive/segmented_control_internal.dart';
 import 'package:liquid_glass_widgets/widgets/shared/glass_effect.dart';
@@ -1962,6 +1965,521 @@ void main() {
         selectedRect2.right,
         lessThanOrEqualTo(controlRect().right + 1),
       );
+    });
+  });
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Disabled state (enabled: false) — no outer Opacity saveLayer over glass,
+  // opaque track background, interior GlassControlledOpacity, State stability
+  // ──────────────────────────────────────────────────────────────────────────
+
+  group('GlassSegmentedControl enabled: false', () {
+    void expectNoOpacityAncestorAboveGlass(WidgetTester tester, Finder scope) {
+      final rootRo = tester.renderObject(scope);
+      for (final glassFinder in [
+        find.descendant(of: scope, matching: find.byType(AdaptiveGlass)),
+        find.descendant(of: scope, matching: find.byType(GlassEffect)),
+        find.descendant(
+          of: scope,
+          matching: find.byType(AnimatedGlassIndicator),
+        ),
+      ]) {
+        for (final element in glassFinder.evaluate()) {
+          expect(
+            find.ancestor(
+              of: find.byElementPredicate((e) => identical(e, element)),
+              matching: find.byType(Opacity),
+            ),
+            findsNothing,
+            reason: '${element.widget.runtimeType} must never be wrapped in an '
+                'ancestor stock Opacity saveLayer',
+          );
+          expect(
+            find.ancestor(
+              of: find.byElementPredicate((e) => identical(e, element)),
+              matching: find.byType(GlassControlledOpacity),
+            ),
+            findsNothing,
+            reason: '${element.widget.runtimeType} must never be wrapped in an '
+                'ancestor GlassControlledOpacity',
+          );
+          RenderObject? cursor = element.renderObject?.parent;
+          while (cursor != null && cursor != rootRo) {
+            expect(
+              opensRenderPassBelow(cursor),
+              isFalse,
+              reason:
+                  'Ancestor $cursor above ${element.widget.runtimeType} must '
+                  'not trip opensRenderPassBelow()',
+            );
+            cursor = cursor.parent;
+          }
+        }
+      }
+    }
+
+    testWidgets(
+        'fixed disabled control keeps track opaque, has zero Opacity over glass/indicator, dims interior via GlassControlledOpacity, and blocks interaction/semantics',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null);
+
+      const trackColor = Color(0xFFCCCCCC);
+      const pillColor = Color(0xFFFFFFFF);
+
+      for (final nativeLens in [false, true]) {
+        SegmentedControlContent.debugNativeLensSupported = nativeLens;
+        for (final quality in [GlassQuality.standard, GlassQuality.premium]) {
+          final selections = <int>[];
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 300,
+                child: GlassSegmentedControl(
+                  quality: quality,
+                  useOwnLayer: true,
+                  enabled: false,
+                  backgroundColor: trackColor,
+                  indicatorColor: pillColor,
+                  segments: const [
+                    GlassSegment(label: 'Day'),
+                    GlassSegment(label: 'Week'),
+                    GlassSegment(label: 'Month'),
+                  ],
+                  selectedIndex: 0,
+                  onSegmentSelected: selections.add,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final controlFinder = find.byType(GlassSegmentedControl);
+          expectNoOpacityAncestorAboveGlass(tester, controlFinder);
+
+          // Track background DecoratedBox keeps full un-dimmed color with no
+          // ancestor Opacity washing it out.
+          final trackBoxFinder = find.descendant(
+            of: controlFinder,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is DecoratedBox &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).color == trackColor,
+            ),
+          );
+          expect(trackBoxFinder, findsOneWidget);
+          expect(
+            find.ancestor(of: trackBoxFinder, matching: find.byType(Opacity)),
+            findsNothing,
+          );
+          expect(
+            find.ancestor(
+              of: trackBoxFinder,
+              matching: find.byType(GlassControlledOpacity),
+            ),
+            findsNothing,
+          );
+
+          // Interior labels dim via GlassControlledOpacity(0.5).
+          final controlledOpacities = tester.widgetList<GlassControlledOpacity>(
+            find.descendant(
+              of: controlFinder,
+              matching: find.byType(GlassControlledOpacity),
+            ),
+          );
+          expect(controlledOpacities, isNotEmpty);
+          expect(
+            controlledOpacities.every((o) => o.opacity == 0.5),
+            isTrue,
+          );
+
+          // Resting pill dims via attenuated indicatorColor alpha (0.5×).
+          final restingIndicator = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.descendant(
+                  of: controlFinder,
+                  matching: find.byType(AnimatedGlassIndicator),
+                ),
+              )
+              .firstWhere((i) => i.paintBackground);
+          expect(restingIndicator.indicatorColor.a, closeTo(0.5, 0.01));
+
+          // Taps and drags are blocked.
+          await tester.tap(find.text('Month').first, warnIfMissed: false);
+          await tester.pumpAndSettle();
+          await tester.drag(controlFinder, const Offset(180, 0));
+          await tester.pumpAndSettle();
+          expect(selections, isEmpty);
+
+          // All segments expose disabled semantics with no tap action.
+          for (final label in ['Day', 'Week', 'Month']) {
+            final data = tester
+                .getSemantics(find.bySemanticsLabel(label))
+                .getSemanticsData();
+            expect(data.hasFlag(SemanticsFlag.isEnabled), isFalse);
+            expect(data.hasAction(SemanticsAction.tap), isFalse);
+          }
+        }
+      }
+      handle.dispose();
+    });
+
+    testWidgets(
+        'scrollable disabled control keeps track opaque, has zero Opacity over glass/indicator, dims interior via GlassControlledOpacity, and blocks tap/drag/scroll/semantics',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      addTearDown(
+          () => SegmentedControlContent.debugNativeLensSupported = null);
+
+      const trackColor = Color(0xFFCCCCCC);
+      const pillColor = Color(0xFFFFFFFF);
+
+      for (final nativeLens in [false, true]) {
+        SegmentedControlContent.debugNativeLensSupported = nativeLens;
+        for (final quality in [GlassQuality.standard, GlassQuality.premium]) {
+          final scrollController = ScrollController();
+          addTearDown(scrollController.dispose);
+          final selections = <int>[];
+
+          await tester.pumpWidget(
+            createTestApp(
+              child: SizedBox(
+                width: 200,
+                child: GlassSegmentedControl.scrollable(
+                  quality: quality,
+                  useOwnLayer: true,
+                  enabled: false,
+                  scrollController: scrollController,
+                  backgroundColor: trackColor,
+                  indicatorColor: pillColor,
+                  segments: const [
+                    GlassSegment(label: 'Alpha Segment'),
+                    GlassSegment(label: 'Beta Segment'),
+                    GlassSegment(label: 'Gamma Segment'),
+                    GlassSegment(label: 'Delta Segment'),
+                  ],
+                  selectedIndex: 0,
+                  onSegmentSelected: selections.add,
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final controlFinder = find.byType(GlassSegmentedControl);
+          expectNoOpacityAncestorAboveGlass(tester, controlFinder);
+
+          // Track background keeps full un-dimmed color with no ancestor Opacity.
+          final trackFinder = find.descendant(
+            of: controlFinder,
+            matching: find.byWidgetPredicate(
+              (w) =>
+                  w is Container &&
+                  w.decoration is BoxDecoration &&
+                  (w.decoration as BoxDecoration).color == trackColor,
+            ),
+          );
+          expect(trackFinder, findsOneWidget);
+          expect(
+            find.ancestor(of: trackFinder, matching: find.byType(Opacity)),
+            findsNothing,
+          );
+          expect(
+            find.ancestor(
+              of: trackFinder,
+              matching: find.byType(GlassControlledOpacity),
+            ),
+            findsNothing,
+          );
+
+          // Interior labels dim via GlassControlledOpacity(0.5).
+          final controlledOpacities = tester.widgetList<GlassControlledOpacity>(
+            find.descendant(
+              of: controlFinder,
+              matching: find.byType(GlassControlledOpacity),
+            ),
+          );
+          expect(controlledOpacities, isNotEmpty);
+          expect(
+            controlledOpacities.every((o) => o.opacity == 0.5),
+            isTrue,
+          );
+
+          // Resting pill dims via attenuated indicatorColor alpha (0.5×).
+          final restingIndicator = tester
+              .widgetList<AnimatedGlassIndicator>(
+                find.descendant(
+                  of: controlFinder,
+                  matching: find.byType(AnimatedGlassIndicator),
+                ),
+              )
+              .firstWhere((i) => i.paintBackground);
+          expect(restingIndicator.indicatorColor.a, closeTo(0.5, 0.01));
+
+          // Taps, drags, and scrolling are blocked.
+          final initialScrollOffset = scrollController.offset;
+          await tester.tap(
+            find.text('Beta Segment').first,
+            warnIfMissed: false,
+          );
+          await tester.pumpAndSettle();
+          await tester.drag(controlFinder, const Offset(-120, 0));
+          await tester.pumpAndSettle();
+          expect(selections, isEmpty);
+          expect(scrollController.offset, equals(initialScrollOffset));
+
+          // Semantics report disabled with no tap action.
+          for (final label in ['Alpha Segment', 'Beta Segment']) {
+            final data = tester
+                .getSemantics(find.bySemanticsLabel(label))
+                .getSemanticsData();
+            expect(data.hasFlag(SemanticsFlag.isEnabled), isFalse);
+            expect(data.hasAction(SemanticsAction.tap), isFalse);
+          }
+        }
+      }
+      handle.dispose();
+    });
+
+    testWidgets(
+        'toggling enabled true -> false -> true preserves child State and restores alwaysNeedsCompositing == false (fixed & scrollable)',
+        (tester) async {
+      // 1. Fixed mode (also exercises disabling mid-press while glass settles)
+      final fixedEnabled = ValueNotifier<bool>(true);
+      addTearDown(fixedEnabled.dispose);
+      var fixedMounts = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: fixedEnabled,
+              builder: (_, isEnabled, __) => GlassSegmentedControl(
+                height: 56,
+                quality: GlassQuality.standard,
+                useOwnLayer: true,
+                enabled: isEnabled,
+                segments: [
+                  GlassSegment(
+                    label: 'One',
+                    icon: _StatefulSegmentIcon(
+                      onInitState: () => fixedMounts++,
+                    ),
+                  ),
+                  const GlassSegment(label: 'Two'),
+                ],
+                selectedIndex: 0,
+                onSegmentSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(fixedMounts, 1);
+
+      Iterable<RenderOpacity> controlledRenderObjects() => find
+          .descendant(
+            of: find.byType(GlassSegmentedControl),
+            matching: find.byType(GlassControlledOpacity),
+          )
+          .evaluate()
+          .map((e) => e.renderObject! as RenderOpacity);
+
+      expect(controlledRenderObjects(), isNotEmpty);
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(1.0));
+        expect(ro.alwaysNeedsCompositing, isFalse);
+        expect(ro.isRepaintBoundary, isFalse);
+      }
+
+      // Press down to activate the glass lens, then disable mid-press.
+      final press =
+          await tester.startGesture(tester.getCenter(find.text('One')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+
+      fixedEnabled.value = false;
+      await tester.pump();
+      // Mid-settle frame: GlassEffect/AdaptiveGlass is still mounted while
+      // thickness settles — must STILL have zero Opacity/saveLayer ancestors!
+      expectNoOpacityAncestorAboveGlass(
+        tester,
+        find.byType(GlassSegmentedControl),
+      );
+      await press.up();
+      await tester.pumpAndSettle();
+
+      expect(fixedMounts, 1);
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(0.5));
+        expect(ro.alwaysNeedsCompositing, isTrue);
+      }
+
+      fixedEnabled.value = true;
+      await tester.pumpAndSettle();
+      expect(fixedMounts, 1);
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(1.0));
+        expect(ro.alwaysNeedsCompositing, isFalse);
+        expect(ro.isRepaintBoundary, isFalse);
+      }
+
+      // 2. Scrollable mode
+      final scrollableEnabled = ValueNotifier<bool>(true);
+      addTearDown(scrollableEnabled.dispose);
+      var scrollableMounts = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: scrollableEnabled,
+              builder: (_, isEnabled, __) => GlassSegmentedControl.scrollable(
+                height: 56,
+                quality: GlassQuality.standard,
+                useOwnLayer: true,
+                enabled: isEnabled,
+                segments: [
+                  GlassSegment(
+                    id: 'a',
+                    label: 'Alpha',
+                    icon: _StatefulSegmentIcon(
+                      onInitState: () => scrollableMounts++,
+                    ),
+                  ),
+                  const GlassSegment(id: 'b', label: 'Beta'),
+                  const GlassSegment(id: 'c', label: 'Gamma'),
+                ],
+                selectedIndex: 0,
+                onSegmentSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final initialScrollableMounts = scrollableMounts;
+      expect(initialScrollableMounts, greaterThanOrEqualTo(1));
+
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(1.0));
+        expect(ro.alwaysNeedsCompositing, isFalse);
+        expect(ro.isRepaintBoundary, isFalse);
+      }
+
+      scrollableEnabled.value = false;
+      await tester.pumpAndSettle();
+      expect(scrollableMounts, initialScrollableMounts);
+      expectNoOpacityAncestorAboveGlass(
+        tester,
+        find.byType(GlassSegmentedControl),
+      );
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(0.5));
+        expect(ro.alwaysNeedsCompositing, isTrue);
+      }
+
+      scrollableEnabled.value = true;
+      await tester.pumpAndSettle();
+      expect(scrollableMounts, initialScrollableMounts);
+      for (final ro in controlledRenderObjects()) {
+        expect(ro.opacity, equals(1.0));
+        expect(ro.alwaysNeedsCompositing, isFalse);
+        expect(ro.isRepaintBoundary, isFalse);
+      }
+    });
+
+    testWidgets(
+        'disabled ios27 dark control with 0.2-alpha white/black indicatorColor does not trigger tab-bar resting selection painter sentinel',
+        (tester) async {
+      for (final baseColor in [
+        CupertinoColors.white.withValues(alpha: 0.2),
+        CupertinoColors.black.withValues(alpha: 0.2),
+      ]) {
+        for (final scrollable in [false, true]) {
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: const CupertinoThemeData(brightness: Brightness.dark),
+              home: GlassTheme(
+                data: const GlassThemeData.ios27(brightness: Brightness.dark),
+                child: Center(
+                  child: SizedBox(
+                    width: 300,
+                    child: scrollable
+                        ? GlassSegmentedControl.scrollable(
+                            enabled: false,
+                            indicatorColor: baseColor,
+                            segments: const [
+                              GlassSegment(label: 'Day'),
+                              GlassSegment(label: 'Week'),
+                              GlassSegment(label: 'Month'),
+                            ],
+                            selectedIndex: 0,
+                            onSegmentSelected: (_) {},
+                          )
+                        : GlassSegmentedControl(
+                            enabled: false,
+                            indicatorColor: baseColor,
+                            segments: const [
+                              GlassSegment(label: 'Day'),
+                              GlassSegment(label: 'Week'),
+                              GlassSegment(label: 'Month'),
+                            ],
+                            selectedIndex: 0,
+                            onSegmentSelected: (_) {},
+                          ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final indicatorFinder = find.descendant(
+            of: find.byType(GlassSegmentedControl),
+            matching: find.byWidgetPredicate(
+              (w) => w is AnimatedGlassIndicator && w.paintBackground,
+            ),
+          );
+          expect(indicatorFinder, findsOneWidget);
+
+          final indicator =
+              tester.widget<AnimatedGlassIndicator>(indicatorFinder);
+          expect(indicator.allowDefaultTabSelection, isFalse);
+          expect(indicator.indicatorColor.a, closeTo(0.1, 0.01));
+
+          // Must render a flat ShapeDecoration pill with the dimmed color,
+          // never the tab-bar _RestingSelectionPillPainter CustomPaint.
+          expect(
+            find.descendant(
+              of: indicatorFinder,
+              matching: find.byType(CustomPaint),
+            ),
+            findsNothing,
+            reason: 'Disabled segmented control (scrollable: $scrollable, '
+                'baseColor: $baseColor) must not switch to the tab-bar '
+                'colorBurn resting pill painter',
+          );
+
+          final pillBox = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: indicatorFinder,
+              matching: find.byType(DecoratedBox),
+            ),
+          );
+          final pillDecoration = pillBox.decoration as ShapeDecoration;
+          expect(
+            pillDecoration.color!.toARGB32(),
+            equals(baseColor.withValues(alpha: baseColor.a * 0.5).toARGB32()),
+          );
+        }
+      }
     });
   });
 }

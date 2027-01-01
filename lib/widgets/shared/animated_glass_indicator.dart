@@ -167,6 +167,15 @@ class AnimatedGlassIndicator extends StatelessWidget {
   /// on top, as the native lens does.
   final bool? paintInnerShadow;
 
+  /// Whether the default 10%-alpha white/black [indicatorColor] sentinel uses
+  /// the iOS 27 `_UITabSelectionView` color-burn resting pill painter.
+  ///
+  /// Defaults to `true` for `GlassTabBar` parity. Controls such as
+  /// `GlassSegmentedControl` set this to `false` so translucent pill colors
+  /// (including dimmed disabled fills) always render with [indicatorColor]
+  /// rather than matching the tab-bar selection sentinel.
+  final bool allowDefaultTabSelection;
+
   /// Creates a new [AnimatedGlassIndicator].
   const AnimatedGlassIndicator({
     super.key,
@@ -194,6 +203,7 @@ class AnimatedGlassIndicator extends StatelessWidget {
     this.clampExpansionToTrack = false,
     this.lensOptics,
     this.paintInnerShadow,
+    this.allowDefaultTabSelection = true,
   });
 
   /// The iOS 27-calibrated default glass settings for all indicator pills.
@@ -443,9 +453,9 @@ class AnimatedGlassIndicator extends StatelessWidget {
     // without an offscreen Opacity layer.
     final backgroundOpacity = (1.0 - (thickness / 0.15)).clamp(0.0, 1.0);
     final isDark = GlassTheme.brightnessOf(context) == Brightness.dark;
-    final isDefaultTabSelection =
-        indicatorColor == CupertinoColors.white.withValues(alpha: .1) ||
-            indicatorColor == CupertinoColors.black.withValues(alpha: .1);
+    final isDefaultTabSelection = allowDefaultTabSelection &&
+        (indicatorColor == CupertinoColors.white.withValues(alpha: .1) ||
+            indicatorColor == CupertinoColors.black.withValues(alpha: .1));
     final backgroundIndicator = IgnorePointer(
       child: (isDefaultTabSelection && useIos27PillMaterials)
           ? DecoratedBox(
