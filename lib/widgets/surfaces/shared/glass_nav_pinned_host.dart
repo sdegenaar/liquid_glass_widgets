@@ -41,19 +41,26 @@ import '../glass_vertical_bar.dart';
 /// helpers that read them describe the shell's own choreography and may be
 /// retuned — align to the geometry, not to these.
 abstract final class GlassNavPinnedMetrics {
-  /// Width and height of one icon slot inside the actions capsule.
-  ///
-  /// Matches `GlassButtonGroup.icons`: 22pt icon + `EdgeInsets.all(12)`.
-  static const double slot = 46.0;
+  /// Width and height of one icon slot inside the actions capsule, and so the
+  /// height of the capsule.
+  static const double slot = 44.0;
 
-  /// Corner radius of the actions capsule, matching `GlassButtonGroup.icons`.
+  /// Space between two neighbouring icon slots inside the actions capsule.
+  ///
+  /// A `UINavigationBar` capsule is 101pt wide with two symbols, 158pt with
+  /// three and 215pt with four (iOS 27.0 and 27.3).
+  static const double slotGap = 13.0;
+
+  /// Corner radius of the actions capsule.
   static const double capsuleRadius = 22.0;
 
   /// Diameter of the circular back button.
   static const double backDiameter = 44.0;
 
-  /// Icon size inside both clusters.
-  static const double iconSize = 22.0;
+  /// Icon size inside both clusters in a horizontal bar, which draws
+  /// [CupertinoIcons] as large as `UINavigationBar` draws the matching
+  /// symbols.
+  static const double iconSize = 26.0;
 
   /// Horizontal padding on each side of a [GlassBarItem.text] label inside its
   /// capsule in a horizontal bar.
@@ -721,6 +728,11 @@ class GlassNavPinnedHost extends StatelessWidget {
 // Clusters
 // =============================================================================
 
+/// Icon size of a bar item laid out along [axis].
+double barIconSizeFor(Axis axis) => axis == Axis.vertical
+    ? GlassVerticalBarMetrics.iconSize
+    : GlassNavPinnedMetrics.iconSize;
+
 /// Whether [item] renders an arbitrary custom child whose horizontal width
 /// must be measured live from its mounted slot rather than from fixed icon
 /// metrics or text layout.
@@ -1347,26 +1359,17 @@ class GlassNavBarGroup {
   /// Thickness of the shell across the bar: its height in a horizontal bar,
   /// its width in the vertical strip.
   ///
-  /// A group that shares with nothing is the circular button iOS 26 draws
-  /// for a lone bar item — at that height the capsule's [borderRadius] is
-  /// clamped to exactly half the box, so the rounded rectangle *is* a circle.
-  /// A shared capsule keeps the 2pt taller icon-slot height it has always had.
-  /// In the strip every control is [GlassVerticalBarMetrics.controlExtent]
-  /// wide.
-  double get crossExtent {
-    if (axis == Axis.vertical) return GlassVerticalBarMetrics.controlExtent;
-    final diameter = buttonSize ?? GlassNavPinnedMetrics.backDiameter;
-    return background == GlassBarItemBackground.shared
-        ? diameter +
-            (GlassNavPinnedMetrics.slot - GlassNavPinnedMetrics.backDiameter)
-        : diameter;
-  }
+  /// A lone item's shell is as high as it is wide, so at half its height the
+  /// rounded rectangle [borderRadius] describes *is* a circle. In the strip
+  /// every control is [GlassVerticalBarMetrics.controlExtent] wide.
+  double get crossExtent => axis == Axis.vertical
+      ? GlassVerticalBarMetrics.controlExtent
+      : buttonSize ?? GlassNavPinnedMetrics.backDiameter;
 
   /// Corner radius of the group's glass shell before any morph scale.
   ///
-  /// Half of [crossExtent] so a single-item group (whether `separate` at `44pt`
-  /// or `shared` at `46pt`) is always a true circle and a multi-item capsule
-  /// always has semicircular stadium ends.
+  /// Half of [crossExtent] so a single-item group is always a true circle and a
+  /// multi-item capsule always has semicircular stadium ends.
   double get borderRadius => crossExtent / 2.0;
 
   /// Length of an icon slot along the bar.
@@ -1379,6 +1382,29 @@ class GlassNavBarGroup {
           items.length > 1
       ? GlassVerticalBarMetrics.itemExtent
       : crossExtent;
+
+  /// Space between [items] at [index] and the one after it.
+  ///
+  /// [GlassNavPinnedMetrics.slotGap] between two icons of a shared horizontal
+  /// capsule. Text and custom items bring their own padding, and the strip
+  /// spaces its items through [slotExtent].
+  double gapAfter(int index) => gapBetween(
+        items[index],
+        index + 1 < items.length ? items[index + 1] : null,
+      );
+
+  /// [gapAfter] for any two neighbours in this group's shell.
+  double gapBetween(GlassBarActionItem item, GlassBarActionItem? next) =>
+      axis == Axis.horizontal &&
+              background == GlassBarItemBackground.shared &&
+              next != null &&
+              _isIconItem(item) &&
+              _isIconItem(next)
+          ? GlassNavPinnedMetrics.slotGap
+          : 0.0;
+
+  static bool _isIconItem(GlassBarActionItem item) =>
+      item is! GlassBarTextItem && !_isCustomMeasuredItem(item);
 
   /// Press-stretch factor for the shell.
   ///
@@ -1589,8 +1615,11 @@ bool _isHorizontallyEvictable(GlassBarActionItem item) {
       if (nonEmpty > 0) total += GlassNavPinnedMetrics.groupGap;
       nonEmpty++;
       final group = originals[i];
-      for (final item in items) {
-        total += widthOf(group, item);
+      for (var j = 0; j < items.length; j++) {
+        total += widthOf(group, items[j]);
+        if (j + 1 < items.length) {
+          total += group.gapBetween(items[j], items[j + 1]);
+        }
       }
     }
     return total;
@@ -2708,13 +2737,24 @@ List<GlassNavActionSlot> matchGlassNavActions(
 /// Where a slot sits within each of the two clusters being interpolated.
 @immutable
 class _SlotOrder {
-  const _SlotOrder({this.fromOrder, this.toOrder});
+  const _SlotOrder({
+    this.fromOrder,
+    this.toOrder,
+    this.fromGap = 0.0,
+    this.toGap = 0.0,
+  });
 
   /// Index within the outgoing cluster, leading to trailing.
   final int? fromOrder;
 
   /// Index within the incoming cluster, leading to trailing.
   final int? toOrder;
+
+  /// Space after the slot within the outgoing cluster.
+  final double fromGap;
+
+  /// Space after the slot within the incoming cluster.
+  final double toGap;
 }
 
 /// Identifies which slot and which side a child belongs to.
@@ -2987,6 +3027,9 @@ class _RenderPinnedCluster extends RenderBox
     final fromEdge = List<double?>.filled(slotCount, null);
     final toEdge = List<double?>.filled(slotCount, null);
 
+    double gapAfter(int slot, {required bool from}) =>
+        from ? _orders[slot].fromGap : _orders[slot].toGap;
+
     double layoutSide({required bool from}) {
       final ordered = <int>[];
       for (var slot = 0; slot < slotCount; slot++) {
@@ -3001,7 +3044,7 @@ class _RenderPinnedCluster extends RenderBox
 
       var total = 0.0;
       for (final slot in ordered) {
-        total += widthOf(slot, from: from);
+        total += widthOf(slot, from: from) + gapAfter(slot, from: from);
       }
       // Walk leading to trailing, recording how far each slot sits from the
       // anchored edge — which is what it consumed on the way there, or what is
@@ -3015,7 +3058,7 @@ class _RenderPinnedCluster extends RenderBox
         } else {
           toEdge[slot] = edge;
         }
-        consumed += w;
+        consumed += w + gapAfter(slot, from: from);
       }
       return total;
     }
@@ -3100,6 +3143,7 @@ class _RenderPinnedCluster extends RenderBox
         total += (from ? fromWidths[slot] : toWidths[slot]) ??
             (from ? toWidths[slot] : fromWidths[slot]) ??
             0.0;
+        total += from ? _orders[slot].fromGap : _orders[slot].toGap;
       }
       return total;
     }
@@ -3214,15 +3258,50 @@ class _RenderPinnedCluster extends RenderBox
 
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) {
-    if (_morphScale == 1.0) {
-      return defaultHitTestChildren(result, position: position);
-    }
+    if (_morphScale == 1.0) return _hitTestSlots(result, position);
     return result.addWithPaintTransform(
       transform: _gelTransform,
       position: position,
-      hitTest: (result, position) =>
-          defaultHitTestChildren(result, position: position),
+      hitTest: _hitTestSlots,
     );
+  }
+
+  /// Hit tests the slots, then gives each half of the gap between two icons to
+  /// the icon next to it, so the capsule has no dead zone.
+  bool _hitTestSlots(BoxHitTestResult result, Offset position) {
+    if (defaultHitTestChildren(result, position: position)) return true;
+    if (_vertical) return false;
+    var child = lastChild;
+    while (child != null) {
+      final data = child.parentData! as _ClusterParentData;
+      final local = position - data.offset;
+      final beyond = math.max(-local.dx, local.dx - child.size.width);
+      if (beyond >= 0.0 &&
+          beyond <= GlassNavPinnedMetrics.slotGap / 2.0 &&
+          local.dy >= 0.0 &&
+          local.dy < child.size.height) {
+        // Just inside the slot's near edge.
+        final inside = Offset(
+          local.dx < 0.0 ? 0.0 : child.size.width - 0.01,
+          local.dy,
+        );
+        final target = child;
+        if (result.addWithRawTransform(
+          transform: Matrix4.translationValues(
+            inside.dx - position.dx,
+            inside.dy - position.dy,
+            0.0,
+          ),
+          position: position,
+          hitTest: (result, position) =>
+              target.hitTest(result, position: position),
+        )) {
+          return true;
+        }
+      }
+      child = data.previousSibling;
+    }
+    return false;
   }
 }
 
@@ -3607,7 +3686,14 @@ class _PinnedGroupState extends State<_PinnedGroup> {
       if (i >= 0) fromOrders[i] = fromOrder++;
     }
     for (var i = 0; i < slots.length; i++) {
-      orders.add(_SlotOrder(fromOrder: fromOrders[i], toOrder: toOrders[i]));
+      final fromIndex = fromOrders[i];
+      final toIndex = toOrders[i];
+      orders.add(_SlotOrder(
+        fromOrder: fromIndex,
+        toOrder: toIndex,
+        fromGap: fromIndex == null ? 0.0 : fromGroup.gapAfter(fromIndex),
+        toGap: toIndex == null ? 0.0 : toGroup.gapAfter(toIndex),
+      ));
     }
 
     // Cross-fade / reveal progress for entering, exiting, and changed items
@@ -4255,7 +4341,7 @@ class _ClusterItem extends StatelessWidget {
       item: item,
       crossExtent: crossExtent,
       slotExtent: slotExtent,
-      iconSize: GlassNavPinnedMetrics.iconSize,
+      iconSize: barIconSizeFor(axis),
       axis: axis,
       imposeCrossExtent: false,
     );

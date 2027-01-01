@@ -137,7 +137,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.pump();
 
-      const rest = 2 * GlassNavPinnedMetrics.slot;
+      const rest =
+          GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap;
       const target = GlassNavPinnedMetrics.slot;
       expect(tester.getSize(cluster()).width, rest);
 
@@ -239,15 +240,15 @@ void main() {
       expect(scales.last, moreOrLessEquals(1.0, epsilon: 1e-6));
       expect(
         tester.getSize(cluster()).width,
-        2 * GlassNavPinnedMetrics.slot,
+        GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap,
       );
     });
 
     testWidgets(
       'wide multi-button capsule caps horizontal swell to iOS 27.0 point budget',
       (tester) async {
-        // 3 icons (138 pt) -> 2 icons (92 pt): uncapped 20% swell would add
-        // +27.6 pt horizontally; iOS 27.0 caps horizontal inflation to +17.8 pt.
+        // 3 icons (158 pt) -> 2 icons (101 pt): uncapped 20% swell would add
+        // +31.6 pt horizontally; iOS 27.0 caps horizontal inflation to +17.8 pt.
         await tester.pumpWidget(shellApp(_Screen(
           title: 'From',
           actions: [
@@ -286,7 +287,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.pump();
 
-        const rest3 = 3 * GlassNavPinnedMetrics.slot;
+        const rest3 =
+            3 * GlassNavPinnedMetrics.slot + 2 * GlassNavPinnedMetrics.slotGap;
         expect(tester.getSize(cluster()).width, rest3);
 
         final samples = await trace(tester);
@@ -296,7 +298,7 @@ void main() {
             samples.map((s) => s.$3).reduce((a, b) => a > b ? a : b);
 
         // Height still swells close to +20%, while horizontal inflation stays
-        // bounded by maxHorizontalSwell (+17.8 pt) rather than +27.6 pt.
+        // bounded by maxHorizontalSwell (+17.8 pt) rather than +31.6 pt.
         expect(peakHeightScale, greaterThan(1.15));
         expect(
           peakWidth,

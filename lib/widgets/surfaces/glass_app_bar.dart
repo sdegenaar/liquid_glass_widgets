@@ -394,12 +394,11 @@ class GlassAppBar extends StatelessWidget
   final double toolbarHeight;
 
   /// Diameter of standalone bar buttons (the automatic back button and
-  /// non-shared items) on a [GlassAppBar.pinned] bar, in logical pixels.
+  /// non-shared items) and height of shared capsules on a [GlassAppBar.pinned]
+  /// bar, in logical pixels.
   ///
-  /// Defaults to `44.0` when null. Shared multi-item capsules scale
-  /// proportionally (`buttonSize + 2.0`), and custom items
-  /// ([GlassBarItem.custom]) are constrained to this height in a horizontal
-  /// bar. When [buttonSize] exceeds [toolbarHeight], the toolbar row and
+  /// Defaults to `44.0` when null. Custom items ([GlassBarItem.custom]) are
+  /// constrained to this height in a horizontal bar. When [buttonSize] exceeds [toolbarHeight], the toolbar row and
   /// [preferredSize] expand to accommodate it.
   final double? buttonSize;
 

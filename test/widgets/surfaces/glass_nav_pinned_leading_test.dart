@@ -357,7 +357,7 @@ void main() {
       expect(
         shell(),
         const Size(
-          GlassNavPinnedMetrics.slot * 2,
+          GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap,
           GlassNavPinnedMetrics.slot,
         ),
       );
@@ -575,7 +575,9 @@ void main() {
       expect(shells, findsNWidgets(2));
       expect(
         tester.getSize(shells.first),
-        const Size(GlassNavPinnedMetrics.slot * 2, GlassNavPinnedMetrics.slot),
+        const Size(
+            GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap,
+            GlassNavPinnedMetrics.slot),
       );
       expect(
         tester.getTopLeft(shells.last).dx - tester.getTopRight(shells.first).dx,

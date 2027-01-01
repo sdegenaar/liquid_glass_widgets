@@ -16,9 +16,10 @@ import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_vertical_bar.dart';
 import 'shared/glass_nav_pinned_host.dart'
     show
+        barIconSizeFor,
+        fitGlassNavStripGroups,
         GlassNavBarGroup,
         GlassNavPinnedMetrics,
-        fitGlassNavStripGroups,
         groupGlassNavBarItems;
 
 /// The bar chrome to render this frame, handed to a
@@ -227,12 +228,11 @@ class GlassPinnedBarChrome extends StatefulWidget {
   final VoidCallback? onBack;
 
   /// Diameter of standalone bar buttons (the automatic back button and
-  /// non-shared items), in logical pixels.
+  /// non-shared items) and height of shared capsules, in logical pixels.
   ///
   /// Defaults to [GlassNavPinnedMetrics.backDiameter] (`44.0`) when null.
-  /// Shared multi-item capsules scale proportionally (`buttonSize + 2.0`),
-  /// and custom items ([GlassBarItem.custom]) are constrained to this height
-  /// in a horizontal bar.
+  /// Custom items ([GlassBarItem.custom]) are constrained to this height in a
+  /// horizontal bar.
   final double? buttonSize;
 
   /// Height of the toolbar row in which the pinned chrome sits, in logical
@@ -535,10 +535,11 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
   /// The back button, or the space it occupied once the shell has it.
   Widget _buildBackButton(
     BuildContext context, {
-    double? backSize,
+    Axis axis = Axis.horizontal,
   }) {
-    final size =
-        backSize ?? widget.buttonSize ?? GlassNavPinnedMetrics.backDiameter;
+    final size = axis == Axis.vertical
+        ? GlassVerticalBarMetrics.controlExtent
+        : widget.buttonSize ?? GlassNavPinnedMetrics.backDiameter;
     if (_handedOver) {
       return SizedBox(width: size, height: size);
     }
@@ -546,7 +547,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
       icon: const Icon(CupertinoIcons.back),
       width: size,
       height: size,
-      iconSize: GlassNavPinnedMetrics.iconSize,
+      iconSize: barIconSizeFor(axis),
       platformViewBackdrop: widget.platformViewBackdrop,
       label: Localizations.of<CupertinoLocalizations>(
             context,
@@ -669,7 +670,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
             useOwnLayer: groupSettings != null,
             direction: group.axis,
             borderRadius: group.borderRadius,
-            iconSize: GlassNavPinnedMetrics.iconSize,
+            iconSize: barIconSizeFor(group.axis),
             itemPadding: EdgeInsets.zero,
             items: [
               for (final item in group.items)
@@ -735,15 +736,25 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
     GlassBarActionItem item,
     TextDirection ambientDirection,
   ) {
-    return buildBarItemSlotContent(
+    final content = buildBarItemSlotContent(
       context,
       item: item,
       crossExtent: group.crossExtent,
       slotExtent: group.slotExtent,
-      iconSize: GlassNavPinnedMetrics.iconSize,
+      iconSize: barIconSizeFor(group.axis),
       axis: group.axis,
       imposeCrossExtent: true,
       restoreDirection: ambientDirection,
+    );
+    // Half of each gap belongs to the icon beside it, so the whole capsule
+    // stays tappable.
+    final index = group.items.indexOf(item);
+    final before = index > 0 ? group.gapAfter(index - 1) / 2.0 : 0.0;
+    final after = group.gapAfter(index) / 2.0;
+    if (before == 0.0 && after == 0.0) return content;
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: before, end: after),
+      child: content,
     );
   }
 
@@ -858,7 +869,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
             if (_showsBack)
               _buildBackButton(
                 context,
-                backSize: GlassVerticalBarMetrics.controlExtent,
+                axis: Axis.vertical,
               ),
             for (final group in fitGlassNavStripGroups(
               [
