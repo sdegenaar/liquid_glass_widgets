@@ -1044,7 +1044,6 @@ class MapsExperienceScreen extends StatelessWidget {
         topBorderRadius: 40,
         bottomBorderRadius: 54,
         fullTopBorderRadius: 36,
-        fillTransition: GlassFillTransition.instant,
         halfSettings: LiquidGlassSettings(
           blur: 5,
           glassColor: CupertinoColors.systemGrey.withValues(alpha: 0.8),
