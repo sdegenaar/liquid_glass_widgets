@@ -1,3 +1,13 @@
+# Unreleased
+
+Bridges native iOS Reduce Transparency into `GlassAccessibilityScope`, adds nested-navigator and root-modal support plus in-place action morphs to `GlassNavigationShell`, and refreshes the example catalog.
+
+## Features
+
+- **Native iOS Reduce Transparency detection:** `GlassAccessibilityScope` now reads `UIAccessibility.isReduceTransparencyEnabled` natively on iOS (with live updates on system toggles and startup pre-warming in `LiquidGlassWidgets.initialize()`), so Increase Contrast no longer falsely disables glass on iOS while non-iOS platforms continue falling back cleanly to high-contrast detection.
+- **Nested-navigator & root-modal support in `GlassNavigationShell`:** Multi-tab apps with per-tab nested `Navigator`s (such as `CupertinoTabScaffold` or `go_router`'s `StatefulShellRoute`) now pair route transitions strictly within the active navigator and automatically hand pinned chrome back beneath `useRootNavigator: true` dialogs, sheets, and pushed root routes.
+- **In-place pinned bar morphs (`GlassNavigationShell.animateInPlaceChanges`):** Mutating a settled route's `GlassAppBar.pinned` actions or leading items via `setState` (such as toggling Edit or Select mode) now morphs smoothly in place while keeping buttons immediately tappable and open bar menus alive, collapsing to an instant swap under Reduce Motion or `animateInPlaceChanges: false`.
+
 # 1.36.0
 
 Adds arrowed confirmation popovers, unselected `GlassSegmentedControl` state, `GlassBarWrapper`, and live foldable `GlassModalSheet` re-layout, refines scroll-view touch gestures, standard-quality press highlights, and modal-sheet background fades, and fixes progressive-blur transition corners and skill auto-import naming.

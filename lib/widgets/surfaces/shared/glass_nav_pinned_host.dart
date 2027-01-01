@@ -370,6 +370,7 @@ class GlassNavPinnedState {
     required this.progress,
     required this.coverage,
     required this.settled,
+    this.inPlace = false,
     this.popping = false,
     required this.topRoute,
     this.transition = GlassEffectTransition.materialize,
@@ -394,14 +395,24 @@ class GlassNavPinnedState {
   /// presented above the pinned bar.
   final double coverage;
 
-  /// Whether the chrome is at rest and may be tapped.
-  ///
-  /// False for the whole of a push, pop or back-swipe. Taps are swallowed
-  /// while a transition runs because the chrome is showing a blend of two
-  /// routes' items, so acting on one of them would fire an action the user
-  /// can no longer see. [progress] cannot answer this on its own — a pop
-  /// begins at 1.0 — so the shell derives it from the route instead.
+  /// Whether the chrome is at rest (no route transition or in-place morph is
+  /// currently animating).
   final bool settled;
+
+  /// Whether this frame belongs to an in-place pinned bar morph (`setState` /
+  /// Edit-mode mutation on the same settled route) rather than a route
+  /// transition.
+  ///
+  /// When true, the capsule plays its full visual morph choreography while
+  /// keeping persistent and incoming bar items immediately tappable and
+  /// keeping any open [GlassBarItem.menu] alive.
+  final bool inPlace;
+
+  /// Whether bar buttons and menus may be interacted with on this frame.
+  ///
+  /// True at rest and during in-place bar mutations; false during route
+  /// transitions, pops, and interactive back-swipes.
+  bool get interactive => settled || inPlace;
 
   /// Whether the transition is a pop — an animated pop, a back-swipe, or the
   /// exit a committed swipe plays out.
@@ -2202,13 +2213,16 @@ class _PinnedSide extends StatelessWidget {
           fromRoom: room,
           toRoom: room,
           restCross: restCrossOf(shell),
-          child: _PinnedGroup(
-            state: state,
-            from: shell.from,
-            to: shell.to,
-            anchoredAtStart: anchoredAtStart,
-            reshapes: reshaping.contains(shell),
-            grouped: reshaping.contains(shell),
+          child: IgnorePointer(
+            ignoring: shell.to == null,
+            child: _PinnedGroup(
+              state: state,
+              from: shell.from,
+              to: shell.to,
+              anchoredAtStart: anchoredAtStart,
+              reshapes: reshaping.contains(shell),
+              grouped: reshaping.contains(shell),
+            ),
           ),
         );
       } else {
@@ -2227,13 +2241,16 @@ class _PinnedSide extends StatelessWidget {
               ? shell.toPlace! > partner.toPlace!
               : shell.fromPlace! > partner.fromPlace!,
           restCross: restCrossOf(shell),
-          child: _PinnedGroup(
-            state: state,
-            from: shell.from,
-            to: shell.to,
-            anchoredAtStart: anchoredAtStart,
-            buds: true,
-            grouped: true,
+          child: IgnorePointer(
+            ignoring: shell.to == null,
+            child: _PinnedGroup(
+              state: state,
+              from: shell.from,
+              to: shell.to,
+              anchoredAtStart: anchoredAtStart,
+              buds: true,
+              grouped: true,
+            ),
           ),
         );
       }
@@ -2271,7 +2288,7 @@ class _PinnedSide extends StatelessWidget {
     return Transform.scale(
       scale: coverageScale,
       alignment: scaleAlignment,
-      child: IgnorePointer(ignoring: !state.settled, child: run),
+      child: IgnorePointer(ignoring: !state.interactive, child: run),
     );
   }
 }
@@ -3539,7 +3556,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
     List<Widget> items,
     LongPressStartDetails details,
   ) {
-    if (!state.settled || items.isEmpty) return;
+    if (!state.interactive || items.isEmpty) return;
     _backHistoryGlideOrigin = details.globalPosition;
     _backHistoryGlideArmed = false;
     _openBackHistoryMenu(items);
@@ -3588,11 +3605,14 @@ class _PinnedGroupState extends State<_PinnedGroup> {
   @override
   void didUpdateWidget(covariant _PinnedGroup oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Dismiss on the first unsettled frame. A route-owned menu goes away with
-    // its route, but this shell outlives every route it serves, so an open
-    // menu would otherwise hang over the bar while the page slid out from
-    // under it.
-    if (oldWidget.state.settled && !widget.state.settled && _menu.isOpen) {
+    // Dismiss when a route transition starts. A route-owned menu goes away
+    // with its route, but this shell outlives every route it serves, so an
+    // open menu would otherwise hang over the bar while the page slid out
+    // from under it. In-place bar updates (e.g. selecting a palette swatch
+    // inside an open menu) leave the menu open.
+    if (oldWidget.state.interactive &&
+        !widget.state.interactive &&
+        _menu.isOpen) {
       _menu.close();
     }
   }
@@ -3722,7 +3742,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
         ? _buildBackHistoryItems(state)
         : const <Widget>[];
     final canOpenBackHistory =
-        isBackGroup && state.settled && backHistoryItems.isNotEmpty;
+        isBackGroup && state.interactive && backHistoryItems.isNotEmpty;
     final effectiveMenuItems = menuItem?.menuItems ??
         (_menu.isOpen && _openBackHistoryItems != null
             ? _openBackHistoryItems!
@@ -3805,6 +3825,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
       required GlassBarActionItem item,
       required Widget child,
     }) {
+      final effectiveChild = isFrom ? IgnorePointer(child: child) : child;
       if (item.background != GlassBarItemBackground.own) {
         return _ClusterChild(
           slot: slot,
@@ -3812,7 +3833,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
           opacity: opacity,
           blurSigma: blurSigma,
           scale: scale,
-          child: child,
+          child: effectiveChild,
         );
       }
       return _ClusterChild(
@@ -3823,7 +3844,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
         child: _OwnGlassDissolve(
           opacity: opacity,
           sigma: blurSigma,
-          child: child,
+          child: effectiveChild,
         ),
       );
     }
@@ -3934,7 +3955,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
               item: toItem,
               child: _ClusterItem(
                 item: toItem,
-                enabled: state.settled,
+                enabled: state.interactive,
                 crossExtent: toGroup.crossExtent,
                 slotExtent: toGroup.slotExtent,
                 axis: toGroup.axis,
@@ -3987,7 +4008,7 @@ class _PinnedGroupState extends State<_PinnedGroup> {
             item: toItem,
             child: _ClusterItem(
               item: toItem,
-              enabled: state.settled,
+              enabled: state.interactive,
               crossExtent: toGroup.crossExtent,
               slotExtent: toGroup.slotExtent,
               axis: toGroup.axis,

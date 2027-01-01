@@ -64,7 +64,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | Arrowed confirmation popovers, unselected segmented control, `GlassBarWrapper`, foldable live sheets & touch/optical polish | ✅ Done (1.36.0) | `showGlassConfirmationDialog(showArrow:, arrowEdge:)` (`#738`), `GlassSegmentedControl.noSelection` (`#739`), `GlassBarWrapper` & transparent wrapper unwrapping (`#744`, `#750`, `#753`), live foldable `GlassModalSheet.show(anchorPoint:, anchorPointBuilder:)` (`#748`, `#752`), scroll-view touch delay & sheet/menu pointer handoff (`#745`, `#747`), standard-quality & platform-view press-light calibration (`#742`, `#746`), `GlassFillTransition.fade` default & editable-only sheet focus expand (`#734`, `#737`), `ProgressiveBlur` rounded transition corner masking (`#741`, `#751`), disabled opacity & declined-drag reconciliation (`#736`, `#740`), and `liquid-glass-widgets-usage` skill rename (`#743`, `#749`) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
-| `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
+| `reduceTransparency` native detection | ✅ iOS / ⏳ Upstream | Bridged natively on iOS via `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled`); falls back to `highContrast` on non-iOS while awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318) |
 
 ---
 
@@ -164,12 +164,12 @@ Ideas under consideration. None committed.
 
 ### Accessibility
 
-- [ ] **`reduceTransparency` native detection** — Awaiting upstream Flutter engine support
-  ([Flutter #190318](https://github.com/flutter/flutter/issues/190318)). When Flutter exposes
-  `AccessibilityFeatures.reduceTransparency` (or `MediaQuery.reduceTransparencyOf`),
-  `liquid_glass_widgets` will adapt immediately. Until then, `GlassAccessibilityScope`
-  approximates it via `MediaQuery.highContrastOf(context)` (documented in README) to preserve
-  zero third-party runtime dependencies and consistent cross-platform engine behaviour without expanding native plugin channels.
+- [x] **`reduceTransparency` native detection (iOS)** — Bridged natively on iOS via
+  `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled` +
+  `UIAccessibility.reduceTransparencyStatusDidChangeNotification`) with zero third-party
+  dependencies. Non-iOS platforms and headless tests continue to fall back cleanly to
+  `MediaQuery.highContrastOf(context)` while awaiting upstream engine support
+  ([Flutter #190318](https://github.com/flutter/flutter/issues/190318)).
 
 ### Documentation and pub.dev
 

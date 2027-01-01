@@ -151,9 +151,12 @@ cold-start persistence, and `GlassAdaptiveScopeConfig` examples.
   teardrop morphs, display-bezel superellipse page transitions
   (`GlassPageTransitionClip` / `GlassPageTransitionsBuilder`), and iPhone Duo
   vertical chrome (`GlassVerticalBar`) are fully supported.
-- **Native `reduceTransparency` detection:** Currently approximated via
-  `MediaQuery.highContrastOf(context)` inside `GlassAccessibilityScope` while
-  awaiting upstream [Flutter #190318](https://github.com/flutter/flutter/issues/190318).
+- **Native `reduceTransparency` detection:** Bridged natively on iOS via
+  `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled` +
+  `UIAccessibility.reduceTransparencyStatusDidChangeNotification`), falling back
+  to `MediaQuery.highContrastOf(context)` on non-iOS platforms and in headless
+  tests while awaiting upstream
+  [Flutter #190318](https://github.com/flutter/flutter/issues/190318).
 - **`ClipRRect(borderRadius: 9999)` PlatformView forwarding:** Flutter
   PR [#177551](https://github.com/flutter/flutter/pull/177551) (included in
   Flutter `3.41+`) forwards `ClipRRect` clips to the iOS PlatformView mutator

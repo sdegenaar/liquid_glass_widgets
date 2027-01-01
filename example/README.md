@@ -24,13 +24,16 @@ Toggle between **iOS 27** and **iOS 26** styles and **Light / Dark** appearance 
 | App | Command (from `example/`) |
 |---|---|
 | **pub.dev Minimal Example** | `flutter run -t example.dart` |
+| **Takt** (Braun Timer, Routines & Animated 120 Hz Tab Icons) | `flutter run -t lib/takt/takt_demo.dart` |
+| **Wanderlust** (Flagship Luxury Travel Showcase) | `flutter run -t lib/wanderlust/wanderlust_demo.dart` |
+| **Alabaster Dunes** (WWDC Keynote Optics & Metaball Fusion) | `flutter run -t lib/demos/alabaster_dunes_demo.dart` |
+| **Liquid Timetable** (`AdaptiveGlass.cutout` GPU Scroll-Merge) | `flutter run -t lib/demos/timetable_liquid_merge_demo.dart` |
 | **Apple Mail** (Pinned chrome, gel morphs & droplet compose sheet) | `flutter run -t lib/apple_mail/apple_mail_demo.dart` |
 | **Apple Music** (Searchable & minimizable tab bar + inline mini-player) | `flutter run -t lib/apple_music/apple_music_demo.dart` |
 | **Apple Podcasts** | `flutter run -t lib/apple_podcasts/apple_podcasts_demo.dart` |
 | **Apple Messages** (Teardrop `GlassMenu` spring physics) | `flutter run -t lib/apple_messages/apple_messages_demo.dart` |
 | **Apple News** | `flutter run -t lib/apple_news/apple_news_demo.dart` |
 | **Apple Lock Screen** | `flutter run -t lib/apple_lockscreen/keypad_lock_screen_demo.dart` |
-| **Wanderlust** (Travel Showcase) | `cd showcase && flutter pub get && flutter run` |
 
 ## Focused Component Demos (`lib/demos/`)
 

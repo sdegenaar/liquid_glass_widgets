@@ -309,14 +309,12 @@ class GlassPinnedBarChrome extends StatefulWidget {
   /// When false the widget behaves as if no shell were installed: any existing
   /// registration is dropped and the bar keeps drawing its own chrome.
   ///
-  /// The shell ranks registered routes against one another, which only has
-  /// meaning inside a single [Navigator]. An app with a nested navigator — a
-  /// go_router `ShellRoute` for tabs, say — should therefore keep the nested
-  /// stack's roots out of the shell:
-  ///
-  /// ```dart
-  /// enabled: ModalRoute.of(context)?.impliesAppBarDismissal ?? false,
-  /// ```
+  /// Useful for opting individual routes out of hoisting (for example, a
+  /// secondary pane in a side-by-side layout where two [Navigator]s paint
+  /// onstage simultaneously). Standard tabbed nested navigators
+  /// (`CupertinoTabScaffold`, `IndexedStack`, `StatefulShellRoute.indexedStack`)
+  /// are scoped automatically by [GlassNavigationShell] without disabling
+  /// pinning.
   final bool enabled;
 
   @override

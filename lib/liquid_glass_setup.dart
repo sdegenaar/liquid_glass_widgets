@@ -12,6 +12,7 @@ import 'src/renderer/liquid_glass_renderer.dart';
 import 'src/engine/shaders.dart';
 
 import 'src/engine/multi_shader_builder.dart';
+import 'src/utils/ios_accessibility_bridge.dart';
 import 'src/widgets/surfaces/lens_content_warp.dart';
 import 'widgets/shared/glass_adaptive_scope.dart';
 import 'widgets/shared/glass_effect.dart';
@@ -145,6 +146,11 @@ class LiquidGlassWidgets {
         (warmUpMode == GlassWarmUpMode.auto && !_shouldSkipPremiumPreload());
 
     final precacheFutures = <Future<void>>[];
+    if (glass_config.respectSystemAccessibility &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      precacheFutures.add(IosAccessibilityBridge.instance.ensureInitialized());
+    }
     if (shouldPreloadStandard) {
       precacheFutures.addAll([
         LightweightLiquidGlass.preWarm(),

@@ -319,10 +319,9 @@ class _ExploreTab extends StatelessWidget {
                   const _GlassStyleSelector(),
                   SizedBox(height: 24),
 
-                  // ── Featured demo — large card ────────────────────
+                  // ── Featured flagship showcase — large card ────────
                   GestureDetector(
-                    onTap: () =>
-                        _openDemo(context, const AppleMusicHomeScreen()),
+                    onTap: () => _openDemo(context, const WanderlustDemo()),
                     child: Container(
                       height: 200,
                       decoration: BoxDecoration(
@@ -330,23 +329,23 @@ class _ExploreTab extends StatelessWidget {
                           begin: Alignment.topLeft,
                           end: Alignment.bottomRight,
                           colors: [
-                            Color(0xFF8B0000),
-                            Color(0xFFFA2D48),
+                            Color(0xFF0A1929),
+                            Color(0xFF1D4E89),
                           ],
                         ),
                         borderRadius: BorderRadius.circular(20),
                       ),
-                      padding: EdgeInsets.all(24),
+                      padding: const EdgeInsets.all(24),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Row(
+                          const Row(
                             children: [
-                              Icon(Icons.apple_outlined,
-                                  color: CupertinoColors.white, size: 30),
-                              SizedBox(width: 6),
+                              Icon(CupertinoIcons.compass_fill,
+                                  color: CupertinoColors.white, size: 28),
+                              SizedBox(width: 8),
                               Text(
-                                'Music',
+                                'Wanderlust',
                                 style: TextStyle(
                                   fontSize: 22,
                                   fontWeight: FontWeight.w700,
@@ -356,8 +355,8 @@ class _ExploreTab extends StatelessWidget {
                             ],
                           ),
                           const Spacer(),
-                          Text(
-                            'Apple Music recreation\n with Liquid Glass Widgets',
+                          const Text(
+                            'Flagship iOS 27 Luxury Travel App\nwith Liquid Glass Widgets',
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w600,
@@ -365,9 +364,9 @@ class _ExploreTab extends StatelessWidget {
                               height: 1.3,
                             ),
                           ),
-                          SizedBox(height: 4),
+                          const SizedBox(height: 4),
                           Text(
-                            'Searchable bottom bar · Play pill · Tab navigation',
+                            'Hero parallax · Palette menus · Minimizable tabs · Booking',
                             style: TextStyle(
                               fontSize: 13,
                               color:
@@ -379,26 +378,48 @@ class _ExploreTab extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(height: 16),
+                  const SizedBox(height: 16),
 
-                  // ── Two smaller demo cards ────────────────────────
+                  // ── Flagship showcase grid ────────────────────────
                   Row(
                     children: [
                       Expanded(
                         child: _SmallDemoCard(
-                          title: 'Messages',
-                          icon: CupertinoIcons.chat_bubble_2_fill,
-                          color: const Color(0xFF34C759),
-                          destination: const MessagesScreen(),
+                          title: 'Takt',
+                          icon: CupertinoIcons.timer,
+                          color: const Color(0xFFE85D2A),
+                          destination: const TaktDemo(),
                         ),
                       ),
-                      SizedBox(width: 14),
+                      const SizedBox(width: 14),
                       Expanded(
                         child: _SmallDemoCard(
-                          title: 'Podcasts',
-                          icon: CupertinoIcons.mic_fill,
-                          color: const Color(0xFFA855F7),
-                          destination: const ApplePodcastsHomeScreen(),
+                          title: 'Timetable',
+                          icon: CupertinoIcons.calendar_today,
+                          color: const Color(0xFFF0544F),
+                          destination: const TimetableLiquidMergeDemo(),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _SmallDemoCard(
+                          title: 'Dunes',
+                          icon: CupertinoIcons.sparkles,
+                          color: const Color(0xFF374151),
+                          destination: const AlabasterDunesDemo(),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: _SmallDemoCard(
+                          title: 'Apple Music',
+                          icon: CupertinoIcons.music_note_2,
+                          color: const Color(0xFFFA2D48),
+                          destination: const AppleMusicHomeScreen(),
                         ),
                       ),
                     ],
