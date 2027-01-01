@@ -1,3 +1,24 @@
+# 1.36.0
+
+Adds arrowed confirmation popovers, unselected `GlassSegmentedControl` state, `GlassBarWrapper`, and live foldable `GlassModalSheet` re-layout, refines scroll-view touch gestures, standard-quality press highlights, and modal-sheet background fades, and fixes progressive-blur transition corners and skill auto-import naming.
+
+## Features
+
+- **Arrowed confirmation popovers (`showGlassConfirmationDialog`, #738):** Added opt-in `showArrow` and `arrowEdge` parameters for anchored confirmation dialogs so wide rows and buttons can present clear of the trigger with an automatic directional pointer that flips cleanly near screen edges.
+- **Unselected state in `GlassSegmentedControl` (#739):** Added `GlassSegmentedControl.noSelection` (`-1`) across fixed and scrollable controls so segmented controls can start or reset without an active pill, snapping directly onto the first tapped segment.
+- **Wrapped bars in `GlassScaffold` (`GlassBarWrapper`, #744, #750, #753):** Added `GlassBarWrapper` (plus automatic unwrapping of `PreferredSize`, `KeyedSubtree`, and `ProxyWidget`) so wrapping `GlassAppBar`, `GlassTabBar`, or `GlassToolbar` in transparent `Material` or theme ancestors preserves automatic scroll-edge handling, dynamic bar sizing, and height fallbacks.
+- **Live foldable `GlassModalSheet` re-layout and `anchorPoint` controls (#748, #752):** `GlassModalSheet.show()` now re-evaluates half-folded display bounds live across fold, unfold, and rotation changes without remounting child state or losing `morphFrom` button transitions, and adds `anchorPoint` and `anchorPointBuilder` (plus `anchorPoint` on `GlassModalSheet.restingWidthOf`).
+
+## Bug Fixes
+
+- **Scroll-view touch handling & sheet/menu pointer coordination (#745, #747):** Controls inside scroll views (`GlassSegmentedControl`, `GlassMenu`, `GlassPullDownButton`) now yield immediate swipes to the enclosing scrollable and claim held touches after the native 150 ms delay, and sliding through a menu inside a `GlassModalSheet` keeps the sheet still.
+- **Pressed `GlassButton` highlights across quality tiers & platform views (#742, #746):** Removed the washed-out white flash on pressed `GlassButton`s in `GlassQuality.standard`, calibrated dark-mode ambient press light to match native iOS 27, and prevented dark edge overlays on tinted, prominent, or `platformViewBackdrop` buttons.
+- **`GlassModalSheet` background fade & editable-only focus auto-expand (#734, #737):** `GlassModalSheet` now defaults to a 200 ms `GlassFillTransition.fade` when crossing `fillThreshold` (respecting Reduce Motion) and only auto-expands when a writable text field inside the sheet gains focus.
+- **Progressive blur transition corners, disabled opacity & declined drags (#736, #740, #741, #751):** Preserved exterior backdrops outside rounded route-transition corners under `GlassScrollEdgeStyle.blur`, eliminated disabled double-dimming in `GlassIconButton` and outer save-layer opacity in `GlassSegmentedControl`, and settled dragged segmented-control pills back when the host declines a selection.
+- **Agent skill naming for `dart run skills@ get` (#743, #749):** Renamed the consumer skill to `skills/liquid-glass-widgets-usage/SKILL.md` (`name: liquid-glass-widgets-usage`) so Dart's skills CLI imports it automatically.
+
+Thanks to [@imariman](https://github.com/imariman) (#736, #737, #738, #739, #740), [@DFelten](https://github.com/DFelten) (#745, #746, #747), and [@MSTAT-Lseng](https://github.com/MSTAT-Lseng) (#734) for their PRs, and to [@Vincen-dev](https://github.com/Vincen-dev) (#741), [@sLm-s](https://github.com/sLm-s) (#742), [@Attempt3035](https://github.com/Attempt3035) (#743), [@umbrella22](https://github.com/umbrella22) (#744), and [@anderscheow](https://github.com/anderscheow) (#748) for their bug reports and feature requests.
+
 # 1.35.0
 
 Fixes iOS 15–17 Simulator Metal constant-buffer limits and iOS 27 Dark Mode curved-rim aliasing, adds cancel-action ordering, `Escape` dismissal, detached large titles, disabled/link/checkbox list tiles, and `waitForLongPress` context menus, and hardens interaction, accessibility, and viewport edge cases across the library.
