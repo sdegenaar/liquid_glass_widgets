@@ -42,9 +42,9 @@ class _SheetLayout extends StatelessWidget {
   final Color? dragIndicatorColor;
   final String? dragIndicatorSemanticLabel;
   final String? dragIndicatorSemanticHint;
-  final double dragIndicatorWidth;
-  final double dragIndicatorHeight;
-  final double dragIndicatorTopPadding;
+  final double? dragIndicatorWidth;
+  final double? dragIndicatorHeight;
+  final double? dragIndicatorTopPadding;
   final EdgeInsetsGeometry? padding;
   final bool maintainContentGlass;
   final LiquidGlassSettings? fullStateContentSettings;
@@ -101,9 +101,9 @@ class _SheetLayout extends StatelessWidget {
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,
     this.dragIndicatorSemanticHint,
-    required this.dragIndicatorWidth,
-    required this.dragIndicatorHeight,
-    required this.dragIndicatorTopPadding,
+    this.dragIndicatorWidth,
+    this.dragIndicatorHeight,
+    this.dragIndicatorTopPadding,
     this.padding,
     required this.maintainContentGlass,
     this.fullStateContentSettings,
@@ -600,18 +600,18 @@ class _SheetLayout extends StatelessWidget {
 
 class _SheetHandleZone extends StatelessWidget {
   const _SheetHandleZone({
-    required this.indicatorWidth,
-    required this.indicatorHeight,
-    required this.topPadding,
+    this.indicatorWidth,
+    this.indicatorHeight,
+    this.topPadding,
     this.color,
     this.semanticLabel,
     this.semanticHint,
     this.onDismiss,
   });
 
-  final double indicatorWidth;
-  final double indicatorHeight;
-  final double topPadding;
+  final double? indicatorWidth;
+  final double? indicatorHeight;
+  final double? topPadding;
   final Color? color;
   final String? semanticLabel;
   final String? semanticHint;
@@ -621,16 +621,18 @@ class _SheetHandleZone extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = GlassModalSheetStateProvider.of(context);
     final isGlass = state != null ? state.progress < 0.9 : true;
+    // _UIGrabber measured on iOS 27.0 and 27.3: 60x4pt, 6pt below the top edge.
+    final isIos27 = GlassThemeHelpers.resolveStyle(context) == GlassStyle.ios27;
 
     return RepaintBoundary(
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox(height: topPadding),
+          SizedBox(height: topPadding ?? (isIos27 ? 6.0 : 5.0)),
           _GlassDragIndicator(
             isGlass: isGlass,
-            width: indicatorWidth,
-            height: indicatorHeight,
+            width: indicatorWidth ?? (isIos27 ? 60.0 : 36.0),
+            height: indicatorHeight ?? (isIos27 ? 4.0 : 5.0),
             color: color,
             semanticLabel: semanticLabel,
             semanticHint: semanticHint,
@@ -1192,18 +1194,14 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// See [GlassModalSheet.dragIndicatorSemanticHint].
   final String? dragIndicatorSemanticHint;
 
-  /// Width of the drag handle pill in logical pixels. Defaults to 36
-  /// (iOS native). Bump higher (e.g. 64) for sheets where the handle
-  /// reads as the primary affordance and the thinner default feels
-  /// too subtle relative to the rest of the sheet's content.
-  final double dragIndicatorWidth;
+  /// See [GlassModalSheet.dragIndicatorWidth].
+  final double? dragIndicatorWidth;
 
-  /// Thickness of the drag handle pill in logical pixels. Defaults to 4.
-  final double dragIndicatorHeight;
+  /// See [GlassModalSheet.dragIndicatorHeight].
+  final double? dragIndicatorHeight;
 
-  /// Gap between the sheet's top edge and the drag handle pill. Defaults
-  /// to 8.
-  final double dragIndicatorTopPadding;
+  /// See [GlassModalSheet.dragIndicatorTopPadding].
+  final double? dragIndicatorTopPadding;
 
   /// Whether to enable a gradient fade effect at the top.
   final bool enableTopFade;
@@ -1297,9 +1295,9 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,
     this.dragIndicatorSemanticHint,
-    this.dragIndicatorWidth = 36,
-    this.dragIndicatorHeight = 5,
-    this.dragIndicatorTopPadding = 5,
+    this.dragIndicatorWidth,
+    this.dragIndicatorHeight,
+    this.dragIndicatorTopPadding,
     this.glowColor,
     this.glowRadius = 1.5,
     this.suppressInteractionOnChildren = false,
