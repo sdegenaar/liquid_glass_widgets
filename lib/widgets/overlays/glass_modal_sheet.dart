@@ -21,9 +21,11 @@ import '../shared/adaptive_glass.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
 import '../shared/inherited_liquid_glass.dart';
 import '../../types/interaction_notification.dart';
+import '../../src/utils/pointer_claim_notification.dart';
 import '../../src/widgets/overlays/glass_morph_anchor.dart';
 import '../../src/widgets/overlays/glass_sheet_defaults.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
+import '../../src/widgets/overlays/overlay_escape_scope.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../constants/glass_defaults.dart';
 import '../shared/glass_accessibility_scope.dart';
@@ -140,7 +142,7 @@ class GlassModalSheet extends StatefulWidget {
   /// If provided, the sheet will morph from this width to full width.
   final double? peekWidth;
 
-  /// Color/Saturation transition mode when expanding to full state.
+  /// How the background changes at [fillThreshold]. Defaults to a 200 ms fade.
   final GlassFillTransition fillTransition;
 
   /// Threshold (0.0 - 1.0) at which the sheet starts turning into a solid color.
@@ -377,7 +379,7 @@ class GlassModalSheet extends StatefulWidget {
     this.onStateChanged,
     this.mode = GlassSheetMode.dismissible,
     this.peekSize = 90.0,
-    this.fillTransition = GlassFillTransition.instant,
+    this.fillTransition = GlassFillTransition.fade,
     this.showDragIndicator = true,
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,
@@ -541,7 +543,7 @@ class GlassModalSheet extends StatefulWidget {
     LiquidGlassSettings? fullSettings,
     double stretch = 0.5,
     GlassModalSheetController? controller,
-    GlassFillTransition fillTransition = GlassFillTransition.instant,
+    GlassFillTransition fillTransition = GlassFillTransition.fade,
     bool showDragIndicator = true,
     Color? dragIndicatorColor,
     String? dragIndicatorSemanticLabel,
