@@ -1148,7 +1148,16 @@ class _RenderProgressiveBlur extends RenderProxyBox
     // on a pixel border. All of this relies on linear filtering of the
     // backdrop, which older Flutter versions do not offer for shader filters.
     final edge = _edgeShader;
+    // Keep full resolution while an enclosing rounded clip (such as a pushing
+    // route's GlassPageTransitionClip or a rounded sheet) overlaps the strip:
+    // 0.5x downscale / 2x upscale averages pixels across the curved boundary
+    // before and after the shader's roundedClipCoverage mask (#741).
+    final hasRoundedCorner = clip.zoneTL > 0.5 ||
+        clip.zoneTR > 0.5 ||
+        clip.zoneBR > 0.5 ||
+        clip.zoneBL > 0.5;
     final wanted = ProgressiveBlur.debugHalfResolution &&
+        !hasRoundedCorner &&
         edge != null &&
         probeShaderFilterQuality(_hShader) &&
         passSizePx.dx < _kUnboundedClipPx &&

@@ -5,9 +5,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // ── Animation Controllers ─────────────────────────────────────────────────
   late AnimationController _animationController;
   late AnimationController _saturationController;
+  late final AnimationController _fillController;
+  bool _reduceMotion = false;
   late CurvedAnimation _saturationAnimation;
   late final Listenable _sheetAnimation;
   final GlobalKey _focusBridgeKey = GlobalKey();
+  late final FocusNode _focusBridgeNode;
   final GlobalKey _contentZoneKey = GlobalKey();
   late final _ProgressNotifier _progressNotifier;
 
@@ -49,6 +52,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   bool _isInteractingWithChild = false;
   bool _suppressScalingForSession = false;
   int? _activePointer;
+
+  /// The pointer a control in the sheet has taken for its own gesture.
+  int? _claimedPointer;
   bool _didApplyDrag = false;
 
   // ── Unified Gesture & Scroll ──────────────────────────────────────────────
@@ -102,6 +108,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     assert(_debugCheckFittedDetent());
     _progressNotifier = _ProgressNotifier();
     _scrollController = ScrollController();
+    _focusBridgeNode = FocusNode(
+      skipTraversal: true,
+      canRequestFocus: false,
+      debugLabel: 'GlassModalSheetFocusBridge',
+    );
+    FocusManager.instance.addListener(_onPrimaryFocusChanged);
     WidgetsBinding.instance.addObserver(this);
 
     // Mirror the coercion show() applies: if the caller passed an initialState
@@ -130,8 +142,17 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     );
     _saturationAnimation =
         CurvedAnimation(parent: _saturationController, curve: Curves.easeOut);
-    _sheetAnimation =
-        Listenable.merge([_animationController, _saturationController]);
+    _fillController = AnimationController(
+      duration: const Duration(milliseconds: 200),
+      // The glass accessibility scope decides whether to skip the fade.
+      animationBehavior: AnimationBehavior.preserve,
+      vsync: this,
+    );
+    _sheetAnimation = Listenable.merge([
+      _animationController,
+      _saturationController,
+      _fillController,
+    ]);
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -155,6 +176,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _measuredGeometry = _buildGeometry();
       if (_measuredGeometry.fitsContent) _scheduleFitSettle();
     }
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    _updateFill();
     if (_geometry.fitsContent) {
       // A fitted detent is a height in pixels, so its position moves with the
       // layout size. It re-settles once the content is measured at that size.
@@ -199,6 +222,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       _fitted.pointer = null;
     }
 
+    _updateFill();
+
     // Hot Reload reaction: if dimensions changed, force position recalculation
     if (oldGeometry.halfSize != _geometry.halfSize ||
         oldGeometry.fullSize != _geometry.fullSize ||
@@ -220,16 +245,52 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   @override
   void dispose() {
     _fitted.cancelSettle();
+    FocusManager.instance.removeListener(_onPrimaryFocusChanged);
+    _focusBridgeNode.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller?._detach(this);
     _animationController.removeListener(_onPositionTick);
     _animationController.dispose();
+    _fillController.dispose();
     _progressNotifier.dispose();
     _saturationAnimation.dispose();
     _saturationController.dispose();
     _scrollController.dispose();
     _currentStateNotifier.dispose();
     super.dispose();
+  }
+
+  static bool _isEditableFocus(FocusNode? node) {
+    final ctx = node?.context;
+    if (ctx == null || !ctx.mounted) return false;
+    final EditableText? editable = ctx.widget is EditableText
+        ? ctx.widget as EditableText
+        : ctx.findAncestorWidgetOfExactType<EditableText>();
+    return editable != null && !editable.readOnly;
+  }
+
+  void _onPrimaryFocusChanged() {
+    if (!mounted) return;
+    if (_currentState == GlassSheetState.hidden ||
+        _currentState == _geometry.maxState ||
+        _gestureArena.phase != GesturePhase.idle ||
+        (context.getInheritedWidgetOfExactType<_SheetMorphScope>()?.inMorph ??
+            false)) {
+      return;
+    }
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    if (!_focusBridgeNode.hasFocus || !_isEditableFocus(primaryFocus)) {
+      return;
+    }
+    final primaryCtx = primaryFocus!.context!;
+    if (primaryCtx.findAncestorStateOfType<_GlassModalSheetState>() != this) {
+      return;
+    }
+    if (primaryCtx.findAncestorWidgetOfExactType<OverlayEscapeScope>() !=
+        context.findAncestorWidgetOfExactType<OverlayEscapeScope>()) {
+      return;
+    }
+    _snapToState(_geometry.maxState);
   }
 
   @override
@@ -444,6 +505,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       if (_fitted.heldGeometry != null) slide.then((_) => _finishFittedSlide());
     } else {
       _animationController.value = targetPosition;
+      _updateFill(animate: false);
     }
 
     // Compare against `_settledState`, not `_currentState` — see the
@@ -487,7 +549,51 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// sheet actually stopped.
   void _onPositionTick() {
     _currentPosition = _animationController.value;
+    _updateFill();
     _progressNotifier.notify();
+  }
+
+  static bool _isSolid(LiquidGlassSettings? settings) =>
+      settings != null && settings.blur == 0 && settings.frost == 0;
+
+  bool get _usesTimedFill =>
+      widget.fillTransition == GlassFillTransition.fade &&
+      widget.surfaceStyle == GlassSurfaceStyle.glass &&
+      widget.fullSettings == null &&
+      _geometry.enableFull &&
+      !_isSolid(widget.halfSettings) &&
+      !_isSolid(widget.settings);
+
+  void _updateFill({bool animate = true}) {
+    if (!_usesTimedFill) {
+      if (!_fillController.isDismissed) _fillController.reset();
+      return;
+    }
+
+    // A large-only sheet slides off screen with its full surface intact.
+    final largeOnly = !_geometry.enablePeek && !_geometry.enableHalf;
+    // Hold the current target through small reversals near the threshold.
+    // Always allow a return to half, even when the band reaches zero.
+    final filling = _fillController.status.isForwardOrCompleted;
+    final progress = _expandProgress;
+    final reverseThreshold = (widget.fillThreshold - 0.04).clamp(0.0, 1.0);
+    final opaque = largeOnly ||
+        progress >= widget.fillThreshold ||
+        (filling && progress > 0 && progress >= reverseThreshold);
+    if (!animate || _reduceMotion || largeOnly) {
+      final target = opaque ? 1.0 : 0.0;
+      if (_fillController.isAnimating || _fillController.value != target) {
+        _fillController.value = target;
+      }
+    } else if (opaque != filling) {
+      // Start only on a crossing. Reversing the same timeline keeps both
+      // opacity and the remaining duration continuous during a quick drag.
+      if (opaque) {
+        _fillController.forward();
+      } else {
+        _fillController.reverse();
+      }
+    }
   }
 
   void _jumpTo(double value) {
@@ -553,8 +659,23 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // Gesture Handlers — Pointer Events (Content Zone)
   // ════════════════════════════════════════════════════════════════════════
 
+  /// Leaves [pointer] to the control that took it, putting the sheet back if
+  /// it already followed the finger.
+  void _yieldPointer(int pointer) {
+    if (pointer == _activePointer) {
+      _onPointerCancel(PointerCancelEvent(pointer: pointer));
+    } else {
+      _claimedPointer = pointer;
+    }
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) {
+      _claimedPointer = null;
+      _isInteractingWithChild = false;
+      return;
+    }
     // A fitted sheet ignores touches while it slides out. One that a jump
     // left partly on screen can still be dragged back.
     if (_fitted.heldByTouchOrMorph ||
@@ -726,6 +847,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerUp(PointerUpEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _didApplyDrag = false;
@@ -773,6 +895,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;
@@ -994,7 +1117,6 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     late double bottomRadius;
     late double hPad;
     late double colorOpacity;
-    late double glassOpacity;
 
     // Ideal target visual height of the window
     final targetVisualHeight = (resizing ? livePosition : pos) * mqHeight;
@@ -1008,13 +1130,11 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     final sHalf = widget.halfSettings ?? baseSettings;
     final sFull = widget.fullSettings ?? baseSettings;
 
-    bool isSolid(LiquidGlassSettings s) => s.blur == 0 && s.frost == 0;
-
     // Determine target expanded colors for each state
     // If blur and frost are 0, the state itself provides the solid color
-    final cPeek = isSolid(sPeek) ? sPeek.glassColor : effectiveExpandedColor;
-    final cHalf = isSolid(sHalf) ? sHalf.glassColor : effectiveExpandedColor;
-    final cFull = isSolid(sFull) ? sFull.glassColor : effectiveExpandedColor;
+    final cPeek = _isSolid(sPeek) ? sPeek.glassColor : effectiveExpandedColor;
+    final cHalf = _isSolid(sHalf) ? sHalf.glassColor : effectiveExpandedColor;
+    final cFull = _isSolid(sFull) ? sFull.glassColor : effectiveExpandedColor;
 
     Color currentExpandedColor;
 
@@ -1026,10 +1146,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       effectiveSettings = LiquidGlassSettings.lerp(sPeek, sHalf, tProgress);
       currentExpandedColor = Color.lerp(cPeek, cHalf, tProgress)!;
 
-      final peekSolid = isSolid(sPeek) ? 1.0 : 0.0;
-      final halfSolid = isSolid(sHalf) ? 1.0 : 0.0;
+      final peekSolid = _isSolid(sPeek) ? 1.0 : 0.0;
+      final halfSolid = _isSolid(sHalf) ? 1.0 : 0.0;
       colorOpacity = peekSolid + (halfSolid - peekSolid) * tProgress;
-      glassOpacity = 1.0 - colorOpacity;
     } else {
       final range = fullPos - halfPos;
       // A fitted sheet has no half-to-full range; it keeps the half look.
@@ -1044,25 +1163,27 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
       if (widget.fullSettings != null) {
         // Use explicit state settings for opacity transition
-        if (!isSolid(sHalf) && isSolid(sFull)) {
+        if (!_isSolid(sHalf) && _isSolid(sFull)) {
           colorOpacity = tProgress;
-        } else if (isSolid(sHalf) && !isSolid(sFull)) {
+        } else if (_isSolid(sHalf) && !_isSolid(sFull)) {
           colorOpacity = 1.0 - tProgress;
-        } else if (isSolid(sHalf) && isSolid(sFull)) {
+        } else if (_isSolid(sHalf) && _isSolid(sFull)) {
           colorOpacity = 1.0;
         } else {
           colorOpacity = 0.0;
         }
       } else {
         // Fallback to classic threshold logic OR maintain solid if half was solid
-        if (isSolid(sHalf)) {
-          colorOpacity = 1.0;
-        } else if (isSolid(baseSettings)) {
+        if (_isSolid(sHalf) || _isSolid(baseSettings)) {
           colorOpacity = 1.0;
         } else {
-          final fadeRange = (1.0 - widget.fillThreshold).clamp(0.01, 1.0);
           switch (widget.fillTransition) {
+            case GlassFillTransition.fade:
+              // Applied below so a fast return past half can finish fading.
+              colorOpacity = 0.0;
+              break;
             case GlassFillTransition.gradual:
+              final fadeRange = (1.0 - widget.fillThreshold).clamp(0.01, 1.0);
               const plateau = 0.04;
               final rawT =
                   ((tProgress - widget.fillThreshold) / (fadeRange - plateau))
@@ -1075,14 +1196,17 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           }
         }
       }
-      glassOpacity = 1.0 - colorOpacity;
+    }
+
+    if (_usesTimedFill) {
+      final fade = Curves.easeInOut.transform(_fillController.value);
+      colorOpacity = lerpDouble(colorOpacity, 1.0, fade)!;
     }
 
     // A solid sheet is opaque everywhere, in the one expanded colour. The
     // settings above still go to the glass controls inside it.
     if (widget.surfaceStyle == GlassSurfaceStyle.solid) {
       colorOpacity = 1.0;
-      glassOpacity = 0.0;
       currentExpandedColor = effectiveExpandedColor;
     }
 
@@ -1257,7 +1381,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       bottomRadius: bottomRadius,
       hPad: hPad,
       colorOpacity: colorOpacity,
-      glassOpacity: glassOpacity,
+      glassOpacity: 1.0 - colorOpacity,
       effectiveSettings: effectiveSettings,
       interactionScale: effectiveInteractionScale,
       interactionStretch: effectiveInteractionStretch,
@@ -1305,8 +1429,16 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       quality: effectiveQuality,
     );
 
-    // Focus listener that snaps the sheet to full whenever a focusable
-    // descendant gains focus (e.g. tapping a TextField inside the sheet).
+    // Focus bridge used with `_onPrimaryFocusChanged` to snap the sheet to
+    // `_geometry.maxState` when a writable descendant text input (non-readOnly
+    // `EditableText`, e.g. `TextField`, `CupertinoTextField`, `GlassTextField`)
+    // directly owned by this sheet gains primary focus, without expanding for
+    // non-editable focusables (`Focus(autofocus: true)`, buttons, etc.),
+    // read-only fields (`SelectableText`, `readOnly: true`), nested sheets or
+    // popovers (`OverlayEscapeScope`), active drags, or in-flight morphs.
+    // Listening to `FocusManager` rather than `Focus.onFocusChange` ensures
+    // moving focus from an already-focused non-editable descendant into a
+    // writable field still expands the sheet.
     //
     // IMPORTANT: this Focus widget intentionally carries NO key.
     // Any key derived from `widget.child` (e.g. `GlobalObjectKey(widget.child)`)
@@ -1316,16 +1448,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // rebuilding it. That destroys child State (calling `dispose` and
     // re-running `initState`) on every sheet expand/collapse, which surfaces
     // as scroll position resets, re-initialised controllers, re-fired fetches,
-    // etc. The FocusNode is owned internally by the Focus widget's Element and
-    // persists correctly without an external key.
+    // etc. The stable `_focusBridgeNode` is owned by this State and attached
+    // inside `_focusBridgeKey` without keying the child.
     final focusBridge = KeyedSubtree(
       key: _focusBridgeKey,
       child: Focus(
-        onFocusChange: (hasFocus) {
-          if (hasFocus && _currentState != _geometry.maxState) {
-            _snapToState(_geometry.maxState);
-          }
-        },
+        focusNode: _focusBridgeNode,
+        skipTraversal: true,
+        canRequestFocus: false,
+        includeSemantics: false,
         child: widget.child,
       ),
     );
@@ -1369,7 +1500,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
             (1.0 - restingPosition) * mqHeight,
             mqSize.width - restingInsets.right,
             mqHeight,
-          ).shift(side?.rect.topLeft ?? Offset.zero),
+          ).shift(side?.rect?.topLeft ?? Offset.zero),
           screenSize: side?.screenSize ?? mqSize,
           textDirection: textDirection,
         );
@@ -1441,12 +1572,18 @@ class _GlassModalSheetState extends State<GlassModalSheet>
                 textDirection: textDirection,
               );
 
+        // Reducing the blur radius reveals sharp detail through a partial
+        // fill. Keep both blur sources until the timed fill covers the sheet.
+        final blurScale =
+            _fillController.isAnimating && metrics.glassOpacity > 0
+                ? 1.0
+                : metrics.glassOpacity;
         final fadedSettings = metrics.effectiveSettings.copyWith(
           glassColor: metrics.effectiveSettings.glassColor.withValues(
               alpha: metrics.effectiveSettings.glassColor.a *
                   metrics.glassOpacity),
-          blur: metrics.effectiveSettings.blur * metrics.glassOpacity,
-          frost: metrics.effectiveSettings.frost * metrics.glassOpacity,
+          blur: metrics.effectiveSettings.blur * blurScale,
+          frost: metrics.effectiveSettings.frost * blurScale,
           lightIntensity:
               metrics.effectiveSettings.lightIntensity * metrics.glassOpacity,
           ambientStrength:
@@ -1480,6 +1617,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           dragIndicatorTopPadding: widget.dragIndicatorTopPadding,
           colorOpacity: metrics.colorOpacity,
           glassOpacity: metrics.glassOpacity,
+          timedFill: _usesTimedFill,
           effectiveExpandedColor: metrics.effectiveExpandedColor,
           effectiveSettings: metrics.effectiveSettings,
           fadedSettings: fadedSettings,
@@ -1548,9 +1686,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           );
         }
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: _onScrollNotification,
-          child: result,
+        return NotificationListener<PointerClaimNotification>(
+          onNotification: (notification) {
+            _yieldPointer(notification.pointer);
+            return false;
+          },
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: result,
+          ),
         );
       },
     );

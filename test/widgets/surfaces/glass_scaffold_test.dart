@@ -867,6 +867,204 @@ void main() {
         isTrue,
       );
     });
+
+    testWidgets(
+        'GlassBarWrapper preserves automatic edge handling when bars are '
+        'wrapped in transparent Material (#744)', (tester) async {
+      GlassAppBar topBar() => const GlassAppBar(
+            title: Text('Vesper'),
+            surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+            automaticSurfaceVisibility: false,
+          );
+      GlassTabBar bottomTabBar() => GlassTabBar.bottom(
+            selectedIndex: 0,
+            onTabSelected: (_) {},
+            tabs: const [
+              GlassTab(label: 'Home', icon: Icon(Icons.home)),
+              GlassTab(label: 'Library', icon: Icon(Icons.library_music)),
+            ],
+          );
+
+      GlassBarWrapper wrapInMaterial(PreferredSizeWidget bar) =>
+          GlassBarWrapper(
+            bar: bar,
+            builder: (context, child) => Material(
+              type: MaterialType.transparency,
+              child: child,
+            ),
+          );
+
+      // Baseline (direct bars): top fullBlur + bottom native tab bar both
+      // suppress automatic soft fades on iOS 27.
+      await tester.pumpWidget(
+        GlassTheme(
+          data: const GlassThemeData.ios27(),
+          child: MaterialApp(
+            home: GlassScaffold(
+              extendBody: true,
+              enableBackgroundSampling: false,
+              appBar: topBar(),
+              bottomBar: bottomTabBar(),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final baselineEdge = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(baselineEdge.fadeTop, isFalse);
+      expect(baselineEdge.fadeBottom, isFalse);
+
+      // Top wrapped, bottom wrapped, and both wrapped via GlassBarWrapper all
+      // preserve identical automatic edge behavior and Material ancestry.
+      for (final (wrapTop, wrapBottom) in [
+        (true, false),
+        (false, true),
+        (true, true),
+      ]) {
+        final appBarWidget = wrapTop ? wrapInMaterial(topBar()) : topBar();
+        final bottomBarWidget =
+            wrapBottom ? wrapInMaterial(bottomTabBar()) : bottomTabBar();
+        await tester.pumpWidget(
+          GlassTheme(
+            data: const GlassThemeData.ios27(),
+            child: MaterialApp(
+              home: GlassScaffold(
+                extendBody: true,
+                enableBackgroundSampling: false,
+                appBar: appBarWidget,
+                bottomBar: bottomBarWidget,
+                body: const SizedBox.expand(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final edge = tester
+            .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+        expect(edge.fadeTop, isFalse);
+        expect(edge.fadeBottom, isFalse);
+        expect(edge.topFadeHeight, baselineEdge.topFadeHeight);
+        expect(edge.bottomFadeHeight, baselineEdge.bottomFadeHeight);
+
+        if (wrapTop) {
+          expect(
+            find.ancestor(
+              of: find.byType(GlassAppBar),
+              matching: find.byWidgetPredicate(
+                (w) => w is Material && w.type == MaterialType.transparency,
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+        if (wrapBottom) {
+          expect(
+            find.ancestor(
+              of: find.byType(GlassTabBar),
+              matching: find.byWidgetPredicate(
+                (w) => w is Material && w.type == MaterialType.transparency,
+              ),
+            ),
+            findsOneWidget,
+          );
+        }
+      }
+
+      // Switching live to GlassStyle.classic activates the bottom fade for the
+      // wrapped tab bar while keeping explicit fullBlur's top fade suppressed.
+      await tester.pumpWidget(
+        GlassTheme(
+          data: const GlassThemeData.classic(),
+          child: MaterialApp(
+            home: GlassScaffold(
+              extendBody: true,
+              enableBackgroundSampling: false,
+              appBar: wrapInMaterial(topBar()),
+              bottomBar: wrapInMaterial(bottomTabBar()),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final classicEdge = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(classicEdge.fadeTop, isFalse);
+      expect(classicEdge.fadeBottom, isTrue);
+
+      // With automatic surfaceStyle on the wrapped app bar, switching between
+      // ios27 and classic toggles automatic top edge fade cleanly.
+      await tester.pumpWidget(
+        GlassTheme(
+          data: const GlassThemeData.classic(),
+          child: MaterialApp(
+            home: GlassScaffold(
+              extendBody: true,
+              enableBackgroundSampling: false,
+              appBar: wrapInMaterial(const GlassAppBar(title: Text('Auto'))),
+              bottomBar: wrapInMaterial(bottomTabBar()),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final autoClassicEdge = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(autoClassicEdge.fadeTop, isTrue);
+      expect(autoClassicEdge.fadeBottom, isTrue);
+    });
+
+    testWidgets(
+        'automatically unwraps PreferredSize and ProxyWidget bar wrappers '
+        'for edge treatment and preferred size (#744)', (tester) async {
+      final topBar = const GlassAppBar(
+        title: Text('Proxied'),
+        surfaceStyle: GlassAppBarSurfaceStyle.fullBlur,
+      );
+      final bottomBar = GlassTabBar.bottom(
+        selectedIndex: 0,
+        onTabSelected: (_) {},
+        tabs: const [
+          GlassTab(label: 'One', icon: Icon(Icons.looks_one)),
+        ],
+      );
+
+      await tester.pumpWidget(
+        GlassTheme(
+          data: const GlassThemeData.ios27(),
+          child: CupertinoApp(
+            home: GlassScaffold(
+              appBar: PreferredSize(
+                preferredSize: topBar.preferredSize,
+                child: DefaultTextStyle(
+                  style: const TextStyle(color: CupertinoColors.label),
+                  child: topBar,
+                ),
+              ),
+              bottomBar: KeyedSubtree(
+                key: const ValueKey('wrapped-tab-bar'),
+                child: bottomBar,
+              ),
+              body: const SizedBox.expand(),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final edge = tester
+          .widget<GlassScrollEdgeEffect>(find.byType(GlassScrollEdgeEffect));
+      expect(edge.fadeTop, isFalse);
+      expect(edge.fadeBottom, isFalse);
+      expect(
+        edge.bottomFadeHeight,
+        closeTo(bottomBar.preferredSize.height + 20.0, 0.01),
+      );
+    });
   });
 }
 

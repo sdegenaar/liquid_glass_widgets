@@ -145,7 +145,9 @@ class GlassPullDownButton extends StatelessWidget {
   ///
   /// When true, pressing down on the button opens the menu immediately and
   /// allows the user to slide to an item and release to activate it in a
-  /// single continuous gesture without lifting their finger.
+  /// single continuous gesture without lifting their finger. Inside a scroll
+  /// view the menu opens once the finger has rested for a moment, so a swipe
+  /// that starts on the button scrolls the page.
   ///
   /// Defaults to `true`.
   final bool enableContinuousSwipe;
