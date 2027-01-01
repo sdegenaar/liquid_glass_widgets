@@ -1523,4 +1523,186 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'GlassScaffold with custom background and edgeStyle: .blur preserves rounded top-left corner during CupertinoPageRoute push (#741)',
+    skip: skip,
+    (tester) async {
+      const dpr = 1.0;
+      tester.view.devicePixelRatio = dpr;
+      tester.view.physicalSize = const Size(393, 852);
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
+      addTearDown(tester.view.reset);
+
+      await tester.runAsync(
+        () => LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.always,
+        ),
+      );
+      await tester.runAsync(() => ProgressiveBlur.preload());
+
+      Future<
+          ({
+            ({int r, int g, int b, int a}) corner1,
+            ({int r, int g, int b, int a}) corner2,
+            ({int r, int g, int b, int a}) corner3,
+            ({int r, int g, int b, int a}) interior,
+          })> sampleCorner({
+        required GlassScrollEdgeStyle edgeStyle,
+        required double maxSigma,
+      }) async {
+        final rootKey = GlobalKey();
+        await tester.pumpWidget(
+          RepaintBoundary(
+            key: rootKey,
+            child: LiquidGlassWidgets.wrap(
+              child: CupertinoApp(
+                theme: const CupertinoThemeData(brightness: Brightness.dark),
+                home: Builder(
+                  builder: (context) => CupertinoPageScaffold(
+                    backgroundColor: const Color(0xFFFBEFBD),
+                    child: Center(
+                      child: CupertinoButton(
+                        onPressed: () => Navigator.of(context).push(
+                          CupertinoPageRoute<void>(
+                            builder: (_) => GlassScaffold(
+                              edgeFade: true,
+                              bottomEdgeFade: null,
+                              edgeStyle: edgeStyle,
+                              maxSigma: maxSigma,
+                              edgeToEdge: true,
+                              extendBody: true,
+                              enableBackgroundSampling: false,
+                              appBar: const GlassAppBar(
+                                title: Text('Details'),
+                                surfaceStyle:
+                                    GlassAppBarSurfaceStyle.transparent,
+                              ),
+                              background: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  const ColoredBox(color: Color(0xFF151524)),
+                                  Positioned(
+                                    top: -280,
+                                    left: -80,
+                                    child: SizedBox.square(
+                                      dimension: 560,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          gradient: RadialGradient(
+                                            colors: const [
+                                              Color(0xFF5847A0),
+                                              Color(0xFF151524),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              body: const SizedBox.expand(),
+                            ),
+                          ),
+                        ),
+                        child: const Text('Push'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Push'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+
+        final img = await tester.runAsync(
+          () => (rootKey.currentContext!.findRenderObject()!
+                  as RenderRepaintBoundary)
+              .toImage(pixelRatio: dpr),
+        );
+        try {
+          final bytes = await tester.runAsync(
+            () => img!.toByteData(format: ui.ImageByteFormat.rawRgba),
+          );
+          final data = bytes!.buffer.asUint8List();
+          ({int r, int g, int b, int a}) pixelAt(int x, int y) {
+            final px = (x * dpr).round();
+            final py = (y * dpr).round();
+            final idx = (py * img!.width + px) * 4;
+            return (
+              r: data[idx],
+              g: data[idx + 1],
+              b: data[idx + 2],
+              a: data[idx + 3],
+            );
+          }
+
+          return (
+            corner1: pixelAt(142, 2),
+            corner2: pixelAt(150, 5),
+            corner3: pixelAt(145, 18),
+            interior: pixelAt(240, 20),
+          );
+        } finally {
+          img?.dispose();
+          await tester.pumpAndSettle();
+        }
+      }
+
+      final ref = await sampleCorner(
+        edgeStyle: GlassScrollEdgeStyle.soft,
+        maxSigma: 18,
+      );
+      final blurred = await sampleCorner(
+        edgeStyle: GlassScrollEdgeStyle.blur,
+        maxSigma: 18,
+      );
+
+      for (final (label, r, b) in [
+        ('(142, 2)', ref.corner1, blurred.corner1),
+        ('(150, 5)', ref.corner2, blurred.corner2),
+        ('(145, 18)', ref.corner3, blurred.corner3),
+      ]) {
+        expect(
+          (b.r - r.r).abs(),
+          lessThanOrEqualTo(3),
+          reason: 'Exterior corner $label must preserve underlying yellow page '
+              'ref=$r, got blurred=$b',
+        );
+        expect(
+          (b.g - r.g).abs(),
+          lessThanOrEqualTo(3),
+          reason: 'Exterior corner $label ref=$r, got blurred=$b',
+        );
+        expect(
+          (b.b - r.b).abs(),
+          lessThanOrEqualTo(3),
+          reason: 'Exterior corner $label ref=$r, got blurred=$b',
+        );
+      }
+
+      // Interior pixels inside the incoming page stay dark purple (not replaced
+      // by the exterior yellow backdrop).
+      expect(
+        blurred.interior.r,
+        lessThan(100),
+        reason: 'Interior pixel (240, 20) must remain dark purple; '
+            'got ${blurred.interior}',
+      );
+      expect(
+        blurred.interior.b,
+        greaterThan(blurred.interior.r),
+        reason: 'Interior pixel (240, 20) must retain purple hue; '
+            'got ${blurred.interior}',
+      );
+    },
+  );
 }
