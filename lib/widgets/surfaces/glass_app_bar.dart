@@ -10,6 +10,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import '../../src/widgets/surfaces/large_title_handover.dart';
+import '../../src/widgets/surfaces/nav_text_style_resolver.dart';
 import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../theme/glass_theme.dart' show GlassTheme;
@@ -751,12 +752,21 @@ class GlassAppBar extends StatelessWidget
 
     Widget styleTitleWidget(Widget? resolvedTitle) {
       if (resolvedTitle == null) return const SizedBox.shrink();
+      const stockTextTheme = CupertinoTextThemeData();
+      final resolvedTitleStyle = largeInStrip
+          ? resolveCupertinoChromeTextStyle(
+              context,
+              stock: stockTextTheme.navLargeTitleTextStyle,
+              themeStyle: textTheme.navLargeTitleTextStyle,
+              fontSizeOverride: VerticalBarTitleRow.largeTitleFontSize,
+            )
+          : resolveCupertinoChromeTextStyle(
+              context,
+              stock: stockTextTheme.navTitleTextStyle,
+              themeStyle: textTheme.navTitleTextStyle,
+            );
       return DefaultTextStyle(
-        style: largeInStrip
-            ? textTheme.navLargeTitleTextStyle.copyWith(
-                fontSize: VerticalBarTitleRow.largeTitleFontSize,
-              )
-            : textTheme.navTitleTextStyle,
+        style: resolvedTitleStyle,
         // iOS navigation titles are a single truncated line — they never
         // wrap, however little room the bar items leave them.
         maxLines: 1,
