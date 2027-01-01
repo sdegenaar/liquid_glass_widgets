@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:liquid_glass_widgets/src/engine/glass_face_optics.dart';
 import 'package:liquid_glass_widgets/src/renderer/glass_backdrop_group_boundary.dart';
+import 'package:liquid_glass_widgets/src/renderer/glass_materialize_scope.dart';
 
 void main() {
   group('Phase 1 — Parity fixes & clear glass presets', () {
@@ -129,13 +130,24 @@ void main() {
         ),
       );
 
-      final fixedOpacities = tester.widgetList<Opacity>(
+      final fixedOpacities = tester.widgetList<GlassControlledOpacity>(
         find.descendant(
           of: find.byType(GlassSegmentedControl),
-          matching: find.byType(Opacity),
+          matching: find.byType(GlassControlledOpacity),
         ),
       );
       expect(fixedOpacities.any((o) => o.opacity == 0.5), isTrue);
+      // Track and indicator must not be wrapped in an outer Opacity saveLayer.
+      expect(
+        find.ancestor(
+          of: find.byType(AdaptiveGlass),
+          matching: find.descendant(
+            of: find.byType(GlassSegmentedControl),
+            matching: find.byType(Opacity),
+          ),
+        ),
+        findsNothing,
+      );
 
       // Under Impeller, the native lens mounts a second warped label copy
       // inside LensContentWarp; target the first matching label and silence
@@ -165,13 +177,23 @@ void main() {
         ),
       );
 
-      final scrollOpacities = tester.widgetList<Opacity>(
+      final scrollOpacities = tester.widgetList<GlassControlledOpacity>(
         find.descendant(
           of: find.byType(GlassSegmentedControl),
-          matching: find.byType(Opacity),
+          matching: find.byType(GlassControlledOpacity),
         ),
       );
       expect(scrollOpacities.any((o) => o.opacity == 0.5), isTrue);
+      expect(
+        find.ancestor(
+          of: find.byType(AdaptiveGlass),
+          matching: find.descendant(
+            of: find.byType(GlassSegmentedControl),
+            matching: find.byType(Opacity),
+          ),
+        ),
+        findsNothing,
+      );
 
       await tester.tap(find.text('Beta').first, warnIfMissed: false);
       await tester.pump();

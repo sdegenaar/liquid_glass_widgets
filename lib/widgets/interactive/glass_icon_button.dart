@@ -159,7 +159,9 @@ class GlassIconButton extends StatelessWidget {
   /// Supports [CupertinoDynamicColor]. When null, defaults to a
   /// luminance-contrasted [CupertinoColors.black] or [CupertinoColors.white]
   /// for [GlassButtonStyle.prominent] and high-alpha solid [color] fills, or
-  /// [CupertinoColors.label] (`tertiaryLabel` when disabled) otherwise.
+  /// [CupertinoColors.label] otherwise. When disabled, the underlying
+  /// [GlassButton] dims the icon once via 0.5 opacity so default icons match
+  /// [GlassButton] legibility instead of double-dimming.
   final Color? iconColor;
 
   // ===========================================================================
@@ -366,9 +368,9 @@ class GlassIconButton extends StatelessWidget {
           ? CupertinoColors.black
           : CupertinoColors.white;
     } else {
-      effectiveIconColor = isEnabled
-          ? CupertinoColors.label.resolveFrom(context)
-          : CupertinoColors.tertiaryLabel.resolveFrom(context);
+      // Keep full-alpha primary label when disabled; GlassButton applies a
+      // single 0.5 GlassControlledOpacity pass so icons are not double-dimmed.
+      effectiveIconColor = CupertinoColors.label.resolveFrom(context);
     }
 
     final iconWidget = IconTheme(

@@ -11,6 +11,7 @@ library;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/renderer/liquid_glass_renderer.dart';
 
 // =============================================================================
 // Helpers
@@ -116,7 +117,8 @@ void main() {
       expect(color.b, lessThan(0.1));
     });
 
-    testWidgets('disabled icon uses tertiaryLabel in dark mode',
+    testWidgets(
+        'disabled icon keeps full-alpha label in dark mode and dims once via 0.5 opacity',
         (tester) async {
       await tester.pumpWidget(
         _buildApp(
@@ -130,12 +132,25 @@ void main() {
       await tester.pumpAndSettle();
 
       final color = _findIconColor(tester, GlassIconButton);
-      // tertiaryLabel in dark mode is a semi-transparent white
+      // Full-alpha white label; GlassButton applies a single 0.5 opacity pass
+      // rather than double-dimming with tertiaryLabel.
       expect(color, isNotNull);
-      expect(color!.a, lessThan(0.5)); // significantly dimmed
+      expect(color!.a, greaterThan(0.9));
+      expect(color.r, greaterThan(0.9));
+      expect(color.g, greaterThan(0.9));
+      expect(color.b, greaterThan(0.9));
+
+      final opacities = tester.widgetList<GlassControlledOpacity>(
+        find.descendant(
+          of: find.byType(GlassIconButton),
+          matching: find.byType(GlassControlledOpacity),
+        ),
+      );
+      expect(opacities.where((o) => o.opacity == 0.5), hasLength(1));
     });
 
-    testWidgets('disabled icon uses tertiaryLabel in light mode',
+    testWidgets(
+        'disabled icon keeps full-alpha label in light mode and dims once via 0.5 opacity',
         (tester) async {
       await tester.pumpWidget(
         _buildApp(
@@ -149,9 +164,21 @@ void main() {
       await tester.pumpAndSettle();
 
       final color = _findIconColor(tester, GlassIconButton);
-      // tertiaryLabel in light mode is a semi-transparent black
+      // Full-alpha black label; GlassButton applies a single 0.5 opacity pass
+      // rather than double-dimming with tertiaryLabel.
       expect(color, isNotNull);
-      expect(color!.a, lessThan(0.5)); // significantly dimmed
+      expect(color!.a, greaterThan(0.9));
+      expect(color.r, lessThan(0.1));
+      expect(color.g, lessThan(0.1));
+      expect(color.b, lessThan(0.1));
+
+      final opacities = tester.widgetList<GlassControlledOpacity>(
+        find.descendant(
+          of: find.byType(GlassIconButton),
+          matching: find.byType(GlassControlledOpacity),
+        ),
+      );
+      expect(opacities.where((o) => o.opacity == 0.5), hasLength(1));
     });
   });
 

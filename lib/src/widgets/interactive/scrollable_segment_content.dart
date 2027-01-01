@@ -816,6 +816,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
+    if (!widget.enabled) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || box.size.width <= 0) return;
     const double rubberBandFactor = 0.5;
@@ -1062,12 +1063,25 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
         (isLight ? CupertinoColors.white : _defaultIndicatorColor);
     final indicatorColor =
         CupertinoDynamicColor.resolve(rawIndicatorColor, context);
-    final effectiveShadow = _isDraggingIndicator
+    final effectiveIndicatorColor = widget.enabled
+        ? indicatorColor
+        : indicatorColor.withValues(alpha: indicatorColor.a * 0.5);
+    final rawShadow = _isDraggingIndicator
         ? null
         : (widget.indicatorShadow ??
             (isLight && widget.indicatorColor == null
                 ? _defaultLightIndicatorShadow
                 : null));
+    final effectiveShadow = widget.enabled
+        ? rawShadow
+        : rawShadow
+            ?.map(
+              (s) => s.copyWith(
+                color: s.color.withValues(alpha: s.color.a * 0.5),
+              ),
+            )
+            .toList(growable: false);
+    final contentOpacity = widget.enabled ? 1.0 : 0.5;
 
     // Resolve label and icon colors from CupertinoTheme — brightness-aware.
     // Matches the pattern used by GlassTabBar.bottom (tab_bar_bottom_layout.dart).
@@ -1304,8 +1318,9 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                       alignment: alignment,
                       thickness: thickness,
                       quality: widget.quality,
-                      indicatorColor: indicatorColor,
+                      indicatorColor: effectiveIndicatorColor,
                       isBackgroundIndicator: false,
+                      allowDefaultTabSelection: false,
                       settings: widget.indicatorSettings,
                       pinchStrength: widget.indicatorPinchStrength,
                       backgroundKey: widget.backgroundKey,
@@ -1440,14 +1455,18 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                             maxWidth: double.infinity,
                                             child: Transform.translate(
                                               offset: Offset(-scrollOffset, 0),
-                                              child: _buildVisualOverlayLabels(
-                                                unselectedLabelStyle,
-                                                unselectedIconColor,
-                                                paintDividers: true,
-                                                selectedStyle:
-                                                    selectedLabelStyle,
-                                                unselectedStyle:
-                                                    unselectedLabelStyle,
+                                              child: GlassControlledOpacity(
+                                                opacity: contentOpacity,
+                                                child:
+                                                    _buildVisualOverlayLabels(
+                                                  unselectedLabelStyle,
+                                                  unselectedIconColor,
+                                                  paintDividers: true,
+                                                  selectedStyle:
+                                                      selectedLabelStyle,
+                                                  unselectedStyle:
+                                                      unselectedLabelStyle,
+                                                ),
                                               ),
                                             ),
                                           ),
@@ -1553,13 +1572,17 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                           maxWidth: double.infinity,
                                           child: Transform.translate(
                                             offset: Offset(-scrollOffset, 0),
-                                            child: _buildVisualOverlayLabels(
-                                              activeSelectedStyle,
-                                              activeSelectedIconColor,
-                                              paintDividers: false,
-                                              selectedStyle: selectedLabelStyle,
-                                              unselectedStyle:
-                                                  unselectedLabelStyle,
+                                            child: GlassControlledOpacity(
+                                              opacity: contentOpacity,
+                                              child: _buildVisualOverlayLabels(
+                                                activeSelectedStyle,
+                                                activeSelectedIconColor,
+                                                paintDividers: false,
+                                                selectedStyle:
+                                                    selectedLabelStyle,
+                                                unselectedStyle:
+                                                    unselectedLabelStyle,
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -1601,16 +1624,22 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
 
                               // Tab labels (scrollable) — stableTabLabels is the ListenableBuilder
                               // child: built once per full setState, reused across spring ticks.
-                              NotificationListener<ScrollStartNotification>(
-                                onNotification: (_) {
-                                  if (_isDown) setState(() => _isDown = false);
-                                  return false;
-                                },
-                                child: SingleChildScrollView(
-                                  controller: widget.scrollController,
-                                  scrollDirection: Axis.horizontal,
-                                  physics: physics,
-                                  child: effectiveTabLabels,
+                              GlassControlledOpacity(
+                                opacity: contentOpacity,
+                                child: NotificationListener<
+                                    ScrollStartNotification>(
+                                  onNotification: (_) {
+                                    if (_isDown) {
+                                      setState(() => _isDown = false);
+                                    }
+                                    return false;
+                                  },
+                                  child: SingleChildScrollView(
+                                    controller: widget.scrollController,
+                                    scrollDirection: Axis.horizontal,
+                                    physics: physics,
+                                    child: effectiveTabLabels,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1640,7 +1669,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                           buildIndicator(
                               paintBackground: true,
                               paintGlass: !isPremiumQuality),
-                        effectiveTabLabels,
+                        GlassControlledOpacity(
+                          opacity: contentOpacity,
+                          child: effectiveTabLabels,
+                        ),
                         if (canShowIndicator && isPremiumQuality)
                           buildIndicator(
                               paintBackground: false, paintGlass: true),

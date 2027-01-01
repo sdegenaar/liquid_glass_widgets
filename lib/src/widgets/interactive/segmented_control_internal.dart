@@ -200,6 +200,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   }
 
   void _onDragEnd(DragEndDetails details) {
+    if (!widget.enabled) return;
     final box = context.findRenderObject()! as RenderBox;
     final currentRelative = (_mainAlign + 1) / 2;
     final segmentWidth = 1.0 / widget.segments.length;
@@ -237,6 +238,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   }
 
   void _onDragCancel() {
+    if (!widget.enabled) return;
     if (_isDragging) {
       final currentRelative = (_mainAlign + 1) / 2;
       final targetSegmentIndex = DraggableIndicatorPhysics.computeTargetIndex(
@@ -295,6 +297,9 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         (isLight ? CupertinoColors.white : _defaultDarkIndicatorColor);
     final indicatorColor =
         CupertinoDynamicColor.resolve(rawIndicatorColor, context);
+    final effectiveIndicatorColor = widget.enabled
+        ? indicatorColor
+        : indicatorColor.withValues(alpha: indicatorColor.a * 0.5);
     final restingShadows = (!isNativeTheme &&
             isLight &&
             widget.indicatorColor == null &&
@@ -302,6 +307,16 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             !_isDown)
         ? _defaultLightIndicatorShadow
         : null;
+    final effectiveRestingShadows = widget.enabled
+        ? restingShadows
+        : restingShadows
+            ?.map(
+              (s) => s.copyWith(
+                color: s.color.withValues(alpha: s.color.a * 0.5),
+              ),
+            )
+            .toList(growable: false);
+    final contentOpacity = widget.enabled ? 1.0 : 0.5;
     final targetAlignment = _computeAlignmentForSegment(widget.selectedIndex);
 
     // Indicator is slightly less rounded than the container to account for
@@ -396,18 +411,24 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         ? IgnorePointer(
             child: ExcludeFocus(
               child: ExcludeSemantics(
-                child: _buildVisualSegmentsFlex(
-                  style: unselectedTextStyle,
-                  iconColor: unselectedIconColor,
+                child: GlassControlledOpacity(
+                  opacity: contentOpacity,
+                  child: _buildVisualSegmentsFlex(
+                    style: unselectedTextStyle,
+                    iconColor: unselectedIconColor,
+                  ),
                 ),
               ),
             ),
           )
         : null;
     final Widget? restingSelectedVisuals = nativeLens != null
-        ? _buildVisualSegmentsFlex(
-            style: selectedTextStyle,
-            iconColor: restingSelectedIconColor,
+        ? GlassControlledOpacity(
+            opacity: contentOpacity,
+            child: _buildVisualSegmentsFlex(
+              style: selectedTextStyle,
+              iconColor: restingSelectedIconColor,
+            ),
           )
         : null;
 
@@ -491,12 +512,15 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
               physics: jellyPhysics,
               child: nativeLens != null
                   ? _buildSegmentsInteractionFlex()
-                  : _buildSegmentsFlex(
-                      selectedStyle: selectedTextStyle,
-                      unselectedStyle: unselectedTextStyle,
-                      selectedIconColor: restingSelectedIconColor,
-                      unselectedIconColor: unselectedIconColor,
-                      animateSelectedTextStyle: true,
+                  : GlassControlledOpacity(
+                      opacity: contentOpacity,
+                      child: _buildSegmentsFlex(
+                        selectedStyle: selectedTextStyle,
+                        unselectedStyle: unselectedTextStyle,
+                        selectedIconColor: restingSelectedIconColor,
+                        unselectedIconColor: unselectedIconColor,
+                        animateSelectedTextStyle: true,
+                      ),
                     ),
               builder: (context, nativeJelly, segmentsChild) {
                 final IndicatorJelly? jelly =
@@ -574,19 +598,22 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                       );
                       final Widget selectedOverlayChild =
                           (needsLensColorShift && glassPhase > 0.0)
-                              ? _buildVisualSegmentsFlex(
-                                  style: selectedTextStyle.copyWith(
-                                    color: Color.lerp(
-                                      restingSelectedTextColor,
-                                      lensSelectedTextColor,
-                                      glassPhase,
+                              ? GlassControlledOpacity(
+                                  opacity: contentOpacity,
+                                  child: _buildVisualSegmentsFlex(
+                                    style: selectedTextStyle.copyWith(
+                                      color: Color.lerp(
+                                        restingSelectedTextColor,
+                                        lensSelectedTextColor,
+                                        glassPhase,
+                                      ),
                                     ),
+                                    iconColor: Color.lerp(
+                                      restingSelectedIconColor,
+                                      lensSelectedIconColor,
+                                      glassPhase,
+                                    )!,
                                   ),
-                                  iconColor: Color.lerp(
-                                    restingSelectedIconColor,
-                                    lensSelectedIconColor,
-                                    glassPhase,
-                                  )!,
                                 )
                               : restingSelectedVisuals!;
 
@@ -602,12 +629,13 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                             direction: widget.direction,
                             thickness: thickness,
                             quality: widget.quality,
-                            indicatorColor: indicatorColor,
+                            indicatorColor: effectiveIndicatorColor,
                             isBackgroundIndicator: false,
+                            allowDefaultTabSelection: false,
                             borderRadius: indicatorRadius,
                             paintBackground: true,
                             paintGlass: false,
-                            shadows: restingShadows,
+                            shadows: effectiveRestingShadows,
                             settings: widget.indicatorSettings,
                             pinchStrength: widget.indicatorPinchStrength,
                             expansion: widget.indicatorExpansion,
@@ -637,6 +665,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                             quality: widget.quality,
                             indicatorColor: indicatorColor,
                             isBackgroundIndicator: false,
+                            allowDefaultTabSelection: false,
                             borderRadius: indicatorRadius,
                             paintBackground: false,
                             paintGlass: true,
@@ -711,6 +740,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                               quality: widget.quality,
                               indicatorColor: indicatorColor,
                               isBackgroundIndicator: false,
+                              allowDefaultTabSelection: false,
                               borderRadius: indicatorRadius,
                               paintBackground: false,
                               paintGlass: false,
@@ -726,22 +756,25 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
 
                     final effectiveSegmentsChild =
                         (needsLensColorShift && glassPhase > 0.0)
-                            ? _buildSegmentsFlex(
-                                selectedStyle: selectedTextStyle.copyWith(
-                                  color: Color.lerp(
-                                    restingSelectedTextColor,
-                                    lensSelectedTextColor,
-                                    glassPhase,
+                            ? GlassControlledOpacity(
+                                opacity: contentOpacity,
+                                child: _buildSegmentsFlex(
+                                  selectedStyle: selectedTextStyle.copyWith(
+                                    color: Color.lerp(
+                                      restingSelectedTextColor,
+                                      lensSelectedTextColor,
+                                      glassPhase,
+                                    ),
                                   ),
+                                  unselectedStyle: unselectedTextStyle,
+                                  selectedIconColor: Color.lerp(
+                                    restingSelectedIconColor,
+                                    lensSelectedIconColor,
+                                    glassPhase,
+                                  )!,
+                                  unselectedIconColor: unselectedIconColor,
+                                  animateSelectedTextStyle: false,
                                 ),
-                                unselectedStyle: unselectedTextStyle,
-                                selectedIconColor: Color.lerp(
-                                  restingSelectedIconColor,
-                                  lensSelectedIconColor,
-                                  glassPhase,
-                                )!,
-                                unselectedIconColor: unselectedIconColor,
-                                animateSelectedTextStyle: false,
                               )
                             : child!;
 
@@ -759,12 +792,13 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                           direction: widget.direction,
                           thickness: thickness,
                           quality: widget.quality,
-                          indicatorColor: indicatorColor,
+                          indicatorColor: effectiveIndicatorColor,
                           isBackgroundIndicator: false,
+                          allowDefaultTabSelection: false,
                           borderRadius: indicatorRadius,
                           paintBackground: true,
                           paintGlass: !isPremiumQuality,
-                          shadows: restingShadows,
+                          shadows: effectiveRestingShadows,
                           settings: widget.indicatorSettings,
                           pinchStrength: widget.indicatorPinchStrength,
                           expansion: widget.indicatorExpansion,
@@ -787,6 +821,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                             quality: widget.quality,
                             indicatorColor: indicatorColor,
                             isBackgroundIndicator: false,
+                            allowDefaultTabSelection: false,
                             borderRadius: indicatorRadius,
                             paintBackground: false,
                             paintGlass: true,
