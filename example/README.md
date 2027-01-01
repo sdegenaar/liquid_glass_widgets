@@ -51,4 +51,4 @@ Run any focused demo with `flutter run -t lib/demos/<name>.dart`, including:
 - [Package README](../README.md)
 - [Architecture & Engineering Design](../docs/ARCHITECTURE.md)
 - [Platform Support Matrix](../docs/PLATFORM_SUPPORT.md)
-- [AI Coding Agent Skill](../skills/liquid-glass-widgets/SKILL.md)
+- [AI Coding Agent Skill](../skills/liquid-glass-widgets-usage/SKILL.md)

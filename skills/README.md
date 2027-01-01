@@ -8,7 +8,7 @@ This directory ships inside the `liquid_glass_widgets` pub package and is the ca
 
 When vibecoding or pair-programming with AI, coding models may hallucinate non-existent APIs, recreate widgets unnecessarily with raw `BackdropFilter`s, or violate iOS 26/27 liquid glass rules (such as nesting refractive glass controls inside glass cards).
 
-The **`liquid-glass-widgets`** skill provides AI agents with complete context on:
+The **`liquid-glass-widgets-usage`** skill provides AI agents with complete context on:
 - Golden architectural rules (e.g. "Glass is a platter, not a wrapper", no nesting of refractive controls)
 - Setup and shader initialization (`LiquidGlassWidgets.initialize()` & `LiquidGlassWidgets.wrap()`)
 - Screen layout architecture with `GlassScaffold`
@@ -22,25 +22,30 @@ The **`liquid-glass-widgets`** skill provides AI agents with complete context on
 
 After running `flutter pub add liquid_glass_widgets`, the skills directory is available in your pub cache. Use one of these methods to activate it in your AI assistant:
 
+### Dart Skills CLI (recommended)
+```bash
+dart run skills@ get
+```
+
 ### Antigravity / Gemini CLI
 ```bash
-mkdir -p .agents/skills/liquid-glass-widgets
-curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets/SKILL.md \
-  -o .agents/skills/liquid-glass-widgets/SKILL.md
+mkdir -p .agents/skills/liquid-glass-widgets-usage
+curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets-usage/SKILL.md \
+  -o .agents/skills/liquid-glass-widgets-usage/SKILL.md
 ```
 
 ### Claude Code
 ```bash
-mkdir -p .claude/skills/liquid-glass-widgets
-curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets/SKILL.md \
-  -o .claude/skills/liquid-glass-widgets/SKILL.md
+mkdir -p .claude/skills/liquid-glass-widgets-usage
+curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets-usage/SKILL.md \
+  -o .claude/skills/liquid-glass-widgets-usage/SKILL.md
 ```
 
 ### Cursor IDE
 Create `.cursor/rules/liquid-glass.mdc` and paste the contents of `SKILL.md`, or add this to your `.cursorrules`:
 ```
 # liquid_glass_widgets rules
-@https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets/SKILL.md
+@https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets-usage/SKILL.md
 ```
 
 ### GitHub Copilot / VS Code
