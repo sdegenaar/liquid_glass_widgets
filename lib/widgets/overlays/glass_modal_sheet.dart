@@ -24,6 +24,7 @@ import '../../types/interaction_notification.dart';
 import '../../src/widgets/overlays/glass_morph_anchor.dart';
 import '../../src/widgets/overlays/glass_sheet_defaults.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
+import '../../src/widgets/overlays/overlay_escape_scope.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../constants/glass_defaults.dart';
 import '../shared/glass_accessibility_scope.dart';
