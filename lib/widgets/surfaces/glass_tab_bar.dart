@@ -1968,8 +1968,9 @@ enum GlassTabRole {
 
   /// A designated prominent tab detached into a standalone circular Liquid
   /// Glass button (`62 × 62 pt`, `8 pt` gap) on the trailing edge of
-  /// [GlassTabBar.bottom] (mirrored to the leading edge in RTL), calibrated to
-  /// live iOS 27.0 `Tab(..., role: .prominent)`.
+  /// [GlassTabBar.bottom] and [GlassTabBar.minimizable] (mirrored to the
+  /// leading edge in RTL), calibrated to live iOS 27.0
+  /// `Tab(..., role: .prominent)`.
   ///
   /// Displays the tab's icon centred inside the circular glass surface (using
   /// [GlassTab.semanticLabel] or [GlassTab.label] for accessibility). When
@@ -2092,7 +2093,8 @@ class GlassTab {
   ///
   /// Defaults to [GlassTabRole.standard]. Set to [GlassTabRole.prominent] to
   /// detach this tab into a standalone trailing circular Liquid Glass button
-  /// in [GlassTabBar.bottom], mirroring iOS 27.0 `Tab(..., role: .prominent)`.
+  /// in [GlassTabBar.bottom] and [GlassTabBar.minimizable], mirroring iOS 27.0
+  /// `Tab(..., role: .prominent)`.
   final GlassTabRole role;
 }
 

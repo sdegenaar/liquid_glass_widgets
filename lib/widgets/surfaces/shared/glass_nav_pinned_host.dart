@@ -608,13 +608,16 @@ class GlassNavPinnedHost extends StatelessWidget {
           excluding: hide,
           child: IgnorePointer(
             ignoring: hide,
-            child: Transform.translate(
-              offset: Offset(0.0, -clamped * barHeight),
-              child: GlassMaterializeScope(
-                glassProgress: visible * (outer?.glassProgress ?? 1.0),
-                contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
-                contentSigma: outer?.contentSigma ?? 0.0,
-                child: child,
+            child: ClipRect(
+              clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+              child: Transform.translate(
+                offset: Offset(0.0, -clamped * barHeight),
+                child: GlassMaterializeScope(
+                  glassProgress: visible * (outer?.glassProgress ?? 1.0),
+                  contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
+                  contentSigma: outer?.contentSigma ?? 0.0,
+                  child: child,
+                ),
               ),
             ),
           ),

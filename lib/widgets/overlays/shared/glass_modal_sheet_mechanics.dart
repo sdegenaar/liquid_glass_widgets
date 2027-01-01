@@ -869,10 +869,14 @@ class SheetGeometry {
     final fullPos = positionFor(GlassSheetState.full, screenHeight,
         mode: mode, halfSize: halfSize, fullSize: fullSize, peekSize: peekSize);
 
-    // Cascade constraint: ensure order hidden <= peek <= half <= full
+    // Cascade constraint: ensure active stops stay ordered without clamping an
+    // enabled full stop to a disabled intermediate detent (e.g. a short
+    // `{large}`-only floating card whose top edge sits below the unused
+    // default `halfSize`).
     final safePeek = peekPos.clamp(hiddenPos, 1.0);
-    final safeHalf = halfPos.clamp(safePeek, 1.0);
-    final safeFull = fullPos.clamp(safeHalf, 1.0);
+    final safeHalf = halfPos.clamp(enablePeek ? safePeek : hiddenPos, 1.0);
+    final minFull = enableHalf ? safeHalf : (enablePeek ? safePeek : hiddenPos);
+    final safeFull = fullPos.clamp(minFull, 1.0);
 
     switch (state) {
       case GlassSheetState.hidden:

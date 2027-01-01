@@ -761,7 +761,6 @@ class GlassAppBarMinimizationHost extends StatefulWidget {
     super.key,
     required this.behavior,
     required this.restoration,
-    required this.toolbarHeight,
     required this.notificationPredicate,
     required this.builder,
     this.scrollController,
@@ -771,7 +770,6 @@ class GlassAppBarMinimizationHost extends StatefulWidget {
 
   final GlassBarMinimizeBehavior behavior;
   final GlassBarMinimizationRestoration restoration;
-  final double toolbarHeight;
   final ScrollNotificationPredicate notificationPredicate;
   final ScrollController? scrollController;
   final bool? minimized;
@@ -1031,21 +1029,18 @@ class _GlassAppBarMinimizationHostState
         final hide = clamped > 0.5;
         // Keep the wrapper tree depth fixed across `0.0 ↔ 1.0` so toggling
         // minimization never remounts [child] (e.g. GlassPinnedBarChrome).
+        // The scroll-under surface remains pinned at y = 0 and dissolves via
+        // [GlassMaterializeScope.glassProgress], while toolbar content clips
+        // and glides inside [GlassAppBar] strictly below the status bar.
         return ExcludeSemantics(
           excluding: hide,
           child: IgnorePointer(
             ignoring: hide,
-            child: ClipRect(
-              clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
-              child: Transform.translate(
-                offset: Offset(0.0, -clamped * widget.toolbarHeight),
-                child: GlassMaterializeScope(
-                  glassProgress: visible * (outer?.glassProgress ?? 1.0),
-                  contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
-                  contentSigma: outer?.contentSigma ?? 0.0,
-                  child: child!,
-                ),
-              ),
+            child: GlassMaterializeScope(
+              glassProgress: visible * (outer?.glassProgress ?? 1.0),
+              contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
+              contentSigma: outer?.contentSigma ?? 0.0,
+              child: child!,
             ),
           ),
         );

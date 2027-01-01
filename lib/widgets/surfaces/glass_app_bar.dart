@@ -632,10 +632,17 @@ class GlassAppBar extends StatelessWidget
         horizontalInset: customInset,
         largeTitleController: largeTitleController,
         minimizationProgress: minimizationProgress,
-        builder: (context, chrome) => _buildBar(context, chrome: chrome),
+        builder: (context, chrome) => _buildBar(
+          context,
+          chrome: chrome,
+          minimizationProgress: minimizationProgress,
+        ),
       );
     }
-    return _buildBar(context);
+    return _buildBar(
+      context,
+      minimizationProgress: minimizationProgress,
+    );
   }
 
   @override
@@ -648,7 +655,6 @@ class GlassAppBar extends StatelessWidget
     return GlassAppBarMinimizationHost(
       behavior: minimizationBehavior,
       restoration: minimizationRestoration,
-      toolbarHeight: preferredSize.height,
       notificationPredicate: notificationPredicate,
       scrollController: effectiveScrollController,
       minimized: minimized,
@@ -679,7 +685,11 @@ class GlassAppBar extends StatelessWidget
   /// until the shell has taken them and same-sized placeholders after — so the
   /// centred title is constrained identically either way and keeps sliding
   /// with the page. A widget-based bar uses its own [leading] and [actions].
-  Widget _buildBar(BuildContext context, {GlassPinnedBarChromeData? chrome}) {
+  Widget _buildBar(
+    BuildContext context, {
+    GlassPinnedBarChromeData? chrome,
+    ValueListenable<double>? minimizationProgress,
+  }) {
     final Widget? effectiveLeading = chrome == null ? leading : chrome.leading;
     final List<Widget>? effectiveActions = chrome == null
         ? actions
@@ -696,62 +706,84 @@ class GlassAppBar extends StatelessWidget
     final statusRow = chrome == null ? null : StatusBarRow.of(context);
     final inRow = verticalBar != null || statusRow != null;
 
+    final double rowHeight =
+        inRow ? GlassVerticalBarMetrics.rowHeight : _effectiveToolbarHeight;
+
+    Widget toolbarContent = Padding(
+      padding: statusRow != null
+          ? EdgeInsets.only(
+              left: statusRow.left,
+              right: statusRow.right,
+              top: statusRow.top,
+            )
+          : verticalBar == null
+              ? padding
+              : verticalBar.edge == GlassVerticalBarEdge.trailing
+                  ? EdgeInsetsDirectional.only(
+                      start: verticalBar.titleInset,
+                      end: GlassVerticalBarMetrics.rowInset,
+                      top: verticalBar.rowTop,
+                    )
+                  : EdgeInsetsDirectional.only(
+                      start: GlassVerticalBarMetrics.rowInset,
+                      end: verticalBar.titleInset,
+                      top: verticalBar.rowTop,
+                    ),
+      child: SizedBox(
+        height: rowHeight,
+        child: CustomMultiChildLayout(
+          delegate: _ToolbarLayout(
+            centerTitle: centerTitle && !inRow,
+            textDirection: Directionality.of(context),
+            pinned: chrome != null,
+          ),
+          children: [
+            if (effectiveLeading != null)
+              LayoutId(
+                id: _ToolbarSlot.leading,
+                child: effectiveLeading,
+              ),
+            LayoutId(
+              id: _ToolbarSlot.title,
+              child: _buildTitle(context, inStrip: verticalBar != null),
+            ),
+            if (effectiveActions != null)
+              LayoutId(
+                id: _ToolbarSlot.actions,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: effectiveActions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    // Clip and glide strictly inside SafeArea so minimized toolbar chrome
+    // never paints over the status bar or Dynamic Island.
+    if (minimizationProgress != null) {
+      toolbarContent = ValueListenableBuilder<double>(
+        valueListenable: minimizationProgress,
+        child: toolbarContent,
+        builder: (context, progress, child) {
+          final clamped = progress.clamp(0.0, 1.0);
+          return ClipRect(
+            clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+            child: Transform.translate(
+              offset: Offset(0.0, -clamped * rowHeight),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+
     Widget toolbarRow = SafeArea(
       top: statusRow == null,
       bottom: false,
-      child: Padding(
-        padding: statusRow != null
-            ? EdgeInsets.only(
-                left: statusRow.left,
-                right: statusRow.right,
-                top: statusRow.top,
-              )
-            : verticalBar == null
-                ? padding
-                : verticalBar.edge == GlassVerticalBarEdge.trailing
-                    ? EdgeInsetsDirectional.only(
-                        start: verticalBar.titleInset,
-                        end: GlassVerticalBarMetrics.rowInset,
-                        top: verticalBar.rowTop,
-                      )
-                    : EdgeInsetsDirectional.only(
-                        start: GlassVerticalBarMetrics.rowInset,
-                        end: verticalBar.titleInset,
-                        top: verticalBar.rowTop,
-                      ),
-        child: SizedBox(
-          height: inRow
-              ? GlassVerticalBarMetrics.rowHeight
-              : _effectiveToolbarHeight,
-          child: CustomMultiChildLayout(
-            delegate: _ToolbarLayout(
-              centerTitle: centerTitle && !inRow,
-              textDirection: Directionality.of(context),
-              pinned: chrome != null,
-            ),
-            children: [
-              if (effectiveLeading != null)
-                LayoutId(
-                  id: _ToolbarSlot.leading,
-                  child: effectiveLeading,
-                ),
-              LayoutId(
-                id: _ToolbarSlot.title,
-                child: _buildTitle(context, inStrip: verticalBar != null),
-              ),
-              if (effectiveActions != null)
-                LayoutId(
-                  id: _ToolbarSlot.actions,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: effectiveActions,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: toolbarContent,
     );
 
     // A large title in the strip's row takes the row with it as the content
@@ -763,15 +795,50 @@ class GlassAppBar extends StatelessWidget
       );
     }
 
-    Widget content = ColoredBox(
-      color: backgroundColor,
-      child: bottom != null
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [toolbarRow, bottom!],
-            )
-          : toolbarRow,
-    );
+    Widget? effectiveBottom = bottom;
+    if (effectiveBottom != null && minimizationProgress != null) {
+      final bottomHeight = bottom!.preferredSize.height;
+      effectiveBottom = ValueListenableBuilder<double>(
+        valueListenable: minimizationProgress,
+        child: effectiveBottom,
+        builder: (context, progress, child) {
+          final clamped = progress.clamp(0.0, 1.0);
+          return ClipRect(
+            clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+            child: Transform.translate(
+              offset: Offset(0.0, -clamped * bottomHeight),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+
+    final Widget barBody = effectiveBottom != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [toolbarRow, effectiveBottom],
+          )
+        : toolbarRow;
+
+    Widget content = (minimizationProgress != null && backgroundColor.a > 0)
+        ? ValueListenableBuilder<double>(
+            valueListenable: minimizationProgress,
+            child: barBody,
+            builder: (context, progress, child) {
+              final visible = (1.0 - progress.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+              return ColoredBox(
+                color: backgroundColor.withValues(
+                  alpha: backgroundColor.a * visible,
+                ),
+                child: child,
+              );
+            },
+          )
+        : ColoredBox(
+            color: backgroundColor,
+            child: barBody,
+          );
 
     // Wrap with default button settings if provided.
     if (buttonSettings != null) {

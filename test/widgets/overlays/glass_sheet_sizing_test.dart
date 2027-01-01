@@ -423,5 +423,70 @@ void main() {
       final rect = tester.getRect(find.byKey(contentKey));
       expect(rect.width, closeTo(402.0, 1.0));
     });
+
+    test(
+        'SheetGeometry.positionForState does not clamp full to disabled halfSize',
+        () {
+      const shortLargeOnly = SheetGeometry(
+        mode: GlassSheetMode.dismissible,
+        halfSize: 0.75,
+        fullSize: 300.0,
+        peekSize: 90.0,
+        enablePeek: false,
+        enableHalf: false,
+        enableFull: true,
+      );
+      expect(
+        shortLargeOnly.positionForState(GlassSheetState.full, 1000.0),
+        closeTo(0.3, 1e-6),
+      );
+    });
+
+    testWidgets(
+        'short fixed floating card stays exact height even when below halfSize and dismisses cleanly',
+        (tester) async {
+      final contentKey = GlobalKey();
+      await pumpSheetApp(
+        tester,
+        surfaceSize: const Size(1032, 1376),
+        child: Builder(
+          builder: (context) => CupertinoButton(
+            onPressed: () {
+              GlassModalSheet.show<void>(
+                context: context,
+                halfSize: 0.75,
+                sizing: const GlassSheetSizing.fixed(width: 400, height: 180),
+                builder: (_) => Container(
+                  key: contentKey,
+                  alignment: Alignment.center,
+                  child: const Text('Short Card'),
+                ),
+              );
+            },
+            child: const Text('Open Short'),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open Short'));
+      await tester.pumpAndSettle();
+
+      // Exact centred 400x180 card: left = (1032-400)/2 = 316,
+      // top = (1376-180)/2 = 598 (top edge = 778/1376 = 0.565 < halfSize 0.75).
+      final rect = tester.getRect(find.byKey(contentKey));
+      expect(rect.left, closeTo(316.0, 1.0));
+      expect(rect.top, closeTo(598.0, 1.0));
+      expect(rect.width, closeTo(400.0, 1.0));
+      expect(rect.height, closeTo(180.0, 1.0));
+
+      // Swiping down dismisses the short floating card cleanly.
+      await tester.fling(
+        find.byKey(contentKey),
+        const Offset(0, 400),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Short Card'), findsNothing);
+    });
   });
 }

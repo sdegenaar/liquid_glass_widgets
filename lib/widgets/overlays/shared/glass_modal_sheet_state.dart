@@ -1083,6 +1083,16 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // No full detent → never crossfade toward the opaque full state (an
     // over-drag above half just rubber-bands; it isn't an expansion).
     if (!_geometry.enableFull) return 0.0;
+    if (!_geometry.enableHalf) {
+      if (!_geometry.enablePeek) return 1.0;
+      final peekPos =
+          _geometry.positionForState(GlassSheetState.peek, _layoutSize.height);
+      final fullPos =
+          _geometry.positionForState(GlassSheetState.full, _layoutSize.height);
+      if (fullPos <= peekPos) return 1.0;
+      return ((_currentPosition - peekPos) / (fullPos - peekPos))
+          .clamp(0.0, 1.0);
+    }
     final halfPos =
         _geometry.positionForState(GlassSheetState.half, _layoutSize.height);
     final fullPos =
@@ -1149,9 +1159,13 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         // A fitted sheet's half and full positions are the same, and an empty
         // range would give it the full look. It keeps the half state's look.
         if (!_geometry.fitsContent) {
-          t = expansionRange > 0.0001
-              ? ((pos - halfPos) / expansionRange).clamp(0.0, 1.0)
-              : 1.0;
+          if (!_geometry.enableHalf && _geometry.enableFull) {
+            t = 1.0;
+          } else {
+            t = expansionRange > 0.0001
+                ? ((pos - halfPos) / expansionRange).clamp(0.0, 1.0)
+                : 1.0;
+          }
         }
       }
     }
@@ -1200,25 +1214,36 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
     Color currentExpandedColor;
 
-    if (pos < halfPos) {
-      final range = halfPos - peekPos;
+    final bool inPreHalfRange = _geometry.enableHalf
+        ? pos < halfPos
+        : (_geometry.enablePeek && pos < fullPos);
+
+    if (inPreHalfRange) {
+      final upperPos = _geometry.enableHalf ? halfPos : fullPos;
+      final range = upperPos - peekPos;
       final tProgress =
           range > 0.0001 ? ((pos - peekPos) / range).clamp(0.0, 1.0) : 1.0;
 
-      effectiveSettings = LiquidGlassSettings.lerp(sPeek, sHalf, tProgress);
-      currentExpandedColor = Color.lerp(cPeek, cHalf, tProgress)!;
+      final upperSettings = _geometry.enableHalf ? sHalf : sFull;
+      final upperColor = _geometry.enableHalf ? cHalf : cFull;
+      effectiveSettings =
+          LiquidGlassSettings.lerp(sPeek, upperSettings, tProgress);
+      currentExpandedColor = Color.lerp(cPeek, upperColor, tProgress)!;
 
       final peekSolid = _isSolid(sPeek) ? 1.0 : 0.0;
-      final halfSolid = _isSolid(sHalf) ? 1.0 : 0.0;
-      colorOpacity = peekSolid + (halfSolid - peekSolid) * tProgress;
+      final upperSolid = _isSolid(upperSettings) ? 1.0 : 0.0;
+      colorOpacity = peekSolid + (upperSolid - peekSolid) * tProgress;
     } else {
       final range = fullPos - halfPos;
       // A fitted sheet has no half-to-full range; it keeps the half look.
+      // A `{large}`-only sheet (no half detent) is always in its full state.
       final tProgress = _geometry.fitsContent
           ? t
-          : range > 0.0001
-              ? ((pos - halfPos) / range).clamp(0.0, 1.0)
-              : 1.0;
+          : !_geometry.enableHalf
+              ? 1.0
+              : range > 0.0001
+                  ? ((pos - halfPos) / range).clamp(0.0, 1.0)
+                  : 1.0;
 
       effectiveSettings = LiquidGlassSettings.lerp(sHalf, sFull, tProgress);
       currentExpandedColor = Color.lerp(cHalf, cFull, tProgress)!;
@@ -1301,8 +1326,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           bottomRadiusFull,
           bottomRadiusFull * effectiveInteractionScale,
           _saturationAnimation.value)!;
-    } else if (pos < halfPos) {
-      final range = halfPos - peekPos;
+    } else if (inPreHalfRange) {
+      final upperPos = _geometry.enableHalf ? halfPos : fullPos;
+      final range = upperPos - peekPos;
       final tProgressRaw =
           range > 0.0001 ? ((pos - peekPos) / range).clamp(0.0, 1.0) : 1.0;
 
