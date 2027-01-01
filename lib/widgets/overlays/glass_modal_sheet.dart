@@ -21,6 +21,7 @@ import '../shared/adaptive_glass.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
 import '../shared/inherited_liquid_glass.dart';
 import '../../types/interaction_notification.dart';
+import '../../src/utils/pointer_claim_notification.dart';
 import '../../src/widgets/overlays/glass_morph_anchor.dart';
 import '../../src/widgets/overlays/glass_sheet_defaults.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
