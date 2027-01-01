@@ -363,19 +363,19 @@ void main() {
 
       controller.open();
       await tester.pumpAndSettle();
-      // Root: 2 rows × 44 + 24 padding + 1 gap × 2.
-      expect(levels, [(0, 2 * 44.0 + 24 + 2)]);
+      // Root: 2 rows × 42 + 20 padding.
+      expect(levels, [(0, 2 * 42.0 + 20)]);
 
       await tester.tap(find.text('AI'));
       await tester.pumpAndSettle();
-      // Header + divider + four rows is 266pt, starting 43.68pt below
+      // Header + divider + four rows is 242pt, starting 39.88pt below
       // the root top (native header/source-row alignment after recession).
       expect(levels.last.$1, 1);
-      expect(levels.last.$2, closeTo(309.68, .05));
+      expect(levels.last.$2, closeTo(281.88, .05));
 
       await tester.tap(find.text('AI').last);
       await tester.pumpAndSettle();
-      expect(levels.last, (0, 2 * 44.0 + 24 + 2));
+      expect(levels.last, (0, 2 * 42.0 + 20));
       expect(levels, hasLength(3));
     });
   });

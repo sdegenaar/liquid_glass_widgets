@@ -1590,7 +1590,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _listRowTop(int index, List<Widget> list) {
     var offset = _kBodyVerticalPadding;
     for (var i = 0; i < index && i < list.length; i++) {
-      offset += _getScaledItemHeight(list[i], list) + _kRowGap;
+      offset += _getScaledItemHeight(list[i], list);
     }
     return offset;
   }
@@ -1599,7 +1599,6 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     var height = 2.0 * _kBodyVerticalPadding;
     for (var i = 0; i < list.length; i++) {
       height += _getScaledItemHeight(list[i], list);
-      if (i < list.length - 1) height += _kRowGap;
     }
     return height;
   }
@@ -2459,17 +2458,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // the height budget, triggering unwanted scrolling (GitHub issue).
     final screenSize = _viewportSize();
 
-    // Sum all menu item heights, scaled by text scaler
-    final itemHeights = widget.items.fold<double>(
-      0.0,
-      (sum, item) => sum + _getScaledItemHeight(item, widget.items),
-    );
-
-    // Add vertical padding (12px top + 12px bottom = 24px total)
-    // plus vertical gaps between items (2px each)
-    final gaps = (widget.items.length - 1) * 2.0;
-    final naturalHeight =
-        math.min(itemHeights + 24.0 + gaps, _maximumStackHeight);
+    final naturalHeight = _visibleListHeight(widget.items);
 
     if (widget.autoAdjustToScreen) {
       if (screenSize != null) {
@@ -2849,10 +2838,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: _kBodyVerticalPadding),
-          for (var i = 0; i < resolvedItems.length; i++) ...[
-            resolvedItems[i],
-            if (i < resolvedItems.length - 1) const SizedBox(height: _kRowGap),
-          ],
+          ...resolvedItems,
           const SizedBox(height: _kBodyVerticalPadding),
         ],
       );
@@ -2865,7 +2851,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: _kBodyVerticalPadding),
-          for (var i = 0; i < resolvedItems.length; i++) ...[
+          for (var i = 0; i < resolvedItems.length; i++)
             if (_isCoveredRow(coveredDepth, i, items))
               Opacity(
                 opacity: itemOpacity * coveredOpacity,
@@ -2878,8 +2864,6 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
               )
             else
               resolvedItems[i],
-            if (i < resolvedItems.length - 1) const SizedBox(height: _kRowGap),
-          ],
           const SizedBox(height: _kBodyVerticalPadding),
         ],
       );
@@ -3366,21 +3350,18 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     if (!isWithinActiveZone) return null;
 
-    double currentOffset = 12.0;
+    double currentOffset = _kBodyVerticalPadding;
     for (int i = 0; i < _items.length; i++) {
       final item = _items[i];
       final itemHeight = _getScaledItemHeight(item, _items);
 
-      // Rows own half of each 2 px gap on either side, so the hit zones are
-      // contiguous: a release between two rows activates the nearer row
-      // instead of silently doing nothing.
-      if (y >= currentOffset - 1.0 && y < currentOffset + itemHeight + 1.0) {
+      if (y >= currentOffset && y < currentOffset + itemHeight) {
         if (item is GlassMenuItem && item.enabled) {
           return i;
         }
         break;
       }
-      currentOffset += itemHeight + 2.0; // height + 2px gap
+      currentOffset += itemHeight;
     }
     return null;
   }
@@ -3448,8 +3429,9 @@ class _SelectionItemWrapper extends StatelessWidget {
 
 const Duration _kSubmenuMorphDuration = Duration(milliseconds: 320);
 const Curve _kSubmenuMorphCurve = Curves.easeOutCubic;
-const double _kBodyVerticalPadding = 12.0;
-const double _kRowGap = 2.0;
+// iOS 27 `UIMenu`: 10 pt above the first and below the last row, and no gap
+// between rows.
+const double _kBodyVerticalPadding = 10.0;
 
 /// How late (seconds) the drawn trigger capsule trails the close width spring.
 const double _kCloseCapsuleDelay = 0.05;

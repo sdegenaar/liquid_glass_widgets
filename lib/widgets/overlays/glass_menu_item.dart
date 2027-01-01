@@ -20,7 +20,7 @@ class GlassMenuItem extends StatefulWidget {
     this.icon,
     this.isDestructive = false,
     this.trailing,
-    this.height = 44.0,
+    this.height = 42.0,
     this.subtitle,
     this.isPressed,
     this.isSelected = false,
@@ -70,7 +70,8 @@ class GlassMenuItem extends StatefulWidget {
 
   /// Height of the item.
   ///
-  /// Defaults to 44.0 (standard iOS touch target).
+  /// Defaults to 42.0 (the iOS 27 `UIMenu` row). The row grows for wrapped
+  /// titles, subtitles, and larger text.
   final double height;
 
   /// External override for the pressed state.
