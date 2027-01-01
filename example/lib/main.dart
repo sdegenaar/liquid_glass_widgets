@@ -1266,7 +1266,7 @@ class _LargeDemoCard extends StatelessWidget {
     return GestureDetector(
       onTap: () => _openDemo(context, destination),
       child: Container(
-        height: 120,
+        constraints: const BoxConstraints(minHeight: 120),
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topLeft,
@@ -1280,6 +1280,7 @@ class _LargeDemoCard extends StatelessWidget {
           children: [
             Expanded(
               child: Column(
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
