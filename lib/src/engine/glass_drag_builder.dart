@@ -103,6 +103,8 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
       _shouldIgnoreCurrentPointer = false;
+      _pointer = null;
+      _claimedPointer = null;
       _dragEngaged = false;
       _rawOffset = null;
       _lastExposedOffset = null;
@@ -110,13 +112,17 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
   }
 
   void _handleClaim(int pointer) {
-    _claimedPointer = pointer;
-    if (pointer != _pointer || _rawOffset == null || !mounted) return;
-    setState(() {
-      _dragEngaged = false;
-      _rawOffset = null;
-      _lastExposedOffset = null;
-    });
+    if (pointer == _pointer) {
+      _pointer = null;
+      if (_rawOffset == null || !mounted) return;
+      setState(() {
+        _dragEngaged = false;
+        _rawOffset = null;
+        _lastExposedOffset = null;
+      });
+    } else {
+      _claimedPointer = pointer;
+    }
   }
 
   @override
@@ -134,7 +140,11 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
       child: Listener(
         behavior: widget.behavior,
         onPointerDown: (event) {
-          if (!widget.enabled || event.pointer == _claimedPointer) return;
+          if (event.pointer == _claimedPointer) {
+            _claimedPointer = null;
+            return;
+          }
+          if (!widget.enabled) return;
           if (widget.suppressInteractionOnChildren &&
               _shouldIgnoreCurrentPointer) {
             _shouldIgnoreCurrentPointer = false;
@@ -149,7 +159,11 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
           });
         },
         onPointerMove: (event) {
-          if (!widget.enabled || _rawOffset == null) return;
+          if (!widget.enabled ||
+              _rawOffset == null ||
+              event.pointer != _pointer) {
+            return;
+          }
           if (!mounted) return;
 
           final newRaw = _rawOffset! + event.delta;
@@ -174,6 +188,9 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerUp: (event) {
           _shouldIgnoreCurrentPointer = false;
+          if (event.pointer == _claimedPointer) _claimedPointer = null;
+          if (event.pointer != _pointer) return;
+          _pointer = null;
           if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;
@@ -183,6 +200,9 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerCancel: (event) {
           _shouldIgnoreCurrentPointer = false;
+          if (event.pointer == _claimedPointer) _claimedPointer = null;
+          if (event.pointer != _pointer) return;
+          _pointer = null;
           if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;

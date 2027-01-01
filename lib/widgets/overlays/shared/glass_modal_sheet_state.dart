@@ -662,15 +662,17 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// Leaves [pointer] to the control that took it, putting the sheet back if
   /// it already followed the finger.
   void _yieldPointer(int pointer) {
-    _claimedPointer = pointer;
     if (pointer == _activePointer) {
       _onPointerCancel(PointerCancelEvent(pointer: pointer));
+    } else {
+      _claimedPointer = pointer;
     }
   }
 
   void _onPointerDown(PointerDownEvent event) {
     if (!mounted) return;
     if (event.pointer == _claimedPointer) {
+      _claimedPointer = null;
       _isInteractingWithChild = false;
       return;
     }
@@ -845,6 +847,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerUp(PointerUpEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _didApplyDrag = false;
@@ -892,6 +895,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;

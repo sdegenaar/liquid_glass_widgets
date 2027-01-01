@@ -156,4 +156,33 @@ void main() {
     expect(sheet.value, moreOrLessEquals(resting));
     expect(sheet.currentState, GlassSheetState.full);
   });
+
+  testWidgets('reusing a previously claimed pointer ID still drags the sheet',
+      (tester) async {
+    await tester.pumpWidget(app(menu(), GlassSheetDetent.fitted));
+    await tester.pumpAndSettle();
+    final resting = sheet.value;
+    final trigger = tester.getCenter(find.text('Sort'));
+
+    // First gesture claims pointer 42 for the menu.
+    final swipe = await tester.startGesture(trigger, pointer: 42);
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump(const Duration(milliseconds: 400));
+    await dragBy(tester, swipe, tester.getCenter(find.text('Date')) - trigger);
+    await swipe.up();
+    await tester.pumpAndSettle();
+    expect(tapped, ['Date']);
+
+    // A subsequent gesture reusing pointer 42 must not be ignored by stale
+    // _claimedPointer state.
+    final drag = await tester.startGesture(
+      trigger + const Offset(-200, 40),
+      pointer: 42,
+    );
+    await dragBy(tester, drag, const Offset(0, 60));
+    expect(sheet.value, lessThan(resting));
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(sheet.value, moreOrLessEquals(resting));
+  });
 }
