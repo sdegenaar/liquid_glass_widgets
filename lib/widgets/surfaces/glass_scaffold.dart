@@ -187,6 +187,11 @@ class GlassScaffold extends StatelessWidget {
   ///
   /// If the widget implements [PreferredSizeWidget], its preferred height
   /// is used for edge fade calculations. Otherwise, [appBarHeight] is used.
+  ///
+  /// To wrap a [GlassAppBar] in a stateful ancestor such as a transparent
+  /// `Material` without losing automatic scroll-edge coordination, use
+  /// [GlassBarWrapper]. Standard [PreferredSize] and [ProxyWidget] wrappers
+  /// are unwrapped automatically.
   final Widget? appBar;
 
   /// An optional bottom bar placed at the bottom, always above the body.
@@ -194,6 +199,10 @@ class GlassScaffold extends StatelessWidget {
   /// Typically a [GlassTabBar.bottom], [GlassTabBar.searchable], or any widget.
   /// When provided, bottom edge fading is auto-calculated to cover the bar
   /// area plus safe zone.
+  ///
+  /// To wrap a [GlassTabBar] or [GlassToolbar] in a stateful ancestor such as
+  /// a transparent `Material` without losing automatic edge handling or
+  /// dynamic resize tracking, use [GlassBarWrapper].
   final Widget? bottomBar;
 
   // ===========================================================================
@@ -454,7 +463,7 @@ class GlassScaffold extends StatelessWidget {
     //
     // Only build() re-runs. `body` is the same Widget instance every time, so
     // the element for the app's content is re-parented rather than rebuilt.
-    final bar = bottomBar;
+    final bar = _unwrapScaffoldBar(bottomBar);
     final barResize =
         bar is GlassDynamicPreferredSize ? bar.preferredSizeListenable : null;
     if (barResize != null) {
@@ -475,7 +484,7 @@ class GlassScaffold extends StatelessWidget {
     // title row, and the package's bottom bars leave the bottom edge for the
     // strip — so neither covers what its preferred size says it does.
     final verticalBar = GlassVerticalBar.maybeOf(context);
-    final bar = appBar;
+    final bar = _unwrapScaffoldBar(appBar);
     final appBarInStrip =
         verticalBar != null && bar is GlassAppBar && bar.pinnedActions != null;
     // On iPhone Duo's inner display held upright it shares the status bar's
@@ -483,26 +492,30 @@ class GlassScaffold extends StatelessWidget {
     final statusRow = bar is GlassAppBar && bar.pinnedActions != null
         ? StatusBarRow.of(context)
         : null;
-    final bottom = bottomBar;
+    final bottom = _unwrapScaffoldBar(bottomBar);
     final bottomBarInStrip = verticalBar != null &&
         (bottom is GlassToolbar ||
             (bottom is GlassTabBar && bottom.followsVerticalBar));
 
     // Resolve effective bar heights.
-    // If appBar implements PreferredSizeWidget, use its preferred height;
-    // otherwise fall back to the explicit appBarHeight parameter.
+    // If appBar (or its unwrapped bar) implements PreferredSizeWidget, use its
+    // preferred height; otherwise fall back to the explicit appBarHeight.
     final effectiveAppBarHeight = appBarInStrip
         ? verticalBar.rowTop + GlassVerticalBarMetrics.rowHeight
         : statusRow != null
             ? math.max(0.0, statusRow.bottom - topPad)
             : appBar is PreferredSizeWidget
                 ? (appBar! as PreferredSizeWidget).preferredSize.height
-                : appBarHeight;
+                : bar is PreferredSizeWidget
+                    ? bar.preferredSize.height
+                    : appBarHeight;
     final effectiveBottomBarHeight = bottomBarInStrip
         ? 0.0
         : bottomBar is PreferredSizeWidget
             ? (bottomBar as PreferredSizeWidget).preferredSize.height
-            : (bottomBar != null ? (bottomBarHeight ?? 60.0) : 0.0);
+            : bottom is PreferredSizeWidget
+                ? bottom.preferredSize.height
+                : (bottomBar != null ? (bottomBarHeight ?? 60.0) : 0.0);
 
     // Resolve edge fade toggles.
     //
@@ -554,7 +567,7 @@ class GlassScaffold extends StatelessWidget {
             edgeFade &&
             (edgeStyle != GlassScrollEdgeStyle.soft ||
                 bottomEdgeFadeExtent != 20.0));
-    final bottomBarIsNativeTabBar = bottomBar is GlassTabBar &&
+    final bottomBarIsNativeTabBar = bottom is GlassTabBar &&
         resolvedStyle != GlassStyle.classic &&
         !scaffoldExplicitBottomEdge;
     final doFadeBottom = bottomEdgeFade ??
@@ -885,4 +898,102 @@ class GlassScaffold extends StatelessWidget {
       child: scaffold,
     );
   }
+}
+
+/// Peels transparent single-child bar wrappers ([GlassBarWrapper],
+/// [PreferredSize], and [ProxyWidget] subclasses such as [GlassTheme],
+/// [DefaultTextStyle], [IconTheme], [Directionality], or [KeyedSubtree]) so
+/// [GlassScaffold] can inspect the underlying [GlassAppBar], [GlassTabBar], or
+/// [GlassToolbar].
+Widget? _unwrapScaffoldBar(Widget? widget) {
+  var current = widget;
+  while (current != null) {
+    if (current is GlassBarWrapper) {
+      current = current.bar;
+    } else if (current is PreferredSize) {
+      current = current.child;
+    } else if (current is KeyedSubtree) {
+      current = current.child;
+    } else if (current is ProxyWidget) {
+      current = current.child;
+    } else {
+      break;
+    }
+  }
+  return current;
+}
+
+/// Wraps a [GlassAppBar], [GlassTabBar], or [GlassToolbar] with custom
+/// ancestor widgets (such as a transparent `Material` in Material apps) while
+/// preserving [GlassScaffold]'s automatic scroll-edge treatment, dynamic bar
+/// sizing, and adaptive strip layout.
+///
+/// [GlassScaffold] inspects the widgets passed to `appBar` and `bottomBar`
+/// synchronously during `build` to coordinate scroll-under blur ownership,
+/// native iOS 26/27 edge-fade suppression, adaptive quality fallbacks, and
+/// scroll-minimizing bar heights. Wrapping a bar directly in a stateful widget
+/// such as `Material(type: MaterialType.transparency)` hides the bar's runtime
+/// type from [GlassScaffold].
+///
+/// Wrap the bar with [GlassBarWrapper] so [GlassScaffold] can introspect [bar]
+/// while still rendering the wrapped widget returned by [builder]:
+///
+/// ```dart
+/// GlassScaffold(
+///   appBar: GlassBarWrapper(
+///     bar: const GlassAppBar(title: Text('Library')),
+///     builder: (context, bar) => Material(
+///       type: MaterialType.transparency,
+///       child: bar,
+///     ),
+///   ),
+///   bottomBar: GlassBarWrapper(
+///     bar: GlassTabBar.bottom(
+///       tabs: tabs,
+///       selectedIndex: index,
+///       onTabSelected: onSelect,
+///     ),
+///     builder: (context, bar) => Material(
+///       type: MaterialType.transparency,
+///       child: bar,
+///     ),
+///   ),
+///   body: body,
+/// )
+/// ```
+///
+/// Standard Flutter [PreferredSize] and [ProxyWidget] wrappers (such as
+/// [DefaultTextStyle], [Directionality], [IconTheme], [GlassTheme], or
+/// [KeyedSubtree]) are unwrapped automatically by [GlassScaffold] without
+/// needing [GlassBarWrapper].
+class GlassBarWrapper extends StatelessWidget implements PreferredSizeWidget {
+  /// Creates a [GlassBarWrapper] that exposes [bar] to [GlassScaffold] while
+  /// rendering [builder].
+  const GlassBarWrapper({
+    super.key,
+    required this.bar,
+    required this.builder,
+    Size? preferredSize,
+  }) : _preferredSize = preferredSize;
+
+  /// The underlying bar widget inspected by [GlassScaffold] (typically a
+  /// [GlassAppBar], [GlassTabBar], or [GlassToolbar]) and forwarded to
+  /// [builder].
+  final Widget bar;
+
+  /// Builds the wrapped widget subtree around [bar].
+  final Widget Function(BuildContext context, Widget bar) builder;
+
+  final Size? _preferredSize;
+
+  @override
+  Size get preferredSize {
+    if (_preferredSize != null) return _preferredSize;
+    final unwrapped = _unwrapScaffoldBar(bar);
+    if (unwrapped is PreferredSizeWidget) return unwrapped.preferredSize;
+    return Size.zero;
+  }
+
+  @override
+  Widget build(BuildContext context) => builder(context, bar);
 }
