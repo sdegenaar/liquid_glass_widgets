@@ -10,6 +10,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   late CurvedAnimation _saturationAnimation;
   late final Listenable _sheetAnimation;
   final GlobalKey _focusBridgeKey = GlobalKey();
+  late final FocusNode _focusBridgeNode;
   final GlobalKey _contentZoneKey = GlobalKey();
   late final _ProgressNotifier _progressNotifier;
 
@@ -51,6 +52,9 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   bool _isInteractingWithChild = false;
   bool _suppressScalingForSession = false;
   int? _activePointer;
+
+  /// The pointer a control in the sheet has taken for its own gesture.
+  int? _claimedPointer;
   bool _didApplyDrag = false;
 
   // ── Unified Gesture & Scroll ──────────────────────────────────────────────
@@ -104,6 +108,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     assert(_debugCheckFittedDetent());
     _progressNotifier = _ProgressNotifier();
     _scrollController = ScrollController();
+    _focusBridgeNode = FocusNode(
+      skipTraversal: true,
+      canRequestFocus: false,
+      debugLabel: 'GlassModalSheetFocusBridge',
+    );
+    FocusManager.instance.addListener(_onPrimaryFocusChanged);
     WidgetsBinding.instance.addObserver(this);
 
     // Mirror the coercion show() applies: if the caller passed an initialState
@@ -235,6 +245,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   @override
   void dispose() {
     _fitted.cancelSettle();
+    FocusManager.instance.removeListener(_onPrimaryFocusChanged);
+    _focusBridgeNode.dispose();
     WidgetsBinding.instance.removeObserver(this);
     widget.controller?._detach(this);
     _animationController.removeListener(_onPositionTick);
@@ -246,6 +258,39 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     _scrollController.dispose();
     _currentStateNotifier.dispose();
     super.dispose();
+  }
+
+  static bool _isEditableFocus(FocusNode? node) {
+    final ctx = node?.context;
+    if (ctx == null || !ctx.mounted) return false;
+    final EditableText? editable = ctx.widget is EditableText
+        ? ctx.widget as EditableText
+        : ctx.findAncestorWidgetOfExactType<EditableText>();
+    return editable != null && !editable.readOnly;
+  }
+
+  void _onPrimaryFocusChanged() {
+    if (!mounted) return;
+    if (_currentState == GlassSheetState.hidden ||
+        _currentState == _geometry.maxState ||
+        _gestureArena.phase != GesturePhase.idle ||
+        (context.getInheritedWidgetOfExactType<_SheetMorphScope>()?.inMorph ??
+            false)) {
+      return;
+    }
+    final primaryFocus = FocusManager.instance.primaryFocus;
+    if (!_focusBridgeNode.hasFocus || !_isEditableFocus(primaryFocus)) {
+      return;
+    }
+    final primaryCtx = primaryFocus!.context!;
+    if (primaryCtx.findAncestorStateOfType<_GlassModalSheetState>() != this) {
+      return;
+    }
+    if (primaryCtx.findAncestorWidgetOfExactType<OverlayEscapeScope>() !=
+        context.findAncestorWidgetOfExactType<OverlayEscapeScope>()) {
+      return;
+    }
+    _snapToState(_geometry.maxState);
   }
 
   @override
@@ -614,8 +659,23 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   // Gesture Handlers — Pointer Events (Content Zone)
   // ════════════════════════════════════════════════════════════════════════
 
+  /// Leaves [pointer] to the control that took it, putting the sheet back if
+  /// it already followed the finger.
+  void _yieldPointer(int pointer) {
+    if (pointer == _activePointer) {
+      _onPointerCancel(PointerCancelEvent(pointer: pointer));
+    } else {
+      _claimedPointer = pointer;
+    }
+  }
+
   void _onPointerDown(PointerDownEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) {
+      _claimedPointer = null;
+      _isInteractingWithChild = false;
+      return;
+    }
     // A fitted sheet ignores touches while it slides out. One that a jump
     // left partly on screen can still be dragged back.
     if (_fitted.heldByTouchOrMorph ||
@@ -787,6 +847,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerUp(PointerUpEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     _activePointer = null;
     _didApplyDrag = false;
@@ -834,6 +895,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
   void _onPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
+    if (event.pointer == _claimedPointer) _claimedPointer = null;
     if (event.pointer != _activePointer) return;
     final wasDragging = _gestureArena.phase == GesturePhase.contentDrag ||
         _gestureArena.phase == GesturePhase.handleDrag;
@@ -1367,8 +1429,16 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       quality: effectiveQuality,
     );
 
-    // Focus listener that snaps the sheet to full whenever a focusable
-    // descendant gains focus (e.g. tapping a TextField inside the sheet).
+    // Focus bridge used with `_onPrimaryFocusChanged` to snap the sheet to
+    // `_geometry.maxState` when a writable descendant text input (non-readOnly
+    // `EditableText`, e.g. `TextField`, `CupertinoTextField`, `GlassTextField`)
+    // directly owned by this sheet gains primary focus, without expanding for
+    // non-editable focusables (`Focus(autofocus: true)`, buttons, etc.),
+    // read-only fields (`SelectableText`, `readOnly: true`), nested sheets or
+    // popovers (`OverlayEscapeScope`), active drags, or in-flight morphs.
+    // Listening to `FocusManager` rather than `Focus.onFocusChange` ensures
+    // moving focus from an already-focused non-editable descendant into a
+    // writable field still expands the sheet.
     //
     // IMPORTANT: this Focus widget intentionally carries NO key.
     // Any key derived from `widget.child` (e.g. `GlobalObjectKey(widget.child)`)
@@ -1378,16 +1448,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // rebuilding it. That destroys child State (calling `dispose` and
     // re-running `initState`) on every sheet expand/collapse, which surfaces
     // as scroll position resets, re-initialised controllers, re-fired fetches,
-    // etc. The FocusNode is owned internally by the Focus widget's Element and
-    // persists correctly without an external key.
+    // etc. The stable `_focusBridgeNode` is owned by this State and attached
+    // inside `_focusBridgeKey` without keying the child.
     final focusBridge = KeyedSubtree(
       key: _focusBridgeKey,
       child: Focus(
-        onFocusChange: (hasFocus) {
-          if (hasFocus && _currentState != _geometry.maxState) {
-            _snapToState(_geometry.maxState);
-          }
-        },
+        focusNode: _focusBridgeNode,
+        skipTraversal: true,
+        canRequestFocus: false,
+        includeSemantics: false,
         child: widget.child,
       ),
     );
@@ -1431,7 +1500,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
             (1.0 - restingPosition) * mqHeight,
             mqSize.width - restingInsets.right,
             mqHeight,
-          ).shift(side?.rect.topLeft ?? Offset.zero),
+          ).shift(side?.rect?.topLeft ?? Offset.zero),
           screenSize: side?.screenSize ?? mqSize,
           textDirection: textDirection,
         );
@@ -1617,9 +1686,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           );
         }
 
-        return NotificationListener<ScrollNotification>(
-          onNotification: _onScrollNotification,
-          child: result,
+        return NotificationListener<PointerClaimNotification>(
+          onNotification: (notification) {
+            _yieldPointer(notification.pointer);
+            return false;
+          },
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScrollNotification,
+            child: result,
+          ),
         );
       },
     );

@@ -160,7 +160,12 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
 
   bool _isDown = false;
   bool _isDragging = false;
-  late double _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+
+  bool get _hasSelection =>
+      widget.selectedIndex >= 0 && widget.selectedIndex < widget.tabs.length;
+
+  late double _xAlign =
+      _hasSelection ? _computeXAlignmentForTab(widget.selectedIndex) : 0.0;
 
   /// Specifically tracks if we are dragging the indicator in scrollable mode.
   bool _isDraggingIndicator = false;
@@ -237,6 +242,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   void _seatSelection(int index) {
     _seatTimer?.cancel();
     _seatTimer = null;
+    if (index < 0 || index >= widget.tabs.length) return;
     if (widget.selectionAlignment != SegmentSelectionAlignment.center) {
       _scrollToEnsureVisible(index);
       return;
@@ -338,6 +344,16 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     if (allMeasured) {
       if (widths.isEmpty) return;
       if (onlyIfChanged && _geometryMatches(widths, offsets)) {
+        return;
+      }
+      if (!_hasSelection) {
+        setState(() {
+          _tabWidths = widths;
+          _tabOffsets = offsets;
+          _morphSettling = false;
+          _indOffsetSpring.setValue(0);
+          _indWidthSpring.setValue(0);
+        });
         return;
       }
       final selIdx = widget.selectedIndex.clamp(0, widths.length - 1);
@@ -451,6 +467,10 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   void didUpdateWidget(ScrollableSegmentContent oldWidget) {
     super.didUpdateWidget(oldWidget);
 
+    final hadSelection = oldWidget.selectedIndex >= 0 &&
+        oldWidget.selectedIndex < oldWidget.tabs.length;
+    final hasSelection = _hasSelection;
+
     if (oldWidget.enabled && !widget.enabled) {
       _seatTimer?.cancel();
       _seatTimer = null;
@@ -458,12 +478,14 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       _isDown = false;
       _isDragging = false;
       _isDraggingIndicator = false;
-      _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
-      if (widget.isScrollable &&
-          widget.selectedIndex < _tabOffsets.length &&
-          widget.selectedIndex < _tabWidths.length) {
-        _indOffsetSpring.setValue(_tabOffsets[widget.selectedIndex]);
-        _indWidthSpring.setValue(_tabWidths[widget.selectedIndex]);
+      if (hasSelection) {
+        _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+        if (widget.isScrollable &&
+            widget.selectedIndex < _tabOffsets.length &&
+            widget.selectedIndex < _tabWidths.length) {
+          _indOffsetSpring.setValue(_tabOffsets[widget.selectedIndex]);
+          _indWidthSpring.setValue(_tabWidths[widget.selectedIndex]);
+        }
       }
     }
 
@@ -511,26 +533,56 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     // frame-by-frame: the scroll lunged toward the stale target while the
     // morph anchor dragged it back).
     final lengthChanged = oldWidget.tabs.length != widget.tabs.length;
-    if (!lengthChanged &&
-        oldWidget.selectedIndex != widget.selectedIndex &&
-        !_isDragging) {
-      setState(() {
-        _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
-      });
-      // Animate overlay indicator to new tab (scrollable mode).
-      if (widget.isScrollable &&
-          widget.selectedIndex < _tabOffsets.length &&
-          widget.selectedIndex < _tabWidths.length) {
-        _indOffsetSpring.setValue(_tabOffsets[widget.selectedIndex]);
-        _indWidthSpring.animateTo(_tabWidths[widget.selectedIndex]);
-      }
-      // Programmatic selection change — seat the new tab (immediately, or
-      // in the centering second beat).
-      if (widget.isScrollable) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          _seatSelection(widget.selectedIndex);
+    if (!lengthChanged && oldWidget.selectedIndex != widget.selectedIndex) {
+      if (!hasSelection) {
+        _seatTimer?.cancel();
+        _seatTimer = null;
+        _seatGen++;
+        final wasMorphing = _morphing;
+        if (wasMorphing) {
+          _finishMorph(jumpToEnd: true);
+        }
+        setState(() {
+          _isDown = false;
+          _isDragging = false;
+          _isDraggingIndicator = false;
+          _morphSettling = false;
+          _morphAnchorLocalX = null;
+          if (hadSelection && !wasMorphing) {
+            _indicatorEpoch++;
+          }
+          _indOffsetSpring.setValue(0);
+          _indWidthSpring.setValue(0);
         });
+      } else if (!_isDragging) {
+        final appearingFromNone = !hadSelection;
+        setState(() {
+          if (appearingFromNone) {
+            _indicatorEpoch++;
+          }
+          _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+        });
+        // Animate overlay indicator to new tab (scrollable mode), or snap
+        // directly into place when appearing from noSelection so the pill
+        // never flies in from index 0.
+        if (widget.isScrollable &&
+            widget.selectedIndex < _tabOffsets.length &&
+            widget.selectedIndex < _tabWidths.length) {
+          _indOffsetSpring.setValue(_tabOffsets[widget.selectedIndex]);
+          if (appearingFromNone) {
+            _indWidthSpring.setValue(_tabWidths[widget.selectedIndex]);
+          } else {
+            _indWidthSpring.animateTo(_tabWidths[widget.selectedIndex]);
+          }
+        }
+        // Programmatic selection change — seat the new tab (immediately, or
+        // in the centering second beat).
+        if (widget.isScrollable) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            _seatSelection(widget.selectedIndex);
+          });
+        }
       }
     }
     if (lengthChanged) {
@@ -539,14 +591,24 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       _isDown = false;
       if (_morphing) _finishMorph(jumpToEnd: true);
       final reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
-      if (widget.isScrollable &&
+      if (hasSelection &&
+          hadSelection &&
+          widget.isScrollable &&
           !reduceMotion &&
           widget.regridDuration > Duration.zero &&
           _tryStartMorph(oldWidget.tabs)) {
         return;
       }
       setState(() {
-        _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+        if (hasSelection) {
+          _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+        } else {
+          if (hadSelection) {
+            _indicatorEpoch++;
+          }
+          _indOffsetSpring.setValue(0);
+          _indWidthSpring.setValue(0);
+        }
         _tabWidths = [];
         _tabOffsets = [];
       });
@@ -573,6 +635,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   /// anchor: no measured geometry yet, or the selected segment's identity
   /// does not survive the change.
   bool _tryStartMorph(List<GlassSegment> oldTabs) {
+    if (!_hasSelection) return false;
     if (_tabWidths.length != oldTabs.length) return false;
     if (!widget.scrollController.hasClients) return false;
     final selId = _identityOf(widget.tabs[widget.selectedIndex]);
@@ -737,8 +800,16 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       _morphEntering = null;
       _morphExiting = null;
       _morphNaturalWidths = null;
-      _morphSettling = true; // anchor holds until the final measure snaps
-      _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+      _morphSettling =
+          _hasSelection; // anchor holds until the final measure snaps
+      if (_hasSelection) {
+        _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+      } else {
+        _morphAnchorLocalX = null;
+        _indicatorEpoch++;
+        _indOffsetSpring.setValue(0);
+        _indWidthSpring.setValue(0);
+      }
       _tabWidths = [];
       _tabOffsets = [];
     });
@@ -780,13 +851,13 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       targetIndex = (localX / box.size.width * widget.tabs.length).floor();
     }
 
-    if (targetIndex != -1 && targetIndex < widget.tabs.length) {
+    if (targetIndex >= 0 && targetIndex < widget.tabs.length) {
       _onTabTap(targetIndex);
     }
   }
 
   void _handleDragDown(DragDownDetails details) {
-    if (!widget.enabled || _morphing) return;
+    if (!widget.enabled || _morphing || !_hasSelection) return;
     if (!widget.isScrollable) {
       setState(() => _isDown = true);
       return;
@@ -801,7 +872,9 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     final absoluteX = details.localPosition.dx + scrollOffset;
 
     final selIdx = widget.selectedIndex;
-    if (selIdx < _tabOffsets.length) {
+    if (selIdx >= 0 &&
+        selIdx < _tabOffsets.length &&
+        selIdx < _tabWidths.length) {
       final left = _tabOffsets[selIdx];
       final right = left + _tabWidths[selIdx];
 
@@ -816,7 +889,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   }
 
   void _handleDragUpdate(DragUpdateDetails details) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || !_hasSelection) return;
     final box = context.findRenderObject() as RenderBox?;
     if (box == null || box.size.width <= 0) return;
     const double rubberBandFactor = 0.5;
@@ -894,7 +967,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   }
 
   void _handleDragEnd(DragEndDetails details) {
-    if (!_isDragging) {
+    if (!_isDragging || !_hasSelection) {
       _handleDragCancel();
       return;
     }
@@ -966,7 +1039,11 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     });
 
     if (canSelect && targetTabIndex != widget.selectedIndex) {
-      widget.onTabSelected(targetTabIndex);
+      try {
+        widget.onTabSelected(targetTabIndex);
+      } finally {
+        _reconcileWithHost(targetTabIndex);
+      }
     } else if (widget.isScrollable &&
         resolvedIndex >= 0 &&
         resolvedIndex < _tabOffsets.length &&
@@ -977,21 +1054,49 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     }
   }
 
+  /// Settles the indicator back onto the host's [widget.selectedIndex] when
+  /// the host declines a dragged selection, matching
+  /// [TabDragGestureMixin.reconcileWithHost].
+  void _reconcileWithHost(int target) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _isDragging ||
+          _isDraggingIndicator ||
+          _morphing ||
+          _morphSettling ||
+          widget.selectedIndex == target) {
+        return;
+      }
+      final selIdx = widget.selectedIndex;
+      if (selIdx < 0 || selIdx >= widget.tabs.length) return;
+      if (!widget.isScrollable) {
+        final expected = _computeXAlignmentForTab(selIdx);
+        if (_xAlign == expected) return;
+        setState(() => _xAlign = expected);
+      } else if (selIdx < _tabOffsets.length && selIdx < _tabWidths.length) {
+        _indOffsetSpring.setValue(_tabOffsets[selIdx]);
+        _indWidthSpring.animateTo(_tabWidths[selIdx]);
+      }
+    });
+  }
+
   void _handleDragCancel() {
     setState(() {
       _isDragging = false;
       _isDraggingIndicator = false;
       _isDown = false;
-      if (!widget.isScrollable) {
-        _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
-      } else if (!_morphing &&
-          !_morphSettling &&
-          widget.selectedIndex >= 0 &&
-          widget.selectedIndex < _tabOffsets.length &&
-          widget.selectedIndex < _tabWidths.length) {
-        final selIdx = widget.selectedIndex;
-        _indOffsetSpring.setValue(_tabOffsets[selIdx]);
-        _indWidthSpring.animateTo(_tabWidths[selIdx]);
+      if (_hasSelection) {
+        if (!widget.isScrollable) {
+          _xAlign = _computeXAlignmentForTab(widget.selectedIndex);
+        } else if (!_morphing &&
+            !_morphSettling &&
+            widget.selectedIndex >= 0 &&
+            widget.selectedIndex < _tabOffsets.length &&
+            widget.selectedIndex < _tabWidths.length) {
+          final selIdx = widget.selectedIndex;
+          _indOffsetSpring.setValue(_tabOffsets[selIdx]);
+          _indWidthSpring.animateTo(_tabWidths[selIdx]);
+        }
       }
     });
   }
@@ -1014,7 +1119,11 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
   /// measurements are ready and the controller has an attached position.
   void _scrollToEnsureVisible(int tabIndex, {bool animated = true}) {
     if (!widget.scrollController.hasClients) return;
-    if (tabIndex >= _tabOffsets.length || tabIndex >= _tabWidths.length) return;
+    if (tabIndex < 0 ||
+        tabIndex >= _tabOffsets.length ||
+        tabIndex >= _tabWidths.length) {
+      return;
+    }
 
     final position = widget.scrollController.position;
     final viewportWidth = position.viewportDimension;
@@ -1155,12 +1264,13 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
             )
         ? configuredLens
         : null;
+    final hasSelection = _hasSelection;
     // The scrollable strip's base row is invisible under the native lens
     // (measurement, hit-testing and semantics only), so it keeps the
     // selected style: its cells are sized for either style anyway (see
     // [_sizedForEitherStyle]).
     final bool useNativeLensForBase =
-        nativeLens != null && !widget.isScrollable;
+        hasSelection && nativeLens != null && !widget.isScrollable;
 
     final Widget tabLabels = _buildTabLabels(
       useNativeLensForBase ? unselectedLabelStyle : selectedLabelStyle,
@@ -1245,7 +1355,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
 
               if (widget.isScrollable) {
                 final bool measuredReady =
-                    _tabWidths.length == widget.tabs.length;
+                    hasSelection && _tabWidths.length == widget.tabs.length;
                 final double targetOffset =
                     measuredReady && widget.selectedIndex < _tabOffsets.length
                         ? _tabOffsets[widget.selectedIndex]
@@ -1253,26 +1363,29 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                 // Only a measured target can say the pill is moving: during
                 // a remeasure gap the stale comparison read as motion and
                 // fired the bloom pulse on every list change.
-                isMoving = !_morphing &&
+                isMoving = hasSelection &&
+                    !_morphing &&
                     !_morphSettling &&
                     measuredReady &&
                     (currentValue - targetOffset).abs() > 2.0;
                 // Width alone: zero only before the very first measure. A
                 // list-length remeasure keeps the previous geometry live,
                 // so the pill stays visible through it instead of blinking.
-                canShowIndicator = _indWidthSpring.value > 0;
+                canShowIndicator = hasSelection && _indWidthSpring.value > 0;
               } else {
-                final double targetAlignment =
-                    _computeXAlignmentForTab(widget.selectedIndex);
-                isMoving = (alignment.x - targetAlignment).abs() > 0.05;
-                canShowIndicator = true;
+                final double targetAlignment = hasSelection
+                    ? _computeXAlignmentForTab(widget.selectedIndex)
+                    : _xAlign;
+                isMoving = hasSelection &&
+                    (alignment.x - targetAlignment).abs() > 0.05;
+                canShowIndicator = hasSelection;
               }
 
               return SpringBuilder(
                 spring: GlassSpring.snappy(
                   duration: const Duration(milliseconds: 300),
                 ),
-                value: _isDown || isMoving ? 1.0 : 0.0,
+                value: hasSelection && (_isDown || isMoving) ? 1.0 : 0.0,
                 builder: (context, thickness, _) {
                   final glassPhase =
                       isMoving ? 1.0 : (thickness / 0.15).clamp(0.0, 1.0);
@@ -1484,6 +1597,8 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                                 // the semantics tree, which a zero opacity
                                 // otherwise drops.
                                 NotificationListener<ScrollStartNotification>(
+                                  key: const ValueKey<String>(
+                                      'scrollable_strip'),
                                   onNotification: (_) {
                                     if (_isDown) {
                                       setState(() => _isDown = false);
@@ -1624,20 +1739,20 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
 
                               // Tab labels (scrollable) — stableTabLabels is the ListenableBuilder
                               // child: built once per full setState, reused across spring ticks.
-                              GlassControlledOpacity(
-                                opacity: contentOpacity,
-                                child: NotificationListener<
-                                    ScrollStartNotification>(
-                                  onNotification: (_) {
-                                    if (_isDown) {
-                                      setState(() => _isDown = false);
-                                    }
-                                    return false;
-                                  },
-                                  child: SingleChildScrollView(
-                                    controller: widget.scrollController,
-                                    scrollDirection: Axis.horizontal,
-                                    physics: physics,
+                              NotificationListener<ScrollStartNotification>(
+                                key: const ValueKey<String>('scrollable_strip'),
+                                onNotification: (_) {
+                                  if (_isDown) {
+                                    setState(() => _isDown = false);
+                                  }
+                                  return false;
+                                },
+                                child: SingleChildScrollView(
+                                  controller: widget.scrollController,
+                                  scrollDirection: Axis.horizontal,
+                                  physics: physics,
+                                  child: GlassControlledOpacity(
+                                    opacity: contentOpacity,
                                     child: effectiveTabLabels,
                                   ),
                                 ),
@@ -1670,6 +1785,7 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
                               paintBackground: true,
                               paintGlass: !isPremiumQuality),
                         GlassControlledOpacity(
+                          key: const ValueKey<String>('fixed_tab_labels'),
                           opacity: contentOpacity,
                           child: effectiveTabLabels,
                         ),

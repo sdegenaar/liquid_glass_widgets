@@ -10,6 +10,7 @@
 
 import 'package:flutter/widgets.dart';
 import '../../types/interaction_notification.dart';
+import '../utils/pointer_claim_notification.dart';
 
 class GlassDragBuilder extends StatefulWidget {
   const GlassDragBuilder({
@@ -72,6 +73,10 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
 
   bool _shouldIgnoreCurrentPointer = false;
 
+  // The pointer this widget follows, and the one a control inside it has taken.
+  int? _pointer;
+  int? _claimedPointer;
+
   bool get isDragging => _rawOffset != null;
 
   /// Computes the exposed offset with continuous slop subtraction.
@@ -98,17 +103,36 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.enabled && !widget.enabled) {
       _shouldIgnoreCurrentPointer = false;
+      _pointer = null;
+      _claimedPointer = null;
       _dragEngaged = false;
       _rawOffset = null;
       _lastExposedOffset = null;
     }
   }
 
+  void _handleClaim(int pointer) {
+    if (pointer == _pointer) {
+      _pointer = null;
+      if (_rawOffset == null || !mounted) return;
+      setState(() {
+        _dragEngaged = false;
+        _rawOffset = null;
+        _lastExposedOffset = null;
+      });
+    } else {
+      _claimedPointer = pointer;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return NotificationListener<InteractionNotification>(
+    return NotificationListener<Notification>(
       onNotification: (notification) {
-        if (widget.suppressInteractionOnChildren) {
+        if (notification is PointerClaimNotification) {
+          _handleClaim(notification.pointer);
+        } else if (notification is InteractionNotification &&
+            widget.suppressInteractionOnChildren) {
           _shouldIgnoreCurrentPointer = true;
         }
         return false; // Let it bubble
@@ -116,6 +140,10 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
       child: Listener(
         behavior: widget.behavior,
         onPointerDown: (event) {
+          if (event.pointer == _claimedPointer) {
+            _claimedPointer = null;
+            return;
+          }
           if (!widget.enabled) return;
           if (widget.suppressInteractionOnChildren &&
               _shouldIgnoreCurrentPointer) {
@@ -123,6 +151,7 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
             return;
           }
           if (!mounted) return;
+          _pointer = event.pointer;
           setState(() {
             _dragEngaged = false;
             _rawOffset = Offset.zero;
@@ -130,7 +159,11 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
           });
         },
         onPointerMove: (event) {
-          if (!widget.enabled || _rawOffset == null) return;
+          if (!widget.enabled ||
+              _rawOffset == null ||
+              event.pointer != _pointer) {
+            return;
+          }
           if (!mounted) return;
 
           final newRaw = _rawOffset! + event.delta;
@@ -155,6 +188,9 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerUp: (event) {
           _shouldIgnoreCurrentPointer = false;
+          if (event.pointer == _claimedPointer) _claimedPointer = null;
+          if (event.pointer != _pointer) return;
+          _pointer = null;
           if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;
@@ -164,6 +200,9 @@ class _GlassDragBuilderState extends State<GlassDragBuilder> {
         },
         onPointerCancel: (event) {
           _shouldIgnoreCurrentPointer = false;
+          if (event.pointer == _claimedPointer) _claimedPointer = null;
+          if (event.pointer != _pointer) return;
+          _pointer = null;
           if (_rawOffset == null || !mounted) return;
           setState(() {
             _dragEngaged = false;

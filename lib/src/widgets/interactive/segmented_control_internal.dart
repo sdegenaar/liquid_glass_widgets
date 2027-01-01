@@ -21,10 +21,12 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/gestures.dart';
 
 import '../../../constants/glass_defaults.dart';
 import '../../renderer/liquid_glass_renderer.dart';
 import '../../types/glass_interaction_behavior.dart';
+import '../../utils/scroll_touch_delay.dart';
 import '../../../theme/glass_theme.dart';
 import '../../../types/glass_quality.dart';
 import '../../../types/glass_style.dart';
@@ -140,26 +142,96 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   // ── Gesture state ─────────────────────────────────────────────────────────
   bool _isDown = false;
   bool _isDragging = false;
+  int? _tapDownSelectedIndex;
+
+  /// Monotonic counter bumped when transitioning between unselected and
+  /// selected states so [VelocitySpringBuilder] and [IndicatorJellyBuilder]
+  /// snap directly onto the newly selected segment instead of flying in from
+  /// a stale alignment.
+  int _indicatorEpoch = 0;
+
+  bool get _hasSelection =>
+      widget.selectedIndex >= 0 &&
+      widget.selectedIndex < widget.segments.length;
+
+  /// Whether the current touch may still scroll the page around the control.
+  /// The control then reacts in [_onHoldStart] instead of on touch down.
+  bool _isTouchDelayed = false;
+
+  /// Whether [ScrollTouchDelayRecognizer] has claimed the current touch.
+  bool _isHeld = false;
+
+  /// Whether the active hold started on an unselected enabled segment and
+  /// therefore tracks hover-to-select instead of dragging the selected pill.
+  bool _holdTracksSelection = false;
+
+  /// Unselected segment under a held touch: dimmed now, selected on release.
+  int? _pressedSegment;
 
   /// Current main-axis alignment of the indicator in the range [-1, 1].
-  late double _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+  late double _mainAlign =
+      _hasSelection ? _computeAlignmentForSegment(widget.selectedIndex) : 0.0;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
   @override
   void didUpdateWidget(covariant SegmentedControlContent oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final hadSelection = oldWidget.selectedIndex >= 0 &&
+        oldWidget.selectedIndex < oldWidget.segments.length;
+    final hasSelection = _hasSelection;
+
     if (oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.segments.length != widget.segments.length) {
       setState(() {
-        _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+        _pressedSegment = null;
+        _isHeld = false;
+        _holdTracksSelection = false;
+        if (!hasSelection ||
+            oldWidget.segments.length != widget.segments.length) {
+          _tapDownSelectedIndex = null;
+        }
+        if (!hasSelection) {
+          _isDown = false;
+          _isDragging = false;
+          if (hadSelection) {
+            _indicatorEpoch++;
+          }
+        } else {
+          if (!hadSelection) {
+            _indicatorEpoch++;
+          }
+          _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+        }
       });
     }
     if (oldWidget.enabled && !widget.enabled) {
       _isDown = false;
       _isDragging = false;
-      _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+      _pressedSegment = null;
+      _isHeld = false;
+      _holdTracksSelection = false;
+      _tapDownSelectedIndex = null;
+      if (hasSelection) {
+        _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
+      }
     }
+  }
+
+  /// Settles the indicator back onto the host's [widget.selectedIndex] when
+  /// the host declines a dragged selection (e.g. a paywall-gated or locked
+  /// segment), matching [TabDragGestureMixin.reconcileWithHost].
+  void _reconcileWithHost(int target) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isDragging || widget.selectedIndex == target) return;
+      if (widget.selectedIndex < 0 ||
+          widget.selectedIndex >= widget.segments.length) {
+        return;
+      }
+      final expected = _computeAlignmentForSegment(widget.selectedIndex);
+      if (_mainAlign == expected) return;
+      setState(() => _mainAlign = expected);
+    });
   }
 
   // ── Coordinate helpers ────────────────────────────────────────────────────
@@ -182,25 +254,126 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     );
   }
 
+  /// The segment index under [globalPosition] within [_kReleaseReach], or
+  /// `null` if the control is disabled, unlaid out, or out of reach.
+  int? _segmentIndexAt(Offset globalPosition) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
+    final position = box.globalToLocal(globalPosition);
+    final reach = (Offset.zero & box.size).inflate(_kReleaseReach);
+    if (!widget.enabled || !reach.contains(position)) return null;
+
+    final isHorizontal = widget.direction == Axis.horizontal;
+    final extent = isHorizontal ? box.size.width : box.size.height;
+    if (extent <= 0) return null;
+    var fraction = isHorizontal
+        ? position.dx / box.size.width
+        : position.dy / box.size.height;
+    if (isHorizontal && Directionality.of(context) == TextDirection.rtl) {
+      fraction = 1 - fraction;
+    }
+    final count = widget.segments.length;
+    return (fraction * count).floor().clamp(0, count - 1);
+  }
+
+  /// The segment a held touch would select if released at [globalPosition].
+  int? _selectableSegmentAt(Offset globalPosition) {
+    final index = _segmentIndexAt(globalPosition);
+    if (index == null) return null;
+    final canSelect =
+        index != widget.selectedIndex && widget.segments[index].enabled;
+    return canSelect ? index : null;
+  }
+
   // ── Gesture handlers ──────────────────────────────────────────────────────
 
-  void _onDragDown(DragDownDetails details) {
-    if (!widget.enabled) return;
-    setState(() => _isDown = true);
+  void _onPointerDown(PointerDownEvent event) {
+    if (!mounted) return;
+    _isTouchDelayed = delaysTouchForScroll(context, event);
+    if (!_isTouchDelayed && _hasSelection) setState(() => _isDown = true);
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (!mounted) return;
+    if (_isHeld && _isDragging) {
+      // A claimed long press reports no cancel of its own.
+      _onDragCancel();
+    } else if (!_isDragging) {
+      setState(() {
+        _isDown = false;
+        _pressedSegment = null;
+      });
+    }
+    _isHeld = false;
+    _holdTracksSelection = false;
+  }
+
+  void _onHoldStart(LongPressStartDetails details) {
+    _isHeld = true;
+    final index = _segmentIndexAt(details.globalPosition);
+    final holdingSelected = _hasSelection && index == widget.selectedIndex;
+    final pressedSegment =
+        !holdingSelected && index != null && widget.segments[index].enabled
+            ? index
+            : null;
+    _holdTracksSelection = pressedSegment != null;
+    setState(() {
+      _pressedSegment = pressedSegment;
+      _isDown = holdingSelected;
+    });
+  }
+
+  void _onHoldMoveUpdate(LongPressMoveUpdateDetails details) {
+    if (!_hasSelection || !_isDown) {
+      if (!_holdTracksSelection) return;
+      // The touch began on an unselected segment, so the pill stays put.
+      final segment = _selectableSegmentAt(details.globalPosition);
+      if (segment != _pressedSegment) setState(() => _pressedSegment = segment);
+      return;
+    }
+    final offset = details.offsetFromOrigin;
+    final distance =
+        widget.direction == Axis.horizontal ? offset.dx : offset.dy;
+    // Same slop as the drag recognizer, so a resting finger doesn't pull the
+    // pill off its segment.
+    if (!_isDragging && distance.abs() < kTouchSlop) return;
+    _onDragUpdate(DragUpdateDetails(globalPosition: details.globalPosition));
+  }
+
+  void _onHoldEnd(LongPressEndDetails details) {
+    _isHeld = false;
+    final wasTrackingSelection = _holdTracksSelection;
+    _holdTracksSelection = false;
+    if (_isDragging) _onDragEnd(DragEndDetails(velocity: details.velocity));
+    if (_pressedSegment != null) {
+      setState(() => _pressedSegment = null);
+    }
+    if (!wasTrackingSelection) return;
+    final segment = _selectableSegmentAt(details.globalPosition);
+    if (segment != null) _onSegmentTap(segment);
   }
 
   void _onDragUpdate(DragUpdateDetails details) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || !_hasSelection) return;
     final nextAlignment =
         _getAlignmentFromGlobalPosition(details.globalPosition);
     setState(() {
+      _isDown = true;
       _isDragging = true;
       _mainAlign = nextAlignment;
     });
   }
 
   void _onDragEnd(DragEndDetails details) {
-    if (!widget.enabled) return;
+    if (!widget.enabled || !_hasSelection) {
+      if (_isDragging || _isDown) {
+        setState(() {
+          _isDragging = false;
+          _isDown = false;
+        });
+      }
+      return;
+    }
     final box = context.findRenderObject()! as RenderBox;
     final currentRelative = (_mainAlign + 1) / 2;
     final segmentWidth = 1.0 / widget.segments.length;
@@ -233,12 +406,24 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     });
 
     if (canSelect && targetSegmentIndex != widget.selectedIndex) {
-      widget.onSegmentSelected(targetSegmentIndex);
+      try {
+        widget.onSegmentSelected(targetSegmentIndex);
+      } finally {
+        _reconcileWithHost(targetSegmentIndex);
+      }
     }
   }
 
   void _onDragCancel() {
-    if (!widget.enabled) return;
+    if (!widget.enabled || !_hasSelection) {
+      if (_isDragging || _isDown) {
+        setState(() {
+          _isDragging = false;
+          _isDown = false;
+        });
+      }
+      return;
+    }
     if (_isDragging) {
       final currentRelative = (_mainAlign + 1) / 2;
       final targetSegmentIndex = DraggableIndicatorPhysics.computeTargetIndex(
@@ -256,7 +441,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         _mainAlign = _computeAlignmentForSegment(resolvedIndex);
       });
       if (canSelect && targetSegmentIndex != widget.selectedIndex) {
-        widget.onSegmentSelected(targetSegmentIndex);
+        try {
+          widget.onSegmentSelected(targetSegmentIndex);
+        } finally {
+          _reconcileWithHost(targetSegmentIndex);
+        }
       }
     } else {
       setState(() {
@@ -273,9 +462,28 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     }
   }
 
+  void _onSegmentTapDown(int index) {
+    if (_isTouchDelayed) return;
+    if (!widget.enabled || !widget.segments[index].enabled) return;
+    if (index != widget.selectedIndex) {
+      _tapDownSelectedIndex = index;
+      widget.onSegmentSelected(index);
+    }
+  }
+
+  void _onSegmentGestureTap(int index) {
+    final alreadyReported = _tapDownSelectedIndex == index;
+    _tapDownSelectedIndex = null;
+    if (alreadyReported) return;
+    _onSegmentTap(index);
+  }
+
   // ── Build ─────────────────────────────────────────────────────────────────
 
   static const double _kMinLensBleed = 24.0;
+
+  /// How far outside the control a held touch may lift and still select.
+  static const double _kReleaseReach = 70.0;
 
   static const _defaultDarkIndicatorColor =
       Color(0x4DEBEBF5); // rgba(235, 235, 245, 0.30)
@@ -317,7 +525,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             )
             .toList(growable: false);
     final contentOpacity = widget.enabled ? 1.0 : 0.5;
-    final targetAlignment = _computeAlignmentForSegment(widget.selectedIndex);
+    final hasSelection = _hasSelection;
+    final canDrag = widget.enabled && hasSelection;
+    final targetAlignment = hasSelection
+        ? _computeAlignmentForSegment(widget.selectedIndex)
+        : _mainAlign;
 
     // Indicator is slightly less rounded than the container to account for
     // the inset padding (2 px), unless explicitly overridden.
@@ -422,7 +634,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             ),
           )
         : null;
-    final Widget? restingSelectedVisuals = nativeLens != null
+    final Widget? restingSelectedVisuals = hasSelection && nativeLens != null
         ? GlassControlledOpacity(
             opacity: contentOpacity,
             child: _buildVisualSegmentsFlex(
@@ -432,61 +644,41 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
           )
         : null;
 
-    return Listener(
+    final control = Listener(
       behavior: HitTestBehavior.opaque,
       // Raw pointer events fire BEFORE gesture recognizers and never compete
-      // in the gesture arena, so _isDown is always set on the very first event.
-      onPointerDown: widget.enabled
-          ? (_) {
-              if (mounted) setState(() => _isDown = true);
-            }
-          : null,
+      // in the gesture arena, so _isDown is always set on the very first event,
+      // unless the touch may still scroll the page.
+      onPointerDown: widget.enabled ? _onPointerDown : null,
       // On finger/button lift, clear _isDown if not mid-drag.
       onPointerUp: widget.enabled
           ? (_) {
-              if (mounted && !_isDragging) setState(() => _isDown = false);
+              if (mounted && !_isDragging && _isDown) {
+                setState(() => _isDown = false);
+              }
             }
           : null,
-      onPointerCancel: widget.enabled
-          ? (_) {
-              if (mounted && !_isDragging) setState(() => _isDown = false);
-            }
-          : null,
+      onPointerCancel: widget.enabled ? _onPointerCancel : null,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         excludeFromSemantics: true,
-        onHorizontalDragDown:
-            widget.enabled && widget.direction == Axis.horizontal
-                ? _onDragDown
-                : null,
-        onHorizontalDragUpdate:
-            widget.enabled && widget.direction == Axis.horizontal
-                ? _onDragUpdate
-                : null,
+        onHorizontalDragUpdate: canDrag && widget.direction == Axis.horizontal
+            ? _onDragUpdate
+            : null,
         onHorizontalDragEnd:
-            widget.enabled && widget.direction == Axis.horizontal
-                ? _onDragEnd
-                : null,
-        onHorizontalDragCancel:
-            widget.enabled && widget.direction == Axis.horizontal
-                ? _onDragCancel
-                : null,
-        onVerticalDragDown: widget.enabled && widget.direction == Axis.vertical
-            ? _onDragDown
+            canDrag && widget.direction == Axis.horizontal ? _onDragEnd : null,
+        onHorizontalDragCancel: canDrag && widget.direction == Axis.horizontal
+            ? _onDragCancel
             : null,
         onVerticalDragUpdate:
-            widget.enabled && widget.direction == Axis.vertical
-                ? _onDragUpdate
-                : null,
-        onVerticalDragEnd: widget.enabled && widget.direction == Axis.vertical
-            ? _onDragEnd
-            : null,
+            canDrag && widget.direction == Axis.vertical ? _onDragUpdate : null,
+        onVerticalDragEnd:
+            canDrag && widget.direction == Axis.vertical ? _onDragEnd : null,
         onVerticalDragCancel:
-            widget.enabled && widget.direction == Axis.vertical
-                ? _onDragCancel
-                : null,
+            canDrag && widget.direction == Axis.vertical ? _onDragCancel : null,
         child: VelocitySpringBuilder(
           value: _mainAlign,
+          teleportEpoch: _indicatorEpoch,
           springWhenActive: GlassSpring.interactive(),
           springWhenReleased: GlassSpring.snappy(
             duration: const Duration(milliseconds: 350),
@@ -497,7 +689,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                 ? AlignmentDirectional(value, 0)
                 : Alignment(0, value);
             final alignmentDelta = value - targetAlignment;
-            final isMoving = alignmentDelta.abs() > 0.05;
+            final isMoving = hasSelection && alignmentDelta.abs() > 0.05;
 
             // Native iOS jelly (see IndicatorJellyPhysics). Horizontal only;
             // the lead/trail values are directional, so mirror in RTL.
@@ -508,6 +700,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
               lead: value,
               itemCount: widget.segments.length,
               dragging: _isDragging,
+              teleportEpoch: _indicatorEpoch,
               usePointVelocity: widget.direction == Axis.horizontal,
               physics: jellyPhysics,
               child: nativeLens != null
@@ -536,7 +729,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                   // Show glass bloom when: pressed, dragging, OR indicator is still
                   // settling toward its target. Threshold 0.05 matches
                   // tab_bar_internal.dart for consistent cross-component behaviour.
-                  value: _isDown || isMoving ? 1.0 : 0.0,
+                  value: hasSelection && (_isDown || isMoving) ? 1.0 : 0.0,
                   builder: (context, thickness, child) {
                     final isPremiumQuality =
                         widget.quality == GlassQuality.premium;
@@ -547,6 +740,20 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                         isMoving ? 1.0 : (thickness / 0.15).clamp(0.0, 1.0);
 
                     if (nativeLens != null) {
+                      if (!hasSelection) {
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            unselectedVisuals!,
+                            KeyedSubtree(
+                              key: const ValueKey<String>(
+                                  'segments_interaction'),
+                              child: child!,
+                            ),
+                          ],
+                        );
+                      }
+
                       final isResting =
                           !_isDown && !isMoving && thickness <= 0.001;
                       final clipBehavior = isResting
@@ -652,7 +859,10 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                           ),
                           // Pass 2.5 — unclipped interactive hit-test, keyboard
                           // focus, and semantics layer across all segments.
-                          child!,
+                          KeyedSubtree(
+                            key: const ValueKey<String>('segments_interaction'),
+                            child: child!,
+                          ),
                           // Pass 3 — glass lens with native backdrop warp
                           // (inner shadow painted above warped content below).
                           AnimatedGlassIndicator(
@@ -784,33 +994,37 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                         // Pass 1 — solid background pill, always below labels.
                         // For non-premium quality the glass effect is also included
                         // here (single-pass, cheaper path).
-                        AnimatedGlassIndicator(
-                          velocity: velocity,
-                          jelly: jelly,
-                          itemCount: widget.segments.length,
-                          alignment: alignment,
-                          direction: widget.direction,
-                          thickness: thickness,
-                          quality: widget.quality,
-                          indicatorColor: effectiveIndicatorColor,
-                          isBackgroundIndicator: false,
-                          allowDefaultTabSelection: false,
-                          borderRadius: indicatorRadius,
-                          paintBackground: true,
-                          paintGlass: !isPremiumQuality,
-                          shadows: effectiveRestingShadows,
-                          settings: widget.indicatorSettings,
-                          pinchStrength: widget.indicatorPinchStrength,
-                          expansion: widget.indicatorExpansion,
-                          backgroundKey: widget.backgroundKey,
-                        ),
+                        if (hasSelection)
+                          AnimatedGlassIndicator(
+                            velocity: velocity,
+                            jelly: jelly,
+                            itemCount: widget.segments.length,
+                            alignment: alignment,
+                            direction: widget.direction,
+                            thickness: thickness,
+                            quality: widget.quality,
+                            indicatorColor: effectiveIndicatorColor,
+                            isBackgroundIndicator: false,
+                            allowDefaultTabSelection: false,
+                            borderRadius: indicatorRadius,
+                            paintBackground: true,
+                            paintGlass: !isPremiumQuality,
+                            shadows: effectiveRestingShadows,
+                            settings: widget.indicatorSettings,
+                            pinchStrength: widget.indicatorPinchStrength,
+                            expansion: widget.indicatorExpansion,
+                            backgroundKey: widget.backgroundKey,
+                          ),
                         // Segment labels paint between the two indicator passes so
                         // the premium glass layer above can refract them.
-                        effectiveSegmentsChild,
+                        KeyedSubtree(
+                          key: const ValueKey<String>('segments_content'),
+                          child: effectiveSegmentsChild,
+                        ),
                         // Pass 2 (premium only) — glass-only pass rendered ABOVE
                         // the labels so the shader samples and refracts them,
                         // matching the iOS 26 refraction seen in GlassTabBar.
-                        if (isPremiumQuality)
+                        if (hasSelection && isPremiumQuality)
                           AnimatedGlassIndicator(
                             velocity: velocity,
                             jelly: jelly,
@@ -841,6 +1055,23 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         ),
       ),
     );
+
+    return RawGestureDetector(
+      excludeFromSemantics: true,
+      gestures: {
+        if (widget.enabled)
+          ScrollTouchDelayRecognizer:
+              GestureRecognizerFactoryWithHandlers<ScrollTouchDelayRecognizer>(
+            () =>
+                ScrollTouchDelayRecognizer(context: context, debugOwner: this),
+            (instance) => instance
+              ..onLongPressStart = _onHoldStart
+              ..onLongPressMoveUpdate = _onHoldMoveUpdate
+              ..onLongPressEnd = _onHoldEnd,
+          ),
+      },
+      child: control,
+    );
   }
 
   // ── Segment content builder ───────────────────────────────────────────────
@@ -852,6 +1083,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     required Color unselectedIconColor,
     required bool animateSelectedTextStyle,
   }) {
+    final canDrag = widget.enabled && _hasSelection;
     return Flex(
       direction: widget.direction,
       children: [
@@ -860,15 +1092,10 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             child: RepaintBoundary(
               child: GestureDetector(
                 excludeFromSemantics: true,
-                onTap: widget.enabled ? () => _onSegmentTap(i) : null,
-                onTapDown: widget.enabled
-                    ? (_) {
-                        if (!widget.segments[i].enabled) return;
-                        if (i != widget.selectedIndex) {
-                          widget.onSegmentSelected(i);
-                        }
-                      }
-                    : null,
+                onTap: widget.enabled ? () => _onSegmentGestureTap(i) : null,
+                onTapDown: canDrag ? (_) => _onSegmentTapDown(i) : null,
+                onTapCancel:
+                    canDrag ? () => _tapDownSelectedIndex = null : null,
                 behavior: HitTestBehavior.opaque,
                 child: GlassFocusRegion(
                   enabled: widget.enabled && widget.segments[i].enabled,
@@ -890,15 +1117,18 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
                       ignoring: !widget.segments[i].enabled,
                       child: Opacity(
                         opacity: widget.segments[i].enabled ? 1.0 : 0.38,
-                        child: _buildSegmentContent(
-                          widget.segments[i],
-                          isSelected: widget.selectedIndex == i,
-                          selectedStyle: selectedStyle,
-                          unselectedStyle: unselectedStyle,
-                          selectedIconColor: selectedIconColor,
-                          unselectedIconColor: unselectedIconColor,
-                          animateStyle: !(widget.selectedIndex == i &&
-                              !animateSelectedTextStyle),
+                        child: _dimWhilePressed(
+                          i,
+                          child: _buildSegmentContent(
+                            widget.segments[i],
+                            isSelected: widget.selectedIndex == i,
+                            selectedStyle: selectedStyle,
+                            unselectedStyle: unselectedStyle,
+                            selectedIconColor: selectedIconColor,
+                            unselectedIconColor: unselectedIconColor,
+                            animateStyle: !(widget.selectedIndex == i &&
+                                !animateSelectedTextStyle),
+                          ),
                         ),
                       ),
                     ),
@@ -918,6 +1148,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   /// ensures pressing directly on the selected segment still triggers pointer
   /// events, drags, hover highlights, focus rings, and VoiceOver hit-testing.
   Widget _buildSegmentsInteractionFlex() {
+    final canDrag = widget.enabled && _hasSelection;
     return Flex(
       direction: widget.direction,
       children: [
@@ -925,15 +1156,9 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
           Expanded(
             child: GestureDetector(
               excludeFromSemantics: true,
-              onTap: widget.enabled ? () => _onSegmentTap(i) : null,
-              onTapDown: widget.enabled
-                  ? (_) {
-                      if (!widget.segments[i].enabled) return;
-                      if (i != widget.selectedIndex) {
-                        widget.onSegmentSelected(i);
-                      }
-                    }
-                  : null,
+              onTap: widget.enabled ? () => _onSegmentGestureTap(i) : null,
+              onTapDown: canDrag ? (_) => _onSegmentTapDown(i) : null,
+              onTapCancel: canDrag ? () => _tapDownSelectedIndex = null : null,
               behavior: HitTestBehavior.opaque,
               child: GlassFocusRegion(
                 enabled: widget.enabled && widget.segments[i].enabled,
@@ -972,19 +1197,32 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
             child: Center(
               child: Opacity(
                 opacity: widget.segments[i].enabled ? 1.0 : 0.38,
-                child: _buildSegmentContent(
-                  widget.segments[i],
-                  isSelected: true,
-                  selectedStyle: style,
-                  unselectedStyle: style,
-                  selectedIconColor: iconColor,
-                  unselectedIconColor: iconColor,
-                  animateStyle: false,
+                child: _dimWhilePressed(
+                  i,
+                  child: _buildSegmentContent(
+                    widget.segments[i],
+                    isSelected: true,
+                    selectedStyle: style,
+                    unselectedStyle: style,
+                    selectedIconColor: iconColor,
+                    unselectedIconColor: iconColor,
+                    animateStyle: false,
+                  ),
                 ),
               ),
             ),
           ),
       ],
+    );
+  }
+
+  /// Fades the label under a held touch, with the timing of the native control.
+  Widget _dimWhilePressed(int index, {required Widget child}) {
+    return AnimatedOpacity(
+      opacity: _pressedSegment == index ? 0.2 : 1.0,
+      duration: const Duration(milliseconds: 350),
+      curve: Curves.easeOut,
+      child: child,
     );
   }
 
