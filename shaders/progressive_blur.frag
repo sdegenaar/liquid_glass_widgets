@@ -84,6 +84,36 @@ float cornerInset(float d, float z, float n) {
   return res;
 }
 
+// Smooth coverage [0, 1] inside an enclosing rounded clip's Lamé corners so
+// fragments outside a ClipRSuperellipse / ClipRRect curve pass through the
+// underlying backdrop untouched even when BackdropFilterLayer ignores
+// non-rectangular ancestor clips on Impeller (#741).
+float roundedCornerDist(float dX, float dY, float z, float n) {
+  float dist = 1e4;
+  if (z > 0.5 && dX < z && dY < z) {
+    float u = (z - dX) / z;
+    float v = (z - dY) / z;
+    float un = (u > 1e-5) ? pow(u, n) : 0.0;
+    float vn = (v > 1e-5) ? pow(v, n) : 0.0;
+    float r = pow(max(un + vn, 1e-12), 1.0 / n);
+    dist = z * (1.0 - r);
+  }
+  return dist;
+}
+
+float roundedClipCoverage(vec2 p) {
+  float dL = p.x - uCornerRectPx.x;
+  float dR = uCornerRectPx.z - p.x;
+  float dT = p.y - uCornerRectPx.y;
+  float dB = uCornerRectPx.w - p.y;
+  float d = min(
+      min(roundedCornerDist(dL, dT, uCornerZonePx.x, uCornerExp.x),
+          roundedCornerDist(dR, dT, uCornerZonePx.y, uCornerExp.y)),
+      min(roundedCornerDist(dR, dB, uCornerZonePx.z, uCornerExp.z),
+          roundedCornerDist(dL, dB, uCornerZonePx.w, uCornerExp.w)));
+  return smoothstep(-1.0, 0.0, d);
+}
+
 // The vertical pass does not read the backdrop but the result of the
 // horizontal pass, and Impeller hands that over with this many transparent
 // pixels around it (the default `coverage_expansion` of
@@ -295,8 +325,9 @@ void main() {
   // has a single exit point (multiple returns alongside samplers can fail
   // Windows HLSL/FXC compilation; see flutter/flutter#190809).
   vec4 centerTap = texture(uTexture, clamp(pxToUv(fragPx), 0.0, 1.0));
+  float clipCoverage = roundedClipCoverage(fragPx);
 
-  if (sigma < 0.5) {
+  if (sigma < 0.5 || clipCoverage <= 0.0) {
     fragColor = centerTap;
   } else {
     sigma = sqrt(max(sigma * sigma - uSigmaLoss, 0.0625));
@@ -356,8 +387,9 @@ void main() {
     safeMax = min(safeMax, uContentMaxPx);
 
     if (uAxis > 1.5) {
-      fragColor = blurBothAxes(fragPx, sigma, safeMin, safeMax, cornerAaInset,
-                               centerTap);
+      vec4 blurred = blurBothAxes(fragPx, sigma, safeMin, safeMax,
+                                  cornerAaInset, centerTap);
+      fragColor = mix(centerTap, blurred, clipCoverage);
     } else {
       // Narrow the 1-D sample chord across the enclosing rounded clip's corners.
       // Because the separable pass is axis-aligned and rounded rectangles /
@@ -553,7 +585,8 @@ void main() {
       if (uTexelsPerPx < 1.0 && abs(c0 - t0) <= 3.0) {
         alone = texture(uTexture, uvBase + uvStep * t0);
       }
-      fragColor = (wsum > 0.0) ? (acc / wsum) : alone;
+      vec4 blurred = (wsum > 0.0) ? (acc / wsum) : alone;
+      fragColor = mix(centerTap, blurred, clipCoverage);
     }
   }
 }

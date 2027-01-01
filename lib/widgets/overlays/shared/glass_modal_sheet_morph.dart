@@ -864,6 +864,11 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
   /// fill opacity instead of snapping back to the initial detent.
   GlassSheetState? _closeState;
 
+  /// Fresh global trigger rect sampled when the closing morph begins, so a
+  /// fold/unfold/rotation while the sheet was open still aims the returning
+  /// droplet at the trigger's current location.
+  Rect? _closeTriggerRect;
+
   /// Where the active pointer went down, for the slop comparison above.
   Offset? _dragOrigin;
 
@@ -1144,6 +1149,8 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
     final closeState = dismissFrom != null
         ? SheetMorphGeometry.dismissPivotState(_geometry)
         : _resolveCloseState();
+    final closeTriggerRect =
+        widget.anchor != null ? morphAnchorRect(widget.anchor!) : null;
     setState(() {
       _isClosing = true;
       _handedOffToSheet = false;
@@ -1151,6 +1158,7 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
       _closeStartWidthProgress = currentWidthProgress;
       _dismissFrom = dismissFrom;
       _closeState = closeState;
+      _closeTriggerRect = closeTriggerRect;
       if (_dismissFrom == null && _geometry.fitsContent) {
         // A close can interrupt the spring following a content resize. Freeze
         // its visible frame even if the content changes again during close.
@@ -1486,7 +1494,12 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
     final destination =
         _dismissFrom ?? _restingRect(screenSize, state: activeState);
 
-    final trigger = widget.triggerRect;
+    final subOrigin =
+        _SheetSubScreen.maybeOf(context)?.rect?.topLeft ?? Offset.zero;
+    final globalTrigger = _isClosing
+        ? (_closeTriggerRect ?? widget.triggerRect)
+        : widget.triggerRect;
+    final trigger = globalTrigger.shift(-subOrigin);
 
     // The anchor blob only earns its place when the real trigger is hidden.
     // Drawn over a trigger that is still painted it reads as a duplicated
@@ -1727,7 +1740,12 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
     required bool showAnchorBlob,
     required double contentOpacity,
   }) {
-    final trigger = widget.triggerRect;
+    final subOrigin =
+        _SheetSubScreen.maybeOf(context)?.rect?.topLeft ?? Offset.zero;
+    final globalTrigger = _isClosing
+        ? (_closeTriggerRect ?? widget.triggerRect)
+        : widget.triggerRect;
+    final trigger = globalTrigger.shift(-subOrigin);
     final blobSize = blob.size;
 
     final enablePeek = _geometry.enablePeek;

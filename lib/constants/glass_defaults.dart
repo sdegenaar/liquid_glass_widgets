@@ -41,9 +41,9 @@ class GlassDefaults {
   /// about +15 luma against a native iOS 26 press (0.3)
   static const double ambientBaseLight = 0.3;
 
-  /// Dark-mode counterpart: the darker resting surface needs half the overlay
-  /// for the same read. Estimated pending a native dark-mode capture (0.14)
-  static const double ambientBaseLightDark = 0.14;
+  /// Dark-mode counterpart, measured against a native iOS 27 dark-mode press:
+  /// the lift is as strong as in light mode (0.3)
+  static const double ambientBaseLightDark = 0.3;
 
   /// The pressed lift ramps over the press inflation (150 ms)
   static const Duration ambientLiftDuration = Duration(milliseconds: 150);
