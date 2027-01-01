@@ -1500,7 +1500,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
             (1.0 - restingPosition) * mqHeight,
             mqSize.width - restingInsets.right,
             mqHeight,
-          ).shift(side?.rect.topLeft ?? Offset.zero),
+          ).shift(side?.rect?.topLeft ?? Offset.zero),
           screenSize: side?.screenSize ?? mqSize,
           textDirection: textDirection,
         );

@@ -422,14 +422,17 @@ class GlassModalSheet extends StatefulWidget {
   /// [GlassSheetState.full] the whole width. In iPhone Duo's vertical bar strip
   /// layout the sheet keeps its margins at every detent, and in a window
   /// 800pt wide or more it is a card no wider than the display's shorter side.
-  /// On a half-folded display it is measured in the side it is presented into.
+  /// On a half-folded display it is measured in the side it is presented into;
+  /// pass [anchorPoint] to match a sheet presented with an explicit fold side.
   static double restingWidthOf(
     BuildContext context, {
     GlassSheetState state = GlassSheetState.half,
     GlassSheetPlacement placement = GlassSheetPlacement.automatic,
     double horizontalMargin = 8.0,
+    Offset? anchorPoint,
   }) {
-    final size = _subScreenFor(context)?.size ?? MediaQuery.sizeOf(context);
+    final size = _subScreenFor(context, anchorPoint: anchorPoint)?.size ??
+        MediaQuery.sizeOf(context);
     if (GlassVerticalBar.maybeOf(context) == null) {
       return state == GlassSheetState.full
           ? size.width
@@ -450,6 +453,19 @@ class GlassModalSheet extends StatefulWidget {
   /// The optional [routeSettings] are passed to the underlying dialog route,
   /// allowing [NavigatorObserver]s to identify the sheet by name and arguments.
   /// They are also available through [ModalRoute.of] in [builder].
+  ///
+  /// ## Foldable displays
+  ///
+  /// On a half-folded display, the route automatically presents the sheet into
+  /// one side of the fold (via [DisplayFeatureSubScreen]) and re-evaluates
+  /// display features on every build so opening, folding, or rotating the
+  /// device while the sheet is presented updates the sheet's bounds without
+  /// losing child state or the [morphFrom] button transition.
+  ///
+  /// Pass [anchorPoint] to pick a fixed side of the fold (as in `showDialog`),
+  /// or [anchorPointBuilder] to compute the anchor point dynamically on every
+  /// build from the live [MediaQuery] (for example, switching sides when the
+  /// hinge orientation changes).
   ///
   /// ## Morphing from a trigger
   ///
@@ -586,7 +602,11 @@ class GlassModalSheet extends StatefulWidget {
     MorphSpeed morphSpeed = MorphSpeed.normal,
     bool morphFollowsFingerSideways = true,
     AnimationStyle? sheetAnimationStyle,
+    Offset? anchorPoint,
+    Offset? Function(BuildContext context)? anchorPointBuilder,
   }) {
+    assert(anchorPoint == null || anchorPointBuilder == null,
+        'Pass either anchorPoint or anchorPointBuilder — not both.');
     assert(
         !detents.contains(GlassSheetDetent.fitted) ||
             SheetGeometry.resolveFitsContent(detents: detents, mode: mode),
@@ -648,11 +668,6 @@ class GlassModalSheet extends StatefulWidget {
             sheetAnimationStyle?.duration ??
             slideDuration;
 
-    // On a half-folded display the route presents into one side of the fold,
-    // as [DisplayFeatureSubScreen] does for any dialog. The sheet is laid out
-    // in that side rather than across the screen.
-    final subScreen = _subScreenFor(context);
-
     // Capture only subtree-local GlassTheme/CupertinoTheme overrides below the
     // target Navigator so app-level themes stay live on brightness changes.
     final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
@@ -673,7 +688,8 @@ class GlassModalSheet extends StatefulWidget {
     // slide curve it keeps for its whole life.
     late final _GlassModalSheetRoute<T> route;
     route = _GlassModalSheetRoute<T>(
-      anchorPoint: subScreen?.center,
+      dynamicAnchorPoint: anchorPoint,
+      anchorPointBuilder: anchorPointBuilder,
       barrierDismissible: isDismissible,
       barrierLabel: barrierLabel ??
           Localizations.of<CupertinoLocalizations>(
@@ -710,8 +726,7 @@ class GlassModalSheet extends StatefulWidget {
           child: child,
         );
       },
-      pageBuilder: (context, animation, secondaryAnimation) =>
-          _inSubScreen(context, subScreen, () {
+      sheetPageBuilder: (context, animation, secondaryAnimation) {
         final scaffold = GlassModalSheetScaffold(
           controller: effectiveController,
           halfSize: halfSize,
@@ -847,7 +862,7 @@ class GlassModalSheet extends StatefulWidget {
             child: scaffold,
           ),
         );
-      }),
+      },
     );
     return navigator.push<T>(route);
   }
@@ -952,8 +967,9 @@ class GlassModalSheet extends StatefulWidget {
   /// goes to, or null where nothing divides the screen.
   ///
   /// Picked as [DisplayFeatureSubScreen] picks it for a dialog: the side
-  /// nearest the top-leading corner.
-  static Rect? _subScreenFor(BuildContext context) {
+  /// nearest [anchorPoint], or nearest the top-leading corner when
+  /// [anchorPoint] is null.
+  static Rect? _subScreenFor(BuildContext context, {Offset? anchorPoint}) {
     final mediaQuery = MediaQuery.of(context);
     final screen = Offset.zero & mediaQuery.size;
     final sides = DisplayFeatureSubScreen.subScreensInBounds(
@@ -961,40 +977,16 @@ class GlassModalSheet extends StatefulWidget {
       DisplayFeatureSubScreen.avoidBounds(mediaQuery),
     ).toList();
     if (sides.length < 2) return null;
-    final corner = Directionality.of(context) == TextDirection.rtl
-        ? screen.topRight
-        : screen.topLeft;
+    final target = anchorPoint ??
+        (Directionality.of(context) == TextDirection.rtl
+            ? screen.topRight
+            : screen.topLeft);
     double distance(Rect side) => (Offset(
-                corner.dx.clamp(side.left, side.right),
-                corner.dy.clamp(side.top, side.bottom)) -
-            corner)
+                target.dx.clamp(side.left, side.right),
+                target.dy.clamp(side.top, side.bottom)) -
+            target)
         .distance;
     return sides.reduce((a, b) => distance(b) < distance(a) ? b : a);
-  }
-
-  /// [build]'s sheet, laid out in [subScreen] where the screen is divided.
-  ///
-  /// The side's [MediaQueryData] keeps only the insets that reach it, and its
-  /// size is the side's, which the sheet sizes its detents and margins from.
-  /// The sheet keeps the strip layout, and moves its bar into the strip only
-  /// where it reaches it, measured from where the side sits on the screen.
-  static Widget _inSubScreen(
-    BuildContext context,
-    Rect? subScreen,
-    Widget Function() build,
-  ) {
-    if (subScreen == null) return build();
-    final mediaQuery = MediaQuery.of(context);
-    return MediaQuery(
-      data: mediaQuery
-          .removeDisplayFeatures(subScreen)
-          .copyWith(size: subScreen.size),
-      child: _SheetSubScreen(
-        rect: subScreen,
-        screenSize: mediaQuery.size,
-        child: Builder(builder: (_) => build()),
-      ),
-    );
   }
 
   @override
@@ -1003,6 +995,9 @@ class GlassModalSheet extends StatefulWidget {
 
 /// The side of a half-folded display a sheet is presented into, and the
 /// screen it is a side of.
+///
+/// Kept mounted even when [rect] is `null` (flat display) so folding or
+/// unfolding while a sheet is open preserves child widget state.
 class _SheetSubScreen extends InheritedWidget {
   const _SheetSubScreen({
     required this.rect,
@@ -1010,11 +1005,13 @@ class _SheetSubScreen extends InheritedWidget {
     required super.child,
   });
 
-  final Rect rect;
+  final Rect? rect;
   final Size screenSize;
 
-  static _SheetSubScreen? maybeOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<_SheetSubScreen>();
+  static _SheetSubScreen? maybeOf(BuildContext context) {
+    final sub = context.dependOnInheritedWidgetOfExactType<_SheetSubScreen>();
+    return sub?.rect != null ? sub : null;
+  }
 
   @override
   bool updateShouldNotify(_SheetSubScreen oldWidget) =>
@@ -1023,22 +1020,66 @@ class _SheetSubScreen extends InheritedWidget {
 
 /// The dialog route [GlassModalSheet.show] pushes: a [RawDialogRoute] whose
 /// reverse duration can differ from its forward one, as a modal bottom
-/// sheet's can.
+/// sheet's can, and whose [DisplayFeatureSubScreen] tracks live display
+/// feature and [anchorPointBuilder] updates on every build.
 class _GlassModalSheetRoute<T> extends RawDialogRoute<T> {
   _GlassModalSheetRoute({
-    required super.pageBuilder,
+    required RoutePageBuilder sheetPageBuilder,
     required this.reverseTransitionDuration,
+    this.dynamicAnchorPoint,
+    this.anchorPointBuilder,
     super.barrierDismissible,
     super.barrierColor,
     super.barrierLabel,
     super.transitionDuration,
     super.transitionBuilder,
     super.settings,
-    super.anchorPoint,
-  });
+  })  : _pageBuilder = sheetPageBuilder,
+        super(pageBuilder: sheetPageBuilder);
+
+  final RoutePageBuilder _pageBuilder;
+  final Offset? dynamicAnchorPoint;
+  final Offset? Function(BuildContext context)? anchorPointBuilder;
 
   @override
   final Duration reverseTransitionDuration;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final mediaQuery = MediaQuery.of(context);
+    final anchor = anchorPointBuilder?.call(context) ?? dynamicAnchorPoint;
+    final subScreen = GlassModalSheet._subScreenFor(
+      context,
+      anchorPoint: anchor,
+    );
+    final subMediaQuery = subScreen == null
+        ? mediaQuery
+        : mediaQuery
+            .removeDisplayFeatures(subScreen)
+            .copyWith(size: subScreen.size);
+    return Semantics(
+      scopesRoute: true,
+      explicitChildNodes: true,
+      child: DisplayFeatureSubScreen(
+        anchorPoint: subScreen?.center ?? anchor,
+        child: MediaQuery(
+          data: subMediaQuery,
+          child: _SheetSubScreen(
+            rect: subScreen,
+            screenSize: mediaQuery.size,
+            child: Builder(
+              builder: (subContext) =>
+                  _pageBuilder(subContext, animation, secondaryAnimation),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   CurvedAnimation? _slideCurve;
 

@@ -285,5 +285,202 @@ void main() {
       expect(controller.currentState, GlassSheetState.half);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets(
+        'show() follows live foldable unfold, fold, and anchorPointBuilder '
+        'changes while preserving child state (#748)', (tester) async {
+      // Start half-folded vertically (left 0..400, right 400..800).
+      const verticalHinge = DisplayFeature(
+        bounds: Rect.fromLTRB(400, 0, 400, 600),
+        type: DisplayFeatureType.hinge,
+        state: DisplayFeatureState.postureHalfOpened,
+      );
+      const horizontalHinge = DisplayFeature(
+        bounds: Rect.fromLTRB(0, 300, 800, 300),
+        type: DisplayFeatureType.hinge,
+        state: DisplayFeatureState.postureHalfOpened,
+      );
+      tester.view.displayFeatures = [verticalHinge];
+      addTearDown(tester.view.resetDisplayFeatures);
+
+      var preferTrailingSide = true;
+      var bodyMountCount = 0;
+      final controller = GlassModalSheetController();
+
+      await tester.pumpWidget(createTestApp(
+        child: Builder(
+          builder: (context) => Center(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: () => GlassModalSheet.show<void>(
+                context: context,
+                controller: controller,
+                initialState: GlassSheetState.full,
+                quality: GlassQuality.minimal,
+                anchorPointBuilder: (ctx) {
+                  final size = MediaQuery.sizeOf(ctx);
+                  return preferTrailingSide
+                      ? Offset(size.width - 10, size.height - 10)
+                      : const Offset(10, 10);
+                },
+                builder: (_) => _MountCounterBody(
+                  onInit: () => bodyMountCount++,
+                ),
+              ),
+              child: const SizedBox(width: 40, height: 40),
+            ),
+          ),
+        ),
+      ));
+
+      await tester.tapAt(const Offset(400, 300));
+      await tester.pumpAndSettle();
+
+      Rect subScreenRect() =>
+          tester.getRect(find.byType(GlassModalSheetScaffold));
+
+      // Starts on the right half (400..800) chosen by anchorPointBuilder.
+      expect(subScreenRect().left, closeTo(400, 1));
+      expect(subScreenRect().width, closeTo(400, 1));
+      expect(bodyMountCount, 1);
+
+      // Unfold flat -> sheet expands to the full 800x600 display without
+      // remounting child state.
+      tester.view.displayFeatures = const [];
+      await tester.pumpAndSettle();
+      expect(subScreenRect().left, closeTo(0, 1));
+      expect(subScreenRect().width, closeTo(800, 1));
+      expect(subScreenRect().height, closeTo(600, 1));
+      expect(bodyMountCount, 1);
+
+      // Fold horizontally (tabletop) -> anchorPointBuilder picks bottom half.
+      tester.view.displayFeatures = [horizontalHinge];
+      await tester.pumpAndSettle();
+      expect(subScreenRect().top, closeTo(300, 1));
+      expect(subScreenRect().height, closeTo(300, 1));
+      expect(bodyMountCount, 1);
+
+      // Flip anchorPointBuilder preference to top/leading half -> moves up.
+      preferTrailingSide = false;
+      tester.view.displayFeatures = [verticalHinge];
+      await tester.pumpAndSettle();
+      expect(subScreenRect().left, closeTo(0, 1));
+      expect(subScreenRect().width, closeTo(400, 1));
+      expect(bodyMountCount, 1);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'show() with morphFrom keeps button morph across foldable unfold and '
+        'closes cleanly (#748)', (tester) async {
+      GlassModalSheet.debugMorphSupportsBlending = true;
+      addTearDown(() => GlassModalSheet.debugMorphSupportsBlending = null);
+
+      const verticalHinge = DisplayFeature(
+        bounds: Rect.fromLTRB(400, 0, 400, 600),
+        type: DisplayFeatureType.hinge,
+        state: DisplayFeatureState.postureHalfOpened,
+      );
+      tester.view.displayFeatures = [verticalHinge];
+      addTearDown(tester.view.resetDisplayFeatures);
+
+      final controller = GlassModalSheetController();
+      late BuildContext hostContext;
+
+      await tester.pumpWidget(createTestApp(
+        child: Builder(
+          builder: (context) {
+            hostContext = context;
+            return Align(
+              alignment: const Alignment(0.6, 0.7),
+              child: GlassMorphTrigger(
+                builder: (ctx, anchor) => GestureDetector(
+                  key: const Key('foldable-morph-trigger'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => GlassModalSheet.show<void>(
+                    context: ctx,
+                    controller: controller,
+                    morphFrom: anchor,
+                    initialState: GlassSheetState.half,
+                    anchorPointBuilder: (c) {
+                      final s = MediaQuery.sizeOf(c);
+                      return Offset(s.width - 10, s.height - 10);
+                    },
+                    builder: (_) => const SizedBox(height: 160),
+                  ),
+                  child: const SizedBox(width: 48, height: 48),
+                ),
+              ),
+            );
+          },
+        ),
+      ));
+
+      await tester.tap(find.byKey(const Key('foldable-morph-trigger')));
+      await tester.pumpAndSettle();
+
+      // Opened with morph in the right sub-screen (400..800) with 8 pt margin.
+      expect(
+        tester.getRect(find.byType(GlassModalSheetScaffold)).left,
+        closeTo(400, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheetScaffold)).width,
+        closeTo(400, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheet)).left,
+        closeTo(408, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheet)).width,
+        closeTo(384, 1),
+      );
+
+      // Unfold flat while sheet is open -> sheet expands to full width.
+      tester.view.displayFeatures = const [];
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byType(GlassModalSheetScaffold)).left,
+        closeTo(0, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheetScaffold)).width,
+        closeTo(800, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheet)).left,
+        closeTo(8, 1),
+      );
+      expect(
+        tester.getRect(find.byType(GlassModalSheet)).width,
+        closeTo(784, 1),
+      );
+
+      // Dismiss -> morphs cleanly back to the trigger without error.
+      Navigator.of(hostContext).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(GlassModalSheet), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
+}
+
+class _MountCounterBody extends StatefulWidget {
+  const _MountCounterBody({required this.onInit});
+  final VoidCallback onInit;
+
+  @override
+  State<_MountCounterBody> createState() => _MountCounterBodyState();
+}
+
+class _MountCounterBodyState extends State<_MountCounterBody> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox(height: 120);
 }
