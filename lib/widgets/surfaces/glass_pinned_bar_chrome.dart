@@ -16,6 +16,7 @@ import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_vertical_bar.dart';
 import 'shared/glass_nav_pinned_host.dart'
     show
+        barBackIconFor,
         barIconSizeFor,
         fitGlassNavStripGroups,
         GlassNavBarGroup,
@@ -544,7 +545,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
       return SizedBox(width: size, height: size);
     }
     return GlassButton(
-      icon: const Icon(CupertinoIcons.back),
+      icon: barBackIconFor(axis),
       width: size,
       height: size,
       iconSize: barIconSizeFor(axis),

@@ -62,6 +62,17 @@ abstract final class GlassNavPinnedMetrics {
   /// symbols.
   static const double iconSize = 26.0;
 
+  /// Icon size of the automatic back button in a horizontal bar, which draws
+  /// [CupertinoIcons.back] as large as the `UINavigationBar` back chevron.
+  static const double backIconSize = 30.0;
+
+  /// Distance of the automatic back button's chevron from the centre of its
+  /// circle in a horizontal bar: towards the leading edge, and down.
+  ///
+  /// `UINavigationBar` draws its chevron off-centre by the same amount
+  /// (iOS 27.0 and 27.3). Mirrored in a right-to-left layout.
+  static const Offset backIconOffset = Offset(-4.0 / 3.0, 2.0 / 3.0);
+
   /// Horizontal padding on each side of a [GlassBarItem.text] label inside its
   /// capsule in a horizontal bar.
   static const double textHorizontalPadding = kBarItemTextHorizontalPadding;
@@ -630,7 +641,8 @@ class GlassNavPinnedHost extends StatelessWidget {
           [
             for (final side in _BarSide.values)
               ...groupGlassNavBarItems(
-                _itemsFor(context, state, registration, side)
+                _itemsFor(context, state, registration, side,
+                        axis: Axis.vertical)
                     .where((item) => _goesInStrip(item, vertical: true))
                     .toList(),
                 axis: Axis.vertical,
@@ -732,6 +744,32 @@ class GlassNavPinnedHost extends StatelessWidget {
 double barIconSizeFor(Axis axis) => axis == Axis.vertical
     ? GlassVerticalBarMetrics.iconSize
     : GlassNavPinnedMetrics.iconSize;
+
+/// Chevron of the automatic back button in a bar laid out along [axis].
+///
+/// Returns the same instance every time, so two routes' back buttons count as
+/// the same content and the chevron is not cross-faded between them.
+Widget barBackIconFor(Axis axis) => axis == Axis.vertical
+    ? const Icon(CupertinoIcons.back)
+    : const _HorizontalBarBackIcon();
+
+class _HorizontalBarBackIcon extends StatelessWidget {
+  const _HorizontalBarBackIcon();
+
+  @override
+  Widget build(BuildContext context) {
+    const offset = GlassNavPinnedMetrics.backIconOffset;
+    return Transform.translate(
+      offset: Directionality.of(context) == TextDirection.rtl
+          ? Offset(-offset.dx, offset.dy)
+          : offset,
+      child: const Icon(
+        CupertinoIcons.back,
+        size: GlassNavPinnedMetrics.backIconSize,
+      ),
+    );
+  }
+}
 
 /// Whether [item] renders an arbitrary custom child whose horizontal width
 /// must be measured live from its mounted slot rather than from fixed icon
@@ -1926,9 +1964,10 @@ GlassBarIconItem _backItem(
   BuildContext context,
   GlassNavPinnedState state,
   GlassNavBarRegistration registration,
+  Axis axis,
 ) {
   return GlassBarIconItem(
-    icon: const Icon(CupertinoIcons.back),
+    icon: barBackIconFor(axis),
     id: _backItemId,
     label: Localizations.of<CupertinoLocalizations>(
           context,
@@ -1956,12 +1995,13 @@ List<GlassBarItem> _itemsFor(
   BuildContext context,
   GlassNavPinnedState state,
   GlassNavBarRegistration registration,
-  _BarSide side,
-) {
+  _BarSide side, {
+  Axis axis = Axis.horizontal,
+}) {
   if (side == _BarSide.trailing) return registration.actions;
   final leading = registration.leading;
   if (!registration.showsBackButton) return leading;
-  return [_backItem(context, state, registration), ...leading];
+  return [_backItem(context, state, registration, axis), ...leading];
 }
 
 /// Whether [item] belongs in iPhone Duo's strip, or in the row beside the

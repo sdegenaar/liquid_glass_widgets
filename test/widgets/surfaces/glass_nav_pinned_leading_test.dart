@@ -18,12 +18,15 @@ void main() {
   Widget shellApp(
     Widget home, {
     bool enabled = true,
+    TextDirection direction = TextDirection.ltr,
     List<LocalizationsDelegate<dynamic>>? localizationsDelegates,
   }) {
     return CupertinoApp(
       localizationsDelegates: localizationsDelegates,
-      builder: (context, child) =>
-          GlassNavigationShell(enabled: enabled, child: child!),
+      builder: (context, child) => Directionality(
+        textDirection: direction,
+        child: GlassNavigationShell(enabled: enabled, child: child!),
+      ),
       home: home,
     );
   }
@@ -56,6 +59,55 @@ void main() {
       scopesAbove(finder).first;
 
   group('the automatic back button', () {
+    for (final direction in TextDirection.values) {
+      for (final pinned in [true, false]) {
+        testWidgets(
+            'draws the native chevron ${pinned ? 'in the shell' : 'in-route'} '
+            '(${direction.name})', (tester) async {
+          await tester.pumpWidget(shellApp(
+            const _Screen(title: 'Root'),
+            enabled: pinned,
+            direction: direction,
+          ));
+          await settle(tester);
+          await _push(tester, const _Screen(title: 'Detail'));
+          await settle(tester);
+
+          final icon = find.byIcon(CupertinoIcons.back);
+          expect(inHost(icon), pinned ? findsOneWidget : findsNothing);
+          expect(tester.getSize(icon), const Size.square(30));
+
+          // UINavigationBar draws it 1.3pt towards the leading edge and 0.7pt
+          // below the centre of the circle.
+          final button = find.ancestor(
+            of: icon,
+            matching: find.byType(GlassButton),
+          );
+          final offset = tester.getCenter(icon) - tester.getCenter(button);
+          final towardsLeading =
+              direction == TextDirection.rtl ? offset.dx : -offset.dx;
+          expect(towardsLeading, closeTo(4 / 3, 0.01));
+          expect(offset.dy, closeTo(2 / 3, 0.01));
+        });
+      }
+    }
+
+    testWidgets('keeps one chevron between two routes that both show it',
+        (tester) async {
+      await tester.pumpWidget(shellApp(const _Screen(title: 'Root')));
+      await settle(tester);
+      await _push(tester, const _Screen(title: 'Detail'));
+      await settle(tester);
+      await _push(tester, const _Screen(title: 'Deeper'));
+
+      // A cross-fade would draw the outgoing and the incoming one together.
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(inHost(find.byIcon(CupertinoIcons.back)), findsOneWidget);
+      }
+      await settle(tester);
+    });
+
     testWidgets('a back-only cluster is still the 44pt circle', (tester) async {
       await tester.pumpWidget(shellApp(const _Screen(title: 'Root')));
       await settle(tester);
