@@ -182,6 +182,15 @@ import '../../src/widgets/interactive/segmented_control_internal.dart';
 /// )
 /// ```
 class GlassSegmentedControl extends StatefulWidget {
+  /// Sentinel value for [selectedIndex] indicating that no segment is
+  /// currently selected.
+  ///
+  /// Passing `selectedIndex: GlassSegmentedControl.noSelection` (`-1`) renders
+  /// the capsule track with all segments in their unselected style and no
+  /// active selection pill. Tapping any enabled segment — including index `0` —
+  /// invokes [onSegmentSelected] with that segment's index.
+  static const int noSelection = -1;
+
   /// Creates a fixed-extent glass segmented control (iOS UISegmentedControl).
   ///
   /// All segments are equal-width. For a scrollable variant that mimics
@@ -240,8 +249,9 @@ class GlassSegmentedControl extends StatefulWidget {
           'For 6+ items use GlassSegmentedControl.scrollable().',
         ),
         assert(
-          selectedIndex >= 0 && selectedIndex < segments.length,
-          'selectedIndex must be within bounds of segments list',
+          selectedIndex >= noSelection && selectedIndex < segments.length,
+          'selectedIndex must be GlassSegmentedControl.noSelection (-1) or '
+          'within bounds of segments list',
         );
 
   /// Creates a scrollable glass segmented control that 100% mimics
@@ -309,8 +319,9 @@ class GlassSegmentedControl extends StatefulWidget {
         assert(segments.length >= 1,
             'GlassSegmentedControl.scrollable requires at least 1 segment'),
         assert(
-          selectedIndex >= 0 && selectedIndex < segments.length,
-          'selectedIndex must be within bounds of segments list',
+          selectedIndex >= noSelection && selectedIndex < segments.length,
+          'selectedIndex must be GlassSegmentedControl.noSelection (-1) or '
+          'within bounds of segments list',
         );
 
   // ===========================================================================
@@ -333,9 +344,10 @@ class GlassSegmentedControl extends StatefulWidget {
   /// [GlassTabBar]`(isScrollable: true)` from the original API.
   final bool isScrollable;
 
-  /// Index of the currently selected segment.
+  /// Index of the currently selected segment, or [noSelection] (`-1`) when no
+  /// segment is selected.
   ///
-  /// Must be between 0 and segments.length - 1.
+  /// Must be [noSelection] (`-1`) or between `0` and `segments.length - 1`.
   final int selectedIndex;
 
   /// Called when a segment is selected.
