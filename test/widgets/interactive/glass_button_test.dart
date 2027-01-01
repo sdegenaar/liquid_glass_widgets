@@ -1073,6 +1073,67 @@ void main() {
       });
     }
 
+    for (final quality in GlassQuality.values) {
+      for (final brightness in Brightness.values) {
+        testWidgets(
+            'platformViewBackdrop prominent tinted button (${quality.name} '
+            '${brightness.name}) adds no fallback darkening overlay (#742)',
+            (tester) async {
+          await tester.pumpWidget(
+            host(
+              GlassButton.custom(
+                style: GlassButtonStyle.prominent,
+                tintColor: const Color(0xFFFFC107),
+                platformViewBackdrop: true,
+                quality: quality,
+                onTap: () {},
+                child: const Text('Order'),
+              ),
+              brightness: brightness,
+            ),
+          );
+
+          final gesture = await pressAndHold(tester);
+          final glass = tester.widget<AdaptiveGlass>(
+            find.descendant(
+              of: find.byType(GlassButton),
+              matching: find.byType(AdaptiveGlass),
+            ),
+          );
+          expect(glass.glowIntensity, 0.0);
+          await gesture.up();
+          await tester.pumpAndSettle();
+        });
+      }
+    }
+
+    testWidgets(
+        'neutral platformViewBackdrop button in minimal light mode adds no '
+        'fallback darkening overlay (#742)', (tester) async {
+      await tester.pumpWidget(
+        host(
+          GlassButton(
+            icon: const Icon(Icons.star),
+            platformViewBackdrop: true,
+            quality: GlassQuality.minimal,
+            onTap: () {},
+          ),
+          brightness: Brightness.light,
+        ),
+      );
+
+      final gesture = await pressAndHold(tester);
+      final glass = tester.widget<AdaptiveGlass>(
+        find.descendant(
+          of: find.byType(GlassButton),
+          matching: find.byType(AdaptiveGlass),
+        ),
+      );
+      expect(glass.glowIntensity, 0.0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('a solid button keeps the softer dark-mode light',
         (tester) async {
       await tester.pumpWidget(

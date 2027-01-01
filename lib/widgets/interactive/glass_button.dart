@@ -1376,14 +1376,19 @@ class _GlassButtonState extends State<GlassButton>
 
           // The ambient base light and GlassGlow already are the whole pressed
           // highlight. The shaders' additive glow on top of them washes the
-          // surface and its rim out to white, so only the light-mode frosted
-          // fallback, which darkens instead, takes the intensity.
+          // surface and its rim out to white, and over a platform view or on
+          // tinted/prominent buttons the frosted fallback's black overlay
+          // darkens the edges on top of GlassGlow (#742). Only neutral
+          // light-mode GlassQuality.minimal buttons take the darkening pass.
           return AdaptiveGlass(
             shape: widget.shape,
             settings: baseSettings, // Preserve user's saturation setting!
             quality: effectiveQuality,
             useOwnLayer: effectiveUseOwnLayer,
-            glowIntensity: effectiveQuality == GlassQuality.minimal && !isDark
+            glowIntensity: effectiveQuality == GlassQuality.minimal &&
+                    !isDark &&
+                    !widget.platformViewBackdrop &&
+                    activeGlassTint == null
                 ? _saturationAnimation.value
                 : 0.0,
             // isStationary: true → pass isInteractive:false so _FrostedFallback
