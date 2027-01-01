@@ -161,6 +161,10 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
   /// Whether [ScrollTouchDelayRecognizer] has claimed the current touch.
   bool _isHeld = false;
 
+  /// Whether the active hold started on an unselected enabled segment and
+  /// therefore tracks hover-to-select instead of dragging the selected pill.
+  bool _holdTracksSelection = false;
+
   /// Unselected segment under a held touch: dimmed now, selected on release.
   int? _pressedSegment;
 
@@ -180,6 +184,9 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     if (oldWidget.selectedIndex != widget.selectedIndex ||
         oldWidget.segments.length != widget.segments.length) {
       setState(() {
+        _pressedSegment = null;
+        _isHeld = false;
+        _holdTracksSelection = false;
         if (!hasSelection ||
             oldWidget.segments.length != widget.segments.length) {
           _tapDownSelectedIndex = null;
@@ -203,6 +210,7 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       _isDragging = false;
       _pressedSegment = null;
       _isHeld = false;
+      _holdTracksSelection = false;
       _tapDownSelectedIndex = null;
       if (hasSelection) {
         _mainAlign = _computeAlignmentForSegment(widget.selectedIndex);
@@ -246,14 +254,18 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     );
   }
 
-  /// The segment a held touch would select if released at [globalPosition].
-  int? _selectableSegmentAt(Offset globalPosition) {
-    final box = context.findRenderObject()! as RenderBox;
+  /// The segment index under [globalPosition] within [_kReleaseReach], or
+  /// `null` if the control is disabled, unlaid out, or out of reach.
+  int? _segmentIndexAt(Offset globalPosition) {
+    final box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return null;
     final position = box.globalToLocal(globalPosition);
     final reach = (Offset.zero & box.size).inflate(_kReleaseReach);
     if (!widget.enabled || !reach.contains(position)) return null;
 
     final isHorizontal = widget.direction == Axis.horizontal;
+    final extent = isHorizontal ? box.size.width : box.size.height;
+    if (extent <= 0) return null;
     var fraction = isHorizontal
         ? position.dx / box.size.width
         : position.dy / box.size.height;
@@ -261,7 +273,13 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       fraction = 1 - fraction;
     }
     final count = widget.segments.length;
-    final index = (fraction * count).floor().clamp(0, count - 1);
+    return (fraction * count).floor().clamp(0, count - 1);
+  }
+
+  /// The segment a held touch would select if released at [globalPosition].
+  int? _selectableSegmentAt(Offset globalPosition) {
+    final index = _segmentIndexAt(globalPosition);
+    if (index == null) return null;
     final canSelect =
         index != widget.selectedIndex && widget.segments[index].enabled;
     return canSelect ? index : null;
@@ -287,18 +305,27 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
       });
     }
     _isHeld = false;
+    _holdTracksSelection = false;
   }
 
   void _onHoldStart(LongPressStartDetails details) {
     _isHeld = true;
+    final index = _segmentIndexAt(details.globalPosition);
+    final holdingSelected = _hasSelection && index == widget.selectedIndex;
+    final pressedSegment =
+        !holdingSelected && index != null && widget.segments[index].enabled
+            ? index
+            : null;
+    _holdTracksSelection = pressedSegment != null;
     setState(() {
-      _pressedSegment = _selectableSegmentAt(details.globalPosition);
-      _isDown = _pressedSegment == null;
+      _pressedSegment = pressedSegment;
+      _isDown = holdingSelected;
     });
   }
 
   void _onHoldMoveUpdate(LongPressMoveUpdateDetails details) {
-    if (!_isDown) {
+    if (!_hasSelection || !_isDown) {
+      if (!_holdTracksSelection) return;
       // The touch began on an unselected segment, so the pill stays put.
       final segment = _selectableSegmentAt(details.globalPosition);
       if (segment != _pressedSegment) setState(() => _pressedSegment = segment);
@@ -315,9 +342,13 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
 
   void _onHoldEnd(LongPressEndDetails details) {
     _isHeld = false;
+    final wasTrackingSelection = _holdTracksSelection;
+    _holdTracksSelection = false;
     if (_isDragging) _onDragEnd(DragEndDetails(velocity: details.velocity));
-    if (_pressedSegment == null) return;
-    setState(() => _pressedSegment = null);
+    if (_pressedSegment != null) {
+      setState(() => _pressedSegment = null);
+    }
+    if (!wasTrackingSelection) return;
     final segment = _selectableSegmentAt(details.globalPosition);
     if (segment != null) _onSegmentTap(segment);
   }

@@ -268,6 +268,98 @@ void main() {
       await tester.pumpAndSettle();
       await expectImmediateLift(PointerDeviceKind.touch);
     });
+
+    testWidgets(
+        'holding a disabled segment in a scroll view does not lift or drag '
+        'the selected pill', (tester) async {
+      var selected = 0;
+      await tester.pumpWidget(page(
+        StatefulBuilder(
+          builder: (context, setState) => SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: const [
+                GlassSegment(label: 'One'),
+                GlassSegment(label: 'Two', enabled: false),
+                GlassSegment(label: 'Three'),
+              ],
+              selectedIndex: selected,
+              onSegmentSelected: (index) {
+                reported.add(index);
+                setState(() => selected = index);
+              },
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.text('Two').first));
+      await tester.pump(_rest);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(lift(tester), 0);
+      expect(labelOpacity(tester, 'Two'), 1);
+
+      // Dragging from a held disabled segment must not pull the selected pill
+      // onto segment Three.
+      await gesture.moveTo(tester.getCenter(find.text('Three').first));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(lift(tester), 0);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(reported, isEmpty);
+      expect(selected, 0);
+    });
+
+    testWidgets(
+        'holding in noSelection state dims and selects enabled segments while '
+        'ignoring disabled ones', (tester) async {
+      var selected = GlassSegmentedControl.noSelection;
+      await tester.pumpWidget(page(
+        StatefulBuilder(
+          builder: (context, setState) => SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: const [
+                GlassSegment(label: 'One'),
+                GlassSegment(label: 'Two', enabled: false),
+                GlassSegment(label: 'Three'),
+              ],
+              selectedIndex: selected,
+              onSegmentSelected: (index) {
+                reported.add(index);
+                setState(() => selected = index);
+              },
+            ),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      // Holding a disabled segment while unselected is a no-op.
+      final disabledHold =
+          await tester.startGesture(tester.getCenter(find.text('Two').first));
+      await tester.pump(_rest);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(labelOpacity(tester, 'Two'), 1);
+      await disabledHold.up();
+      await tester.pumpAndSettle();
+      expect(reported, isEmpty);
+      expect(selected, GlassSegmentedControl.noSelection);
+
+      // Holding an enabled segment while unselected dims it and selects on
+      // release.
+      final enabledHold =
+          await tester.startGesture(tester.getCenter(find.text('Three').first));
+      await tester.pump(_rest);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(labelOpacity(tester, 'Three'), lessThan(1));
+      await enabledHold.up();
+      await tester.pumpAndSettle();
+      expect(reported, [2]);
+      expect(selected, 2);
+    });
   });
 
   group('GlassPullDownButton in a scroll view', () {

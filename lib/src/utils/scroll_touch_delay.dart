@@ -15,7 +15,10 @@ bool delaysTouchForScroll(BuildContext context, PointerDownEvent event) {
   while (scrollable != null) {
     final position = scrollable.position;
     final behavior = scrollable.widget.scrollBehavior ??
-        ScrollConfiguration.of(scrollable.context);
+        scrollable.context
+            .getInheritedWidgetOfExactType<ScrollConfiguration>()
+            ?.behavior ??
+        const ScrollBehavior();
     if (behavior.dragDevices.contains(event.kind) &&
         position.hasContentDimensions &&
         position.hasPixels &&

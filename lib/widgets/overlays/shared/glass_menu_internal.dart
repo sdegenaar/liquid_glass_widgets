@@ -695,17 +695,17 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   void _handleTriggerPointerDown(PointerDownEvent event) {
     if (!widget.enableContinuousSwipe) return;
-    _delayedPointerId = null;
 
     if (_overlayController.isShowing &&
         !_morphController.isClosing &&
         _morphController.value > 0.1) {
+      _delayedPointerId = null;
       _closeMenu();
       return;
     }
 
     if (delaysTouchForScroll(context, event)) {
-      _delayedPointerId = event.pointer;
+      _delayedPointerId ??= event.pointer;
       return;
     }
 
@@ -809,6 +809,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void _handleTriggerPointerUp(PointerUpEvent event) {
     if (!mounted) return;
     if (!widget.enableContinuousSwipe) return;
+    if (event.pointer == _delayedPointerId) {
+      _delayedPointerId = null;
+    }
     if (event.pointer != _swipePointerId) return;
 
     if (widget.enableInteractionGlow) {
@@ -855,6 +858,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   void _handleTriggerPointerCancel(PointerCancelEvent event) {
     if (!mounted) return;
     if (!widget.enableContinuousSwipe) return;
+    if (event.pointer == _delayedPointerId) {
+      _delayedPointerId = null;
+    }
     if (event.pointer != _swipePointerId) return;
 
     if (widget.enableInteractionGlow) {
