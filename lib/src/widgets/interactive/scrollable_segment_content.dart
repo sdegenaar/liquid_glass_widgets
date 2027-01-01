@@ -966,7 +966,11 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
     });
 
     if (canSelect && targetTabIndex != widget.selectedIndex) {
-      widget.onTabSelected(targetTabIndex);
+      try {
+        widget.onTabSelected(targetTabIndex);
+      } finally {
+        _reconcileWithHost(targetTabIndex);
+      }
     } else if (widget.isScrollable &&
         resolvedIndex >= 0 &&
         resolvedIndex < _tabOffsets.length &&
@@ -975,6 +979,32 @@ class ScrollableSegmentContentState extends State<ScrollableSegmentContent>
       _indOffsetSpring.setValue(_tabOffsets[resolvedIndex]);
       _indWidthSpring.animateTo(_tabWidths[resolvedIndex]);
     }
+  }
+
+  /// Settles the indicator back onto the host's [widget.selectedIndex] when
+  /// the host declines a dragged selection, matching
+  /// [TabDragGestureMixin.reconcileWithHost].
+  void _reconcileWithHost(int target) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _isDragging ||
+          _isDraggingIndicator ||
+          _morphing ||
+          _morphSettling ||
+          widget.selectedIndex == target) {
+        return;
+      }
+      final selIdx = widget.selectedIndex;
+      if (selIdx < 0 || selIdx >= widget.tabs.length) return;
+      if (!widget.isScrollable) {
+        final expected = _computeXAlignmentForTab(selIdx);
+        if (_xAlign == expected) return;
+        setState(() => _xAlign = expected);
+      } else if (selIdx < _tabOffsets.length && selIdx < _tabWidths.length) {
+        _indOffsetSpring.setValue(_tabOffsets[selIdx]);
+        _indWidthSpring.animateTo(_tabWidths[selIdx]);
+      }
+    });
   }
 
   void _handleDragCancel() {

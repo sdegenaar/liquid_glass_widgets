@@ -2482,4 +2482,252 @@ void main() {
       }
     });
   });
+
+  group('Declined drag reconciliation', () {
+    testWidgets(
+        'GlassSegmentedControl settles indicator and lens back to selectedIndex when host declines horizontal drag',
+        (tester) async {
+      final reported = <int>[];
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: const [
+                GlassSegment(label: '7d'),
+                GlassSegment(label: '30d'),
+                GlassSegment(label: '90d'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: reported.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(find.byType(GlassSegmentedControl));
+      final gesture =
+          await tester.startGesture(Offset(rect.left + 40, rect.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(22, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(reported, [2]);
+      final indicator = tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+      expect(
+        indicator.alignment.resolve(TextDirection.ltr).x,
+        closeTo(-1.0, 0.01),
+        reason: 'Indicator must spring back to selectedIndex (0) when declined',
+      );
+      expect(
+        indicator.thickness,
+        closeTo(0.0, 0.01),
+        reason: 'Glass bloom lens must deflate back to rest once settled',
+      );
+    });
+
+    testWidgets(
+        'GlassSegmentedControl settles indicator and lens back when host declines drag cancel',
+        (tester) async {
+      final reported = <int>[];
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: GlassSegmentedControl(
+              segments: const [
+                GlassSegment(label: '7d'),
+                GlassSegment(label: '30d'),
+                GlassSegment(label: '90d'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: reported.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(find.byType(GlassSegmentedControl));
+      final gesture =
+          await tester.startGesture(Offset(rect.left + 40, rect.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(22, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.cancel();
+      await tester.pumpAndSettle();
+
+      expect(reported, [2]);
+      final indicator = tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+      expect(
+        indicator.alignment.resolve(TextDirection.ltr).x,
+        closeTo(-1.0, 0.01),
+      );
+      expect(indicator.thickness, closeTo(0.0, 0.01));
+    });
+
+    testWidgets(
+        'GlassSegmentedControl settles indicator back in RTL when host declines horizontal drag',
+        (tester) async {
+      final reported = <int>[];
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: Directionality(
+            textDirection: TextDirection.rtl,
+            child: SizedBox(
+              width: 300,
+              child: GlassSegmentedControl(
+                segments: const [
+                  GlassSegment(label: '7d'),
+                  GlassSegment(label: '30d'),
+                  GlassSegment(label: '90d'),
+                ],
+                selectedIndex: 0,
+                onSegmentSelected: reported.add,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // In RTL, segment 0 is on the right edge; drag leftward toward segment 2.
+      final rect = tester.getRect(find.byType(GlassSegmentedControl));
+      final gesture =
+          await tester.startGesture(Offset(rect.right - 40, rect.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(-22, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(reported, [2]);
+      final indicator = tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+      // AlignmentDirectional(-1.0, 0) resolves to +1.0 physically in RTL.
+      expect(
+        indicator.alignment.resolve(TextDirection.rtl).x,
+        closeTo(1.0, 0.01),
+      );
+      expect(indicator.thickness, closeTo(0.0, 0.01));
+    });
+
+    testWidgets(
+        'GlassSegmentedControl settles indicator back when host accepts drag normally',
+        (tester) async {
+      var selected = 0;
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: StatefulBuilder(
+              builder: (context, setState) => GlassSegmentedControl(
+                segments: const [
+                  GlassSegment(label: '7d'),
+                  GlassSegment(label: '30d'),
+                  GlassSegment(label: '90d'),
+                ],
+                selectedIndex: selected,
+                onSegmentSelected: (i) => setState(() => selected = i),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final rect = tester.getRect(find.byType(GlassSegmentedControl));
+      final gesture =
+          await tester.startGesture(Offset(rect.left + 40, rect.center.dy));
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(22, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(selected, 2);
+      final indicator = tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+      expect(
+        indicator.alignment.resolve(TextDirection.ltr).x,
+        closeTo(1.0, 0.01),
+      );
+      expect(indicator.thickness, closeTo(0.0, 0.01));
+    });
+
+    testWidgets(
+        'GlassSegmentedControl.scrollable settles indicator and lens back when host declines drag',
+        (tester) async {
+      final reported = <int>[];
+
+      await tester.pumpWidget(
+        createTestApp(
+          child: SizedBox(
+            width: 300,
+            child: GlassSegmentedControl.scrollable(
+              quality: GlassQuality.standard,
+              segments: const [
+                GlassSegment(label: 'Short'),
+                GlassSegment(label: 'Medium'),
+                GlassSegment(label: 'Premium'),
+              ],
+              selectedIndex: 0,
+              onSegmentSelected: reported.add,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      AnimatedGlassIndicator readIndicator() => tester
+          .widgetList<AnimatedGlassIndicator>(
+              find.byType(AnimatedGlassIndicator))
+          .first;
+
+      final initialOffset = readIndicator().exactOffset!;
+      final initialWidth = readIndicator().exactWidth!;
+
+      final firstCenter = tester.getCenter(find.text('Short'));
+      final gesture = await tester.startGesture(firstCenter);
+      await tester.pump(const Duration(milliseconds: 50));
+      for (var i = 0; i < 10; i++) {
+        await gesture.moveBy(const Offset(18, 0));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(reported, isNotEmpty);
+      expect(reported.last, greaterThan(0));
+      final settled = readIndicator();
+      expect(settled.exactOffset!, closeTo(initialOffset, 1.0));
+      expect(settled.exactWidth!, closeTo(initialWidth, 1.0));
+      expect(settled.thickness, closeTo(0.0, 0.01));
+    });
+  });
 }

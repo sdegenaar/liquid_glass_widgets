@@ -162,6 +162,22 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     }
   }
 
+  /// Settles the indicator back onto the host's [widget.selectedIndex] when
+  /// the host declines a dragged selection (e.g. a paywall-gated or locked
+  /// segment), matching [TabDragGestureMixin.reconcileWithHost].
+  void _reconcileWithHost(int target) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _isDragging || widget.selectedIndex == target) return;
+      if (widget.selectedIndex < 0 ||
+          widget.selectedIndex >= widget.segments.length) {
+        return;
+      }
+      final expected = _computeAlignmentForSegment(widget.selectedIndex);
+      if (_mainAlign == expected) return;
+      setState(() => _mainAlign = expected);
+    });
+  }
+
   // ── Coordinate helpers ────────────────────────────────────────────────────
 
   /// Converts a segment index to main-axis alignment (-1 to 1).
@@ -233,7 +249,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
     });
 
     if (canSelect && targetSegmentIndex != widget.selectedIndex) {
-      widget.onSegmentSelected(targetSegmentIndex);
+      try {
+        widget.onSegmentSelected(targetSegmentIndex);
+      } finally {
+        _reconcileWithHost(targetSegmentIndex);
+      }
     }
   }
 
@@ -256,7 +276,11 @@ class SegmentedControlContentState extends State<SegmentedControlContent> {
         _mainAlign = _computeAlignmentForSegment(resolvedIndex);
       });
       if (canSelect && targetSegmentIndex != widget.selectedIndex) {
-        widget.onSegmentSelected(targetSegmentIndex);
+        try {
+          widget.onSegmentSelected(targetSegmentIndex);
+        } finally {
+          _reconcileWithHost(targetSegmentIndex);
+        }
       }
     } else {
       setState(() {
