@@ -7,7 +7,7 @@ This document is for AI agents interacting with the **`liquid_glass_widgets` rep
 | Your goal | Read |
 | :--- | :--- |
 | Contribute to this repo (fix bugs, add widgets, modify shaders) | This file |
-| Build a Flutter app that *uses* this package | **[skills/liquid-glass-widgets/SKILL.md](skills/liquid-glass-widgets/SKILL.md)** |
+| Build a Flutter app that *uses* this package | **[skills/liquid-glass-widgets-usage/SKILL.md](skills/liquid-glass-widgets-usage/SKILL.md)** |
 
 ---
 
@@ -64,7 +64,7 @@ When modifying fragment shaders in `shaders/`:
 
 All widget rules, component API patterns, app setup lifecycle, and anti-hallucination checklists live in the canonical consumer skill:
 
-> 👉 **[skills/liquid-glass-widgets/SKILL.md](skills/liquid-glass-widgets/SKILL.md)**
+> 👉 **[skills/liquid-glass-widgets-usage/SKILL.md](skills/liquid-glass-widgets-usage/SKILL.md)**
 
 Read that file before generating or reviewing any Flutter UI code that uses this package.
 

@@ -85,7 +85,7 @@
 - **65+ drop-in Cupertino widgets, zero boilerplate.** Shaders compile lazily on first mount and upgrade in place with zero subtree remounts. Drop widgets straight into any `CupertinoApp` or `MaterialApp`.
 - **120 Hz ProMotion & `67 KB` Metal shaders.** Measured on physical iPhone 16 Pro at **~2.0 ms** raster (`0` missed frames) on `GlassScaffold` chrome and **2.5–2.7 ms** on hoisted scrolling glass lists — while resting switches, sliders, and segmented controls mount **0 active shaders**.
 - **True 6-platform support & real Flutter compositing.** Full Impeller `premium` glass on iOS, Android, and macOS; lightweight `standard` shader on Web (CanvasKit/Wasm), Windows, and Linux; shader-free `minimal` and opaque `GlassSurfaceStyle.solid` cards — and glass works cleanly inside `Opacity`, `ShaderMask`, and over `PlatformView`s.
-- **Accessibility, keyboard, RTL & AI skill included.** Honours Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with ≥ 44 pt touch targets, VoiceOver/TalkBack roles, full keyboard traversal, RTL mirroring, and an official [`SKILL.md`](skills/liquid-glass-widgets/SKILL.md).
+- **Accessibility, keyboard, RTL & AI skill included.** Honours Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with ≥ 44 pt touch targets, VoiceOver/TalkBack roles, full keyboard traversal, RTL mirroring, and an official [`SKILL.md`](skills/liquid-glass-widgets-usage/SKILL.md).
 
 ---
 
@@ -552,14 +552,18 @@ Measured on physical **iPhone 16 Pro** (`iOS 27`, 120 Hz ProMotion, Flutter prof
 
 Building with **Antigravity**, **Cursor**, **Claude Code**, or **GitHub Copilot**? Install the official skill so your assistant generates idiomatic, zero-hallucination `liquid_glass_widgets` code:
 
+- **Dart Skills CLI (recommended):**
+  ```bash
+  dart run skills@ get
+  ```
 - **Antigravity / Gemini CLI:**
   ```bash
-  mkdir -p .agents/skills/liquid-glass-widgets
-  curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets/SKILL.md \
-    -o .agents/skills/liquid-glass-widgets/SKILL.md
+  mkdir -p .agents/skills/liquid-glass-widgets-usage
+  curl -sSL https://raw.githubusercontent.com/sdegenaar/liquid_glass_widgets/main/skills/liquid-glass-widgets-usage/SKILL.md \
+    -o .agents/skills/liquid-glass-widgets-usage/SKILL.md
   ```
-- **Claude Code:** Save [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.claude/skills/liquid-glass-widgets/SKILL.md`.
-- **Cursor:** Copy [`skills/liquid-glass-widgets/SKILL.md`](skills/liquid-glass-widgets/SKILL.md) to `.cursor/rules/liquid-glass.mdc`.
+- **Claude Code:** Save [`skills/liquid-glass-widgets-usage/SKILL.md`](skills/liquid-glass-widgets-usage/SKILL.md) to `.claude/skills/liquid-glass-widgets-usage/SKILL.md`.
+- **Cursor:** Copy [`skills/liquid-glass-widgets-usage/SKILL.md`](skills/liquid-glass-widgets-usage/SKILL.md) to `.cursor/rules/liquid-glass.mdc`.
 - **Other IDEs:** See [`skills/README.md`](skills/README.md).
 
 ---
