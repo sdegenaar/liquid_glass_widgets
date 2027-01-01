@@ -8,6 +8,7 @@ import '../../theme/glass_theme_data.dart';
 import '../../types/glass_quality.dart';
 import '../../utils/glass_performance_monitor.dart';
 import 'glass_isolation_scope.dart';
+import 'glass_window_activity_scope.dart';
 import 'inherited_liquid_glass.dart';
 
 /// An adaptive liquid glass layer that provides a glass background with proper
@@ -119,7 +120,12 @@ class _AdaptiveLiquidGlassLayerState extends State<AdaptiveLiquidGlassLayer> {
     const baseSettings = LiquidGlassSettings();
     final themeOverride = themeData.settingsFor(context);
     final withTheme = themeOverride?.applyTo(baseSettings) ?? baseSettings;
-    final effectiveSettings = widget.settings ?? withTheme;
+    final rawSettings = widget.settings ?? withTheme;
+    final bool appearsActive =
+        GlassWindowActivityScope.appearsActiveOf(context);
+    final effectiveSettings = appearsActive
+        ? rawSettings
+        : GlassWindowActivityScope.attenuateSettings(rawSettings);
     final effectiveQuality = widget.quality ??
         themeData.qualityFor(context) ??
         GlassQuality.standard;
@@ -155,6 +161,7 @@ class _AdaptiveLiquidGlassLayerState extends State<AdaptiveLiquidGlassLayer> {
           isBlurProvidedByAncestor: false,
           hasExplicitSettings: widget.settings != null,
           hasExplicitQuality: widget.quality != null,
+          isWindowAttenuated: !appearsActive,
           child: KeyedSubtree(key: _contentKey, child: widget.child),
         ),
       );
@@ -185,6 +192,7 @@ class _AdaptiveLiquidGlassLayerState extends State<AdaptiveLiquidGlassLayer> {
             false, // Root never provides the blur; containers do.
         hasExplicitSettings: widget.settings != null,
         hasExplicitQuality: widget.quality != null,
+        isWindowAttenuated: !appearsActive,
         child: useFullRenderer
             ? LiquidGlassBlendGroup(
                 blend: widget.blendAmount,

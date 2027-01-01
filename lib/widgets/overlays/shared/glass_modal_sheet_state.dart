@@ -87,6 +87,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// inherited lookup is worth.
   Size _layoutSize = Size.zero;
 
+  TextDirection _textDirection = TextDirection.ltr;
+
   /// The sheet's layout pixels per pointer pixel along a drag: 1 unless an
   /// ancestor scales the sheet. Pointer positions arrive in the window's
   /// pixels and the sheet's position is a fraction of [_layoutSize]; this is
@@ -168,10 +170,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final prevLayoutSize = _layoutSize;
+    final prevVerticalBar = _verticalBar;
     _layoutSize = MediaQuery.sizeOf(context);
+    _textDirection = Directionality.of(context);
     _verticalBar = GlassVerticalBar.maybeOf(context);
     final stripFullSize = GlassModalSheet._stripFullSize(context);
-    if (stripFullSize != _stripFullSize) {
+    final geometryChanged = stripFullSize != _stripFullSize ||
+        prevLayoutSize != _layoutSize ||
+        prevVerticalBar != _verticalBar;
+    if (geometryChanged) {
       _stripFullSize = stripFullSize;
       _measuredGeometry = _buildGeometry();
       if (_measuredGeometry.fitsContent) _scheduleFitSettle();
@@ -224,10 +231,12 @@ class _GlassModalSheetState extends State<GlassModalSheet>
 
     _updateFill();
 
-    // Hot Reload reaction: if dimensions changed, force position recalculation
+    // Hot Reload / sizing reaction: if dimensions changed, force position recalculation
     if (oldGeometry.halfSize != _geometry.halfSize ||
         oldGeometry.fullSize != _geometry.fullSize ||
         oldGeometry.fitsContent != _geometry.fitsContent ||
+        widget.sizing != oldWidget.sizing ||
+        widget.placement != oldWidget.placement ||
         (_geometry.fitsContent &&
             oldGeometry.contentHeight != _geometry.contentHeight)) {
       if (_geometry.fitsContent) {
@@ -314,21 +323,60 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     }
   }
 
-  SheetGeometry _buildGeometry({double? fittedHeight}) => SheetGeometry(
-        mode: widget.mode,
-        halfSize: widget.halfSize,
-        fullSize: widget.fullSize ?? _stripFullSize,
-        peekSize: widget.peekSize,
-        enablePeek: SheetGeometry.resolvePeek(
-          detents: widget.detents,
-          mode: widget.mode,
-        ),
-        enableHalf: SheetGeometry.resolveHalf(detents: widget.detents),
-        enableFull: SheetGeometry.resolveFull(detents: widget.detents),
-        dismissible: widget.dismissible,
-        fitsContent: _fitsContent,
-        contentHeight: fittedHeight ?? _fittedContentHeight,
+  bool get _hasBottomOnlyDetents =>
+      widget.detents.contains(GlassSheetDetent.medium) ||
+      widget.detents.contains(GlassSheetDetent.small);
+
+  _SheetSizingLayout _resolveCurrentSizing({
+    Size? screenSize,
+    TextDirection? textDirection,
+  }) =>
+      _resolveSheetSizing(
+        sizing: widget.sizing,
+        screenSize: screenSize ?? _layoutSize,
+        placement: widget.placement,
+        textDirection: textDirection ?? _textDirection,
+        hasVerticalBar: _verticalBar != null,
+        isDismissibleMode: widget.mode == GlassSheetMode.dismissible,
+        hasBottomOnlyDetents: _hasBottomOnlyDetents,
+        measuredWidth: _fitted.measuredContentWidth,
+        measuredHeight: _fitted.measuredContentHeight,
+        minHeightFloor: widget.showDragIndicator ? _kHandleZoneHeight : 0.0,
       );
+
+  SheetGeometry _buildGeometry({double? fittedHeight}) {
+    final sizingLayout = _resolveCurrentSizing();
+    double? resolvedFullSize = widget.fullSize ?? _stripFullSize;
+    if (sizingLayout.isFloatingCard) {
+      if (_fitsContent) {
+        // Upper bound for a centred fitted card: screen height minus the top
+        // regular margin (32 pt), so even a max-height centred card isn't
+        // clamped by the default 90 pt full-sheet top inset.
+        resolvedFullSize = math.max(
+          0.0,
+          _layoutSize.height - GlassSheetSizing.regularMargin,
+        );
+      } else if (sizingLayout.floatingCardHeight != null) {
+        resolvedFullSize =
+            sizingLayout.floatingBottom + sizingLayout.floatingCardHeight!;
+      }
+    }
+    return SheetGeometry(
+      mode: widget.mode,
+      halfSize: widget.halfSize,
+      fullSize: resolvedFullSize,
+      peekSize: widget.peekSize,
+      enablePeek: SheetGeometry.resolvePeek(
+        detents: widget.detents,
+        mode: widget.mode,
+      ),
+      enableHalf: SheetGeometry.resolveHalf(detents: widget.detents),
+      enableFull: SheetGeometry.resolveFull(detents: widget.detents),
+      dismissible: widget.dismissible,
+      fitsContent: _fitsContent,
+      contentHeight: fittedHeight ?? _fittedContentHeightFor(sizingLayout),
+    );
+  }
 
   /// Whether the sheet fits its content. Any other set that holds
   /// [GlassSheetDetent.fitted] asserts, and sizes as if that detent were
@@ -355,33 +403,42 @@ class _GlassModalSheetState extends State<GlassModalSheet>
   /// The height of the fitted detent: the content's, but never less
   /// than the drag handle's touch zone while the handle shows, so a sheet
   /// with empty content can still be swiped away. The bottom margin below
-  /// the sheet counts too.
-  double? get _fittedContentHeight {
+  /// the sheet counts too (or the centred bottom offset for a floating card).
+  double? _fittedContentHeightFor(_SheetSizingLayout sizingLayout) {
     final measured = _fitted.measuredContentHeight;
     if (measured == null) return null;
+    if (sizingLayout.isFloatingCard &&
+        sizingLayout.floatingCardHeight != null) {
+      return sizingLayout.floatingBottom + sizingLayout.floatingCardHeight!;
+    }
     final content = widget.showDragIndicator
         ? math.max(measured, _kHandleZoneHeight)
         : measured;
     return content + widget.bottomMargin;
   }
 
-  /// Records the content's natural height from its layout.
+  /// Records the content's natural size from its layout.
   ///
   /// Runs during layout, so it only updates the geometry. The first
   /// measurement lands before the initial snap in [initState]'s post-frame
-  /// callback, which opens the sheet straight at the fitted height; later
+  /// callback, which opens the sheet straight at the fitted size; later
   /// ones move the sheet after the frame.
-  void _onContentMeasured(double height) {
-    final previous = _fitted.measuredContentHeight;
-    if (previous != null && (previous - height).abs() < 0.01) return;
+  void _onContentMeasured(Size size) {
+    final prevH = _fitted.measuredContentHeight;
+    final prevW = _fitted.measuredContentWidth;
+    final heightChanged = prevH == null || (prevH - size.height).abs() >= 0.01;
+    final widthChanged = prevW == null || (prevW - size.width).abs() >= 0.01;
+    if (!heightChanged && !widthChanged) return;
     // The opening morph aims its droplet at the frame the sheet opened with.
     // The sheet keeps that frame until the morph hands off to it.
-    if (previous != null && _fitted.morphOpening) {
+    if (prevH != null && _fitted.morphOpening) {
       _fitted.heldGeometry ??= _measuredGeometry;
     }
-    _fitted.measuredContentHeight = height;
+    _fitted.measuredContentHeight = size.height;
+    _fitted.measuredContentWidth = size.width;
+    if (widthChanged) _fitted.widthDirty = true;
     _measuredGeometry = _buildGeometry();
-    if (previous != null) _scheduleFitSettle();
+    if (prevH != null || widthChanged) _scheduleFitSettle();
   }
 
   void _scheduleFitSettle() => _fitted.scheduleSettle(_settleOnFittedDetent);
@@ -404,6 +461,8 @@ class _GlassModalSheetState extends State<GlassModalSheet>
       }
       _fitted.heldGeometry = null;
     }
+    final widthChanged = _fitted.widthDirty;
+    _fitted.widthDirty = false;
     if (_currentState == GlassSheetState.hidden) return;
     final layoutHeight = _layoutSize.height;
     if (layoutHeight <= 0) return;
@@ -413,8 +472,10 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     if (_currentState == state &&
         !animating &&
         (_animationController.value - target).abs() < 1e-6) {
+      if (widthChanged) setState(() {});
       return;
     }
+    if (widthChanged) setState(() {});
     _snapToState(
       state,
       // Carry the spring's momentum when it is already moving, so a detent
@@ -1068,6 +1129,7 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     required double bottomRadiusFull,
     required double fullPos,
     required GlassStyle style,
+    required _SheetSizingLayout sizingLayout,
   }) {
     // Without a peek detent, dismissal translates the lowest enabled frame.
     // Do not interpolate through disabled half/peek geometry on the way out:
@@ -1224,9 +1286,22 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     }
 
     // ════════════════════════════════════════════════════════════════════════
-    // Peek to Half Morphing
+    // Floating Centred Card (regular-width GlassSheetSizing)
     // ════════════════════════════════════════════════════════════════════════
-    if (pos < halfPos) {
+    if (sizingLayout.isFloatingCard) {
+      final floatingBottom = sizingLayout.floatingBottom;
+      effectiveBottom = floatingBottom;
+      effectiveHeight = targetVisualHeight - floatingBottom;
+      hPad = 0.0;
+      topRadius = lerpDouble(
+          topRadiusFull,
+          topRadiusFull * effectiveInteractionScale,
+          _saturationAnimation.value)!;
+      bottomRadius = lerpDouble(
+          bottomRadiusFull,
+          bottomRadiusFull * effectiveInteractionScale,
+          _saturationAnimation.value)!;
+    } else if (pos < halfPos) {
       final range = halfPos - peekPos;
       final tProgressRaw =
           range > 0.0001 ? ((pos - peekPos) / range).clamp(0.0, 1.0) : 1.0;
@@ -1411,12 +1486,29 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     final mqPadding = MediaQuery.paddingOf(context);
 
     final adaptive = GlassThemeHelpers.resolveAdaptiveRadius(context);
-    final topRadiusBase = widget.topBorderRadius ?? adaptive;
-    final bottomRadiusBase = widget.bottomBorderRadius ?? adaptive;
+    final verticalBar = _verticalBar;
+    final textDirection = Directionality.of(context);
+    final sizingLayout = _resolveCurrentSizing(
+      screenSize: mqSize,
+      textDirection: textDirection,
+    );
+    final bool useFloatingDefaultRadius = sizingLayout.isFloatingCard &&
+        widget.topBorderRadius == 38 &&
+        widget.bottomBorderRadius == null;
+    final topRadiusBase = useFloatingDefaultRadius
+        ? GlassSheetSizing.floatingCardCornerRadius
+        : (widget.topBorderRadius ?? adaptive);
+    final bottomRadiusBase = widget.bottomBorderRadius ??
+        (sizingLayout.isFloatingCard ? topRadiusBase : adaptive);
 
     // Use explicit full radii if provided, otherwise default to a sensible constant
     // or fallback to the base radii.
-    final topRadiusFull = widget.fullTopBorderRadius ?? topRadiusBase;
+    final bool useFloatingFullDefaultRadius = sizingLayout.isFloatingCard &&
+        widget.fullTopBorderRadius == 38 &&
+        widget.fullBottomBorderRadius == null;
+    final topRadiusFull = useFloatingFullDefaultRadius
+        ? topRadiusBase
+        : (widget.fullTopBorderRadius ?? topRadiusBase);
     final bottomRadiusFull = widget.fullBottomBorderRadius ?? bottomRadiusBase;
 
     final extraHeight = mqPadding.bottom + bottomRadiusBase;
@@ -1464,19 +1556,19 @@ class _GlassModalSheetState extends State<GlassModalSheet>
     // Pre-build the content wrapper once outside AnimatedBuilder and pass it
     // via AnimatedBuilder.child so 120 Hz drag ticks never rebuild or copy
     // MediaQuery for the sheet's child subtree.
-    final verticalBar = _verticalBar;
-    final textDirection = Directionality.of(context);
     final bool regularWidth =
         verticalBar != null && VerticalBarTitleRow.regularWidth(context);
-    final restingInsets = verticalBar == null
-        ? EdgeInsets.zero
-        : _stripSheetInsets(
+    final restingInsets = verticalBar != null
+        ? _stripSheetInsets(
             screenSize: mqSize,
             regularWidth: regularWidth,
             margin: widget.horizontalMargin,
             placement: widget.placement,
             textDirection: textDirection,
-          );
+          )
+        : (sizingLayout.active
+            ? sizingLayout.horizontalInsets
+            : EdgeInsets.zero);
     final side = _SheetSubScreen.maybeOf(context);
     Widget contentChild = focusBridge;
     if (restingInsets != EdgeInsets.zero) {
@@ -1540,6 +1632,11 @@ class _GlassModalSheetState extends State<GlassModalSheet>
         _currentPosition = pos;
         final t = _expandProgress;
 
+        final liveSizingLayout = _resolveCurrentSizing(
+          screenSize: mqSize,
+          textDirection: textDirection,
+        );
+
         final metrics = _calculateMetrics(
           pos: pos,
           t: t,
@@ -1555,22 +1652,26 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           bottomRadiusFull: bottomRadiusFull,
           fullPos: fullPos,
           style: style,
+          sizingLayout: liveSizingLayout,
         );
 
         _currentEffectiveHeight = metrics.effectiveHeight;
 
         // In the strip layout the sheet is a card no wider than the display's
         // shorter side, placed across the rest, and it takes the strip's
-        // place where it covers it.
-        final frameInsets = verticalBar == null
-            ? null
-            : _stripSheetInsets(
+        // place where it covers it. On regular viewports with non-automatic
+        // GlassSheetSizing, horizontal bounds come from liveSizingLayout.
+        final frameInsets = verticalBar != null
+            ? _stripSheetInsets(
                 screenSize: mqSize,
                 regularWidth: regularWidth,
                 margin: metrics.hPad,
                 placement: widget.placement,
                 textDirection: textDirection,
-              );
+              )
+            : (liveSizingLayout.active
+                ? liveSizingLayout.horizontalInsets
+                : null);
 
         // Reducing the blur radius reveals sharp detail through a partial
         // fill. Keep both blur sources until the timed fill covers the sheet.
@@ -1642,9 +1743,15 @@ class _GlassModalSheetState extends State<GlassModalSheet>
           suppressInteractionOnChildren: widget.suppressInteractionOnChildren,
           contentFit: _geometry.fitsContent
               ? _SheetContentFit(
-                  maxHeight:
-                      _geometry.fittedLimitPosition(mqHeight) * mqHeight -
+                  maxHeight: liveSizingLayout.isFloatingCard &&
+                          liveSizingLayout.maxFittedHeight != null
+                      ? liveSizingLayout.maxFittedHeight!
+                      : _geometry.fittedLimitPosition(mqHeight) * mqHeight -
                           widget.bottomMargin,
+                  fitWidth: liveSizingLayout.active &&
+                      liveSizingLayout.maxFittedWidth != null,
+                  minWidth: liveSizingLayout.minFittedWidth,
+                  maxWidth: liveSizingLayout.maxFittedWidth,
                   onMeasured: _onContentMeasured,
                 )
               : null,
@@ -1718,6 +1825,13 @@ class _FittedSheet {
   /// The content's natural height from its latest layout; null until it is
   /// laid out.
   double? measuredContentHeight;
+
+  /// The content's natural width from its latest layout; null until it is
+  /// laid out. Used by [GlassSheetSizing.fitted] on regular viewports.
+  double? measuredContentWidth;
+
+  /// True when [measuredContentWidth] changed and a horizontal rebuild is owed.
+  bool widthDirty = false;
 
   /// The frame a fitted sheet keeps while it slides: under a finger, on the
   /// spring back to its detent, on the way in from hidden and on the way out,

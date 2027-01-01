@@ -131,8 +131,16 @@ enum GlassBarItemVisibilityPriority {
   /// Default preservation priority for pinned bar items.
   standard,
 
-  /// Preserved longest when horizontal bar space is constrained.
+  /// Preserved longest among evictable items when horizontal bar space is
+  /// constrained.
   high,
+
+  /// Locked in place and never collapsed into the trailing `•••` overflow menu,
+  /// mirroring SwiftUI's `ToolbarItemPlacement.topBarPinnedTrailing`.
+  ///
+  /// Reserve for critical primary actions (such as confirmation or compose
+  /// buttons) that must remain directly tappable regardless of viewport width.
+  pinned,
 }
 
 /// A single item in a pinned navigation-bar cluster.

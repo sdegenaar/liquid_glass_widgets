@@ -6,6 +6,8 @@
 // Maintained and evolved in-tree for liquid_glass_widgets.
 // See lib/src/engine/ATTRIBUTION.md for provenance and modification history.
 
+// ignore_for_file: deprecated_member_use_from_same_package
+
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/widgets.dart';
 import '../../constants/glass_defaults.dart';
@@ -238,6 +240,10 @@ class LiquidGlassSettings {
         );
 
   /// Classic `v1.x` surface preset in the light appearance.
+  @Deprecated(
+    'Use LiquidGlassSettings.ios27Light or LiquidGlassSettings.ios26Light '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const LiquidGlassSettings classicLight = LiquidGlassSettings(
     thickness: 12.0,
     blur: 5.0,
@@ -251,6 +257,10 @@ class LiquidGlassSettings {
   );
 
   /// Classic `v1.x` surface preset in the dark appearance.
+  @Deprecated(
+    'Use LiquidGlassSettings.ios27Dark or LiquidGlassSettings.ios26Dark '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const LiquidGlassSettings classicDark = LiquidGlassSettings(
     thickness: 10.0,
     blur: 4.0,
@@ -264,6 +274,10 @@ class LiquidGlassSettings {
   );
 
   /// Classic `v1.x` interactive indicator lens preset (`AnimatedGlassIndicator`).
+  @Deprecated(
+    'Use LiquidGlassSettings.ios27Indicator or LiquidGlassSettings.ios26Indicator '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const LiquidGlassSettings classicIndicator = LiquidGlassSettings(
     glassColor: Color.from(alpha: 0.0, red: 1, green: 1, blue: 1),
     thickness: 20,
@@ -283,6 +297,10 @@ class LiquidGlassSettings {
   ///
   /// Uses the package's original pre-calibration tab bar aesthetic (`thickness: 30`,
   /// `blur: 3`, `refractiveIndex: 1.59`, `lightAngle: 0.75 * pi`).
+  @Deprecated(
+    'Use LiquidGlassSettings.ios27Light / ios27Dark or ios26Light / ios26Dark '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const LiquidGlassSettings classicTabBar = LiquidGlassSettings(
     thickness: 30,
     blur: 3,
@@ -297,6 +315,10 @@ class LiquidGlassSettings {
 
   /// Resolves [classicLight] or [classicDark] for the ambient [GlassTheme]
   /// brightness in [context].
+  @Deprecated(
+    'Use LiquidGlassSettings.ios27(context) or LiquidGlassSettings.ios26(context) '
+    'instead. Will be removed in 2.0.0.',
+  )
   static LiquidGlassSettings classic(BuildContext context) =>
       GlassTheme.brightnessOf(context) == Brightness.dark
           ? classicDark

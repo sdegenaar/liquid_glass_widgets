@@ -181,6 +181,7 @@ class GlassButton extends StatefulWidget {
     this.platformViewBackdrop = false,
     this.canRequestFocus = true,
     this.excludeFromSemantics = false,
+    this.semanticsIdentifier,
     this.isSelected,
     this.isToggled,
     this.isChecked,
@@ -268,6 +269,7 @@ class GlassButton extends StatefulWidget {
     this.platformViewBackdrop = false,
     this.canRequestFocus = true,
     this.excludeFromSemantics = false,
+    this.semanticsIdentifier,
     this.isSelected,
     this.isToggled,
     this.isChecked,
@@ -757,6 +759,10 @@ class GlassButton extends StatefulWidget {
   ///
   /// Defaults to `false` — existing behaviour is preserved.
   final bool isStationary;
+
+  /// Optional stable semantics identifier for UI test automation (Android
+  /// `resource-id` / iOS `accessibilityIdentifier`).
+  final String? semanticsIdentifier;
 
   // ===========================================================================
   // Focus / Keyboard Properties
@@ -1473,6 +1479,8 @@ class _GlassButtonState extends State<GlassButton>
       semanticLabel: (!widget.excludeFromSemantics && widget.label.isNotEmpty)
           ? widget.label
           : null,
+      semanticsIdentifier:
+          !widget.excludeFromSemantics ? widget.semanticsIdentifier : null,
       // A toggled button reads as a switch, a checked one as a radio
       // button: macOS gives `button` its role before either and then
       // reports no state.

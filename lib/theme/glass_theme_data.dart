@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use_from_same_package
+
 import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/widgets.dart';
@@ -335,6 +337,10 @@ class GlassThemeVariant {
   );
 
   /// Classic `v1.x` light theme variant.
+  @Deprecated(
+    'Use GlassThemeVariant.light (iOS 27) or GlassThemeVariant.ios26Light '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const GlassThemeVariant classicLight = GlassThemeVariant(
     settings: GlassThemeSettings.classicLight,
     quality: null,
@@ -342,6 +348,10 @@ class GlassThemeVariant {
   );
 
   /// Classic `v1.x` dark theme variant.
+  @Deprecated(
+    'Use GlassThemeVariant.dark (iOS 27) or GlassThemeVariant.ios26Dark '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const GlassThemeVariant classicDark = GlassThemeVariant(
     settings: GlassThemeSettings.classicDark,
     quality: null,
@@ -519,6 +529,10 @@ class GlassThemeData {
 
   /// Creates glass theme data configured with classic `v1.x` Liquid Glass
   /// optics ([GlassThemeVariant.classicLight] and [GlassThemeVariant.classicDark]).
+  @Deprecated(
+    'Use GlassThemeData() (iOS 27) or GlassThemeData.ios26() instead. '
+    'Will be removed in 2.0.0.',
+  )
   const GlassThemeData.classic({
     this.interaction = const GlassInteractionSettings(),
     this.brightness,

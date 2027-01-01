@@ -18,6 +18,7 @@ import '../../utils/glass_performance_monitor.dart';
 import 'glass_accessibility_scope.dart';
 import 'glass_adaptive_scope.dart';
 import 'glass_isolation_scope.dart';
+import 'glass_window_activity_scope.dart';
 import 'lightweight_liquid_glass.dart';
 import 'inherited_liquid_glass.dart';
 
@@ -241,11 +242,19 @@ class AdaptiveGlass extends StatelessWidget {
     // the caller has intentionally requested a different body mode —
     // otherwise GlassBodyMode.clear tintColor requests are silently
     // discarded and the capsule stays neutral grey.
-    final resolvedSettings = _resolveOwnLayerSettings(
+    final rawResolvedSettings = _resolveOwnLayerSettings(
       settings: settings,
       useOwnLayer: useOwnLayer,
       inherited: inherited,
     );
+    final bool appearsActive =
+        GlassWindowActivityScope.appearsActiveOf(context);
+    final bool alreadyAttenuated = inherited != null &&
+        inherited.isWindowAttenuated &&
+        identical(rawResolvedSettings, inherited.settings);
+    final resolvedSettings = (!appearsActive && !alreadyAttenuated)
+        ? GlassWindowActivityScope.attenuateSettings(rawResolvedSettings)
+        : rawResolvedSettings;
     final baseSettings = GlassMaterializeScope.resolveSettings(
       context,
       resolvedSettings,
@@ -455,6 +464,7 @@ class AdaptiveGlass extends StatelessWidget {
             isBlurProvidedByAncestor: true,
             hasExplicitSettings: inherited?.hasExplicitSettings ?? false,
             hasExplicitQuality: inherited?.hasExplicitQuality ?? false,
+            isWindowAttenuated: !appearsActive,
             child: content,
           ),
         );

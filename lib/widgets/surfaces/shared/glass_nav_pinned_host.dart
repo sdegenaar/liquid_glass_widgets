@@ -595,6 +595,48 @@ class GlassNavPinnedHost extends StatelessWidget {
       ),
     );
 
+    Widget positionedChrome = groupedChrome;
+    final fromMin = state.flowFrom.minimizationProgress;
+    final toMin = state.flowTo.minimizationProgress;
+    if (fromMin != null || toMin != null) {
+      final outer = GlassMaterializeScope.maybeOf(context);
+      Widget wrapMinimized(double minProgress, Widget child) {
+        final clamped = minProgress.clamp(0.0, 1.0);
+        final visible = (1.0 - clamped).clamp(0.0, 1.0);
+        final hide = clamped > 0.5;
+        return ExcludeSemantics(
+          excluding: hide,
+          child: IgnorePointer(
+            ignoring: hide,
+            child: Transform.translate(
+              offset: Offset(0.0, -clamped * barHeight),
+              child: GlassMaterializeScope(
+                glassProgress: visible * (outer?.glassProgress ?? 1.0),
+                contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
+                contentSigma: outer?.contentSigma ?? 0.0,
+                child: child,
+              ),
+            ),
+          ),
+        );
+      }
+
+      if (state.settled || state.inPlace) {
+        if (toMin != null) {
+          positionedChrome = ValueListenableBuilder<double>(
+            valueListenable: toMin,
+            child: groupedChrome,
+            builder: (context, value, child) => wrapMinimized(value, child!),
+          );
+        }
+      } else {
+        final fromT = fromMin?.value ?? 0.0;
+        final toT = toMin?.value ?? 0.0;
+        final minT = lerpDouble(fromT, toT, state.progress) ?? 0.0;
+        positionedChrome = wrapMinimized(minT, groupedChrome);
+      }
+    }
+
     // On iPhone Duo's inner display held upright the chrome shares the status
     // bar's row, centred in it, as the route's own bar lays its row out.
     if (statusRow != null) {
@@ -604,7 +646,7 @@ class GlassNavPinnedHost extends StatelessWidget {
         left: statusRow.left,
         right: statusRow.right,
         height: GlassNavPinnedMetrics.toolbarHeight,
-        child: groupedChrome,
+        child: positionedChrome,
       );
     }
 
@@ -613,7 +655,7 @@ class GlassNavPinnedHost extends StatelessWidget {
       left: inset,
       right: inset,
       height: barHeight,
-      child: groupedChrome,
+      child: positionedChrome,
     );
   }
 
@@ -1615,12 +1657,16 @@ List<Widget> _buildOverflowMenuEntries(List<GlassBarActionItem> overflow) {
 
 /// Whether [item] may be evicted when fitting horizontal pinned bar clusters.
 ///
-/// The automatic back button is always preserved. Passive
+/// The automatic back button and items marked
+/// [GlassBarItemVisibilityPriority.pinned] are always preserved. Passive
 /// [GlassBarItem.custom] items (`!hasTap`) cannot be represented inside the
 /// `•••` menu and are only dropped when explicitly marked
 /// [GlassBarItemVisibilityPriority.low].
 bool _isHorizontallyEvictable(GlassBarActionItem item) {
   if (identical(item.id, _backItemId)) return false;
+  if (item.visibilityPriority == GlassBarItemVisibilityPriority.pinned) {
+    return false;
+  }
   if (!item.hasTap) {
     return item.visibilityPriority == GlassBarItemVisibilityPriority.low;
   }

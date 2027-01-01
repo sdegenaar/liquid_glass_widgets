@@ -73,9 +73,46 @@ class SheetMorphGeometry {
     GlassSheetPlacement? stripPlacement,
     bool regularWidth = false,
     TextDirection textDirection = TextDirection.ltr,
+    GlassSheetSizing sizing = GlassSheetSizing.automatic,
+    GlassSheetPlacement placement = GlassSheetPlacement.automatic,
+    double? fittedWidth,
+    double? fittedHeight,
   }) {
     final screenHeight = screenSize.height;
     final screenWidth = screenSize.width;
+    final sizingLayout = _resolveSheetSizing(
+      sizing: sizing,
+      screenSize: screenSize,
+      placement: placement,
+      textDirection: textDirection,
+      hasVerticalBar: stripPlacement != null,
+      isDismissibleMode: geometry.mode == GlassSheetMode.dismissible,
+      hasBottomOnlyDetents:
+          (geometry.enableHalf && !geometry.fitsContent) || geometry.enablePeek,
+      measuredWidth: fittedWidth,
+      measuredHeight: fittedHeight,
+    );
+
+    if (sizingLayout.isFloatingCard &&
+        sizingLayout.floatingCardHeight != null) {
+      if (state == GlassSheetState.hidden) {
+        return Rect.fromLTRB(
+          sizingLayout.horizontalInsets.left,
+          screenHeight,
+          screenWidth - sizingLayout.horizontalInsets.right,
+          screenHeight,
+        );
+      }
+      final top = sizingLayout.floatingBottom;
+      final bottomEdge = top + sizingLayout.floatingCardHeight!;
+      return Rect.fromLTRB(
+        sizingLayout.horizontalInsets.left,
+        top,
+        screenWidth - sizingLayout.horizontalInsets.right,
+        bottomEdge,
+      );
+    }
+
     final pos = geometry.positionForState(state, screenHeight);
 
     // Every detent parks its top edge at the same place: the visual height is
@@ -112,15 +149,17 @@ class SheetMorphGeometry {
     // A sheet narrower than its own margins (tiny test surfaces, extreme
     // margins) would invert the rect; clamp so the frame stays well-formed.
     final safeHPad = hPad.clamp(0.0, screenWidth / 2.0);
-    final insets = stripPlacement == null
-        ? EdgeInsets.symmetric(horizontal: safeHPad)
-        : _stripSheetInsets(
+    final insets = stripPlacement != null
+        ? _stripSheetInsets(
             screenSize: screenSize,
             regularWidth: regularWidth,
             margin: safeHPad,
             placement: stripPlacement,
             textDirection: textDirection,
-          );
+          )
+        : (sizingLayout.active
+            ? sizingLayout.horizontalInsets
+            : EdgeInsets.symmetric(horizontal: safeHPad));
     return Rect.fromLTRB(
       insets.left,
       top,
@@ -691,6 +730,7 @@ class GlassSheetMorphPresenter extends StatefulWidget {
     this.surfaceStyle = GlassSurfaceStyle.glass,
     this.barrierColor,
     this.placement = GlassSheetPlacement.automatic,
+    this.sizing = GlassSheetSizing.automatic,
     this.followsFingerSideways = true,
   });
 
@@ -737,6 +777,9 @@ class GlassSheetMorphPresenter extends StatefulWidget {
 
   /// See [GlassModalSheet.placement].
   final GlassSheetPlacement placement;
+
+  /// See [GlassModalSheet.sizing].
+  final GlassSheetSizing sizing;
 
   /// See [GlassModalSheet.topBorderRadius].
   final double? topBorderRadius;
@@ -1475,6 +1518,10 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
           GlassVerticalBar.maybeOf(context) == null ? null : widget.placement,
       regularWidth: VerticalBarTitleRow.regularWidth(context),
       textDirection: Directionality.of(context),
+      sizing: widget.sizing,
+      placement: widget.placement,
+      fittedWidth: widget.controller._fittedWidth,
+      fittedHeight: widget.controller._fittedHeight,
     );
   }
 
@@ -1483,8 +1530,26 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
     final screenSize = MediaQuery.sizeOf(context);
 
     final adaptiveRadius = GlassThemeHelpers.resolveAdaptiveRadius(context);
-    final topRadiusBase = widget.topBorderRadius ?? adaptiveRadius;
-    final bottomRadiusBase = widget.bottomBorderRadius ?? adaptiveRadius;
+    final sizingLayout = _resolveSheetSizing(
+      sizing: widget.sizing,
+      screenSize: screenSize,
+      placement: widget.placement,
+      textDirection: Directionality.of(context),
+      hasVerticalBar: GlassVerticalBar.maybeOf(context) != null,
+      isDismissibleMode: _geometry.mode == GlassSheetMode.dismissible,
+      hasBottomOnlyDetents: (_geometry.enableHalf && !_geometry.fitsContent) ||
+          _geometry.enablePeek,
+      measuredWidth: widget.controller._fittedWidth,
+      measuredHeight: widget.controller._fittedHeight,
+    );
+    final bool useFloatingDefaultRadius = sizingLayout.isFloatingCard &&
+        widget.topBorderRadius == 38 &&
+        widget.bottomBorderRadius == null;
+    final topRadiusBase = useFloatingDefaultRadius
+        ? GlassSheetSizing.floatingCardCornerRadius
+        : (widget.topBorderRadius ?? adaptiveRadius);
+    final bottomRadiusBase = widget.bottomBorderRadius ??
+        (sizingLayout.isFloatingCard ? topRadiusBase : adaptiveRadius);
 
     // While opening, target the initial detent; while closing, start from the
     // live detent captured when the route began reversing (or the swipe-release
@@ -1552,8 +1617,13 @@ class _GlassSheetMorphPresenterState extends State<GlassSheetMorphPresenter>
         : baseBlob;
 
     // Radii the droplet resolves to: the sheet's own resting corners.
+    final bool useFloatingFullDefaultRadius = sizingLayout.isFloatingCard &&
+        widget.fullTopBorderRadius == 38 &&
+        widget.fullBottomBorderRadius == null;
     final targetTopRadius = switch (activeState) {
-      GlassSheetState.full => widget.fullTopBorderRadius ?? topRadiusBase,
+      GlassSheetState.full => useFloatingFullDefaultRadius
+          ? topRadiusBase
+          : (widget.fullTopBorderRadius ?? topRadiusBase),
       GlassSheetState.peek => widget.peekTopBorderRadius ?? topRadiusBase,
       _ => topRadiusBase,
     };

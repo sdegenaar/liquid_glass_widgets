@@ -1958,6 +1958,28 @@ class GlassSegment {
 // GlassTab — unified tab configuration type for GlassTabBar
 // =============================================================================
 
+/// Semantic visual role of a [GlassTab] inside [GlassTabBar].
+///
+/// Mirrors SwiftUI's `TabRole` (`.prominent`, introduced in iOS 27.0) and
+/// UIKit's `UITabBarController.prominentTabIdentifier`.
+enum GlassTabRole {
+  /// A regular tab positioned inside the main floating glass tab pill.
+  standard,
+
+  /// A designated prominent tab detached into a standalone circular Liquid
+  /// Glass button (`62 × 62 pt`, `8 pt` gap) on the trailing edge of
+  /// [GlassTabBar.bottom] (mirrored to the leading edge in RTL), calibrated to
+  /// live iOS 27.0 `Tab(..., role: .prominent)`.
+  ///
+  /// Displays the tab's icon centred inside the circular glass surface (using
+  /// [GlassTab.semanticLabel] or [GlassTab.label] for accessibility). When
+  /// selected, the main tab pill's selection indicator hides and the detached
+  /// icon tints with the active selection accent.
+  ///
+  /// At most one tab in a [GlassTabBar] should carry [GlassTabRole.prominent].
+  prominent,
+}
+
 /// Configuration for a tab in [GlassTabBar] (all constructors).
 ///
 /// [GlassTab] is the item type for [GlassTabBar.bottom] and
@@ -1973,6 +1995,7 @@ class GlassSegment {
 /// - [label] — text label
 /// - [glowColor] — per-tab glow colour for the selected indicator
 /// - [thickness] — icon shadow halo intensity
+/// - [role] — [GlassTabRole.standard] or [GlassTabRole.prominent]
 ///
 /// ## Usage
 ///
@@ -2014,6 +2037,7 @@ class GlassTab {
     this.semanticsIdentifier,
     this.glowColor,
     this.thickness,
+    this.role = GlassTabRole.standard,
   }) : assert(
           icon != null || label != null,
           'GlassTab must have either an icon or label',
@@ -2063,6 +2087,13 @@ class GlassTab {
   /// Typical values are between 0.5 and 2.0.
   /// Only used by [GlassTabBar.bottom] and [GlassTabBar.searchable].
   final double? thickness;
+
+  /// Semantic visual role of this tab.
+  ///
+  /// Defaults to [GlassTabRole.standard]. Set to [GlassTabRole.prominent] to
+  /// detach this tab into a standalone trailing circular Liquid Glass button
+  /// in [GlassTabBar.bottom], mirroring iOS 27.0 `Tab(..., role: .prominent)`.
+  final GlassTabRole role;
 }
 
 // =============================================================================

@@ -1,3 +1,5 @@
+// ignore_for_file: deprecated_member_use_from_same_package
+
 import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -13,6 +15,10 @@ import '../shared/adaptive_liquid_glass_layer.dart';
 import '../shared/glass_accessibility_scope.dart';
 
 /// Position where the toast should appear on screen.
+@Deprecated(
+  'GlassToast is a non-HIG Material pattern and will be removed in 2.0.0. '
+  'Use native alerts (GlassDialog) or an app-level GlassContainer banner instead.',
+)
 enum GlassToastPosition {
   /// At the top of the screen, below the status bar
   top,
@@ -25,6 +31,10 @@ enum GlassToastPosition {
 }
 
 /// Visual style and semantic meaning of the toast.
+@Deprecated(
+  'GlassToast is a non-HIG Material pattern and will be removed in 2.0.0. '
+  'Use native alerts (GlassDialog) or an app-level GlassContainer banner instead.',
+)
 enum GlassToastType {
   /// Success message with green accent (default)
   success,
@@ -43,6 +53,10 @@ enum GlassToastType {
 }
 
 /// Action button that can be displayed in a toast.
+@Deprecated(
+  'GlassToast is a non-HIG Material pattern and will be removed in 2.0.0. '
+  'Use native alerts (GlassDialog) or an app-level GlassContainer banner instead.',
+)
 class GlassToastAction {
   /// Creates a toast action button.
   const GlassToastAction({
@@ -148,6 +162,10 @@ class GlassToastAction {
 /// - Semantic labels for action buttons
 /// - High contrast mode support via theme
 /// - Respects reduce motion preferences for animations
+@Deprecated(
+  'GlassToast is a non-HIG Material pattern and will be removed in 2.0.0. '
+  'Use native alerts (GlassDialog) or an app-level GlassContainer banner instead.',
+)
 class GlassToast extends StatefulWidget {
   /// Creates a glass toast notification.
   const GlassToast({

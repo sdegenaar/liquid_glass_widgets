@@ -22,7 +22,8 @@ import '../../../widgets/surfaces/shared/tab_bar_extra_button.dart'
     show GlassExtraButtonPlacement, GlassTabBarExtraButton;
 import '../../../widgets/surfaces/shared/tab_bar_types.dart'
     show MaskingQuality;
-import '../../../widgets/surfaces/glass_tab_bar.dart' show GlassTab;
+import '../../../widgets/surfaces/glass_tab_bar.dart'
+    show GlassTab, GlassTabRole;
 import 'tab_bar_bottom_internal.dart'
     show
         BottomBarExtraBtn,
@@ -302,13 +303,76 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
     // so wrapping the whole subtree would force those to LTR and silently ignore
     // any `EdgeInsetsDirectional` a consumer passes in an RTL app.
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final tabs = isRtl ? widget.tabs.reversed.toList() : widget.tabs;
+
+    // iOS 27.0 TabRole.prominent / UITabBarController.prominentTabIdentifier:
+    // When a tab declares `role: GlassTabRole.prominent` (and no explicit
+    // `extraButton` occupies the trailing slot), detach it into a standalone
+    // circular Liquid Glass pill (`barHeight` × `barHeight`, 8 pt gap) on the
+    // trailing edge (left in RTL), hiding the main pill's selection indicator
+    // and tinting the detached icon when selected.
+    int? prominentLogicalIndex;
+    if (widget.extraButton == null) {
+      var prominentCount = 0;
+      for (var i = 0; i < widget.tabs.length; i++) {
+        if (widget.tabs[i].role == GlassTabRole.prominent) {
+          prominentLogicalIndex ??= i;
+          prominentCount++;
+        }
+      }
+      assert(
+        prominentCount <= 1,
+        'At most one GlassTab may specify GlassTabRole.prominent '
+        '(found $prominentCount).',
+      );
+    }
+    final bool hasDetachedProminent =
+        prominentLogicalIndex != null && widget.tabs.length > 1;
+
+    final List<int> pillLogicalIndices = hasDetachedProminent
+        ? <int>[
+            for (var i = 0; i < widget.tabs.length; i++)
+              if (i != prominentLogicalIndex) i,
+          ]
+        : <int>[for (var i = 0; i < widget.tabs.length; i++) i];
+    final List<GlassTab> logicalPillTabs = <GlassTab>[
+      for (final idx in pillLogicalIndices) widget.tabs[idx],
+    ];
+    final bool prominentSelected =
+        hasDetachedProminent && widget.selectedIndex == prominentLogicalIndex;
+    final int logicalPillSelectedIndex = prominentSelected
+        ? 0
+        : pillLogicalIndices
+            .indexOf(widget.selectedIndex)
+            .clamp(0, logicalPillTabs.length - 1);
+
+    final tabs = isRtl ? logicalPillTabs.reversed.toList() : logicalPillTabs;
     final selectedIndex = isRtl
-        ? widget.tabs.length - 1 - widget.selectedIndex
-        : widget.selectedIndex;
+        ? logicalPillTabs.length - 1 - logicalPillSelectedIndex
+        : logicalPillSelectedIndex;
     final onTabSelected = isRtl
-        ? (int i) => widget.onTabSelected(widget.tabs.length - 1 - i)
-        : widget.onTabSelected;
+        ? (int i) => widget
+            .onTabSelected(pillLogicalIndices[logicalPillTabs.length - 1 - i])
+        : (int i) => widget.onTabSelected(pillLogicalIndices[i]);
+
+    GlassTabBarExtraButton? synthesizedProminentButton;
+    if (hasDetachedProminent) {
+      final prominentTab = widget.tabs[prominentLogicalIndex];
+      final Widget prominentGlyph = (prominentSelected
+              ? (prominentTab.activeIcon ?? prominentTab.icon)
+              : prominentTab.icon) ??
+          Text(prominentTab.label ?? '');
+      synthesizedProminentButton = GlassTabBarExtraButton(
+        icon: prominentGlyph,
+        label: prominentTab.semanticLabel ?? prominentTab.label ?? '',
+        semanticsIdentifier: prominentTab.semanticsIdentifier,
+        onTap: () => widget.onTabSelected(prominentLogicalIndex!),
+        size: widget.barHeight,
+        selected: prominentSelected,
+        placement: isRtl
+            ? GlassExtraButtonPlacement.left
+            : GlassExtraButtonPlacement.right,
+      );
+    }
 
     final pillLayer = AdaptiveLiquidGlassLayer(
       clipExpansion:
@@ -326,7 +390,7 @@ class _TabBarBottomLayoutState extends State<TabBarBottomLayout> {
           builder: (context, constraints) {
             final resolvedExtraButton = widget.extraButton != null
                 ? _resolvedExtraButtonConfig()
-                : null;
+                : synthesizedProminentButton;
             final bool extraSelected = resolvedExtraButton?.selected == true;
             final extraPlacement = resolvedExtraButton?.placement ??
                 GlassExtraButtonPlacement.right;

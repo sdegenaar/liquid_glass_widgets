@@ -174,7 +174,7 @@ Ideas under consideration. None committed.
 ### Documentation and pub.dev
 
 - [x] **Refresh `docs/PLATFORM_SUPPORT.md`** — updated from `0.25.x` baseline for `v1.21+`, `GlassStyle.ios27`/`ios26`, `PlatformViewGlassMode.passthrough`, single-exit HLSL/Wasm shaders, and Flutter 3.50 desktop Impeller defaults.
-- [ ] **Migration guide (`docs/MIGRATION_1.x_TO_2.0.md`)** — step-by-step upgrade guide covering `cupertino_ui` / Flutter 3.50+, `GlassSurfaceStyle.solid` default flips, 44pt lone bar items, and retired `1.x` symbols.
+- [x] **Migration guide (`docs/MIGRATION_1.x_TO_2.0.md`)** — step-by-step upgrade guide covering `cupertino_ui` / Flutter 3.50+, `GlassSurfaceStyle.solid` default flips, 44pt lone bar items, and retired `1.x` symbols.
 - [ ] **Widget catalogue page** — README or docs/ page with screenshots of every
   widget in both quality modes.
 - [x] **Screenshots** — 4 calibrated iOS 27 WebP screenshots (`screenshots/*.webp`) configured in `pubspec.yaml` for the pub.dev listing.
@@ -199,7 +199,7 @@ Before cutting `2.0.0`, ship a bridge `1.x` minor so every retiring API has its 
 - [x] Ship **`GlassBarItem` text / `.prominent`** item styles (unblocks `GlassAppBar.pinned` becoming default `GlassAppBar`).
 - [x] Ship **`showGlassConfirmationDialog`** with source-anchor popover support and mark `showGlassActionSheet` `@Deprecated`.
 - [x] Ship **`GlassToggle.button`** (native SwiftUI replacement before deprecating `GlassChip`) and mark `GlassChip` and `GlassSheet` `@Deprecated`.
-- [ ] Add remaining `@Deprecated('... Will be removed in 2.0.0.')` annotations across `GlassToast` and `GlassStyle.classic` (+ `classic*` theme/settings presets) right before `2.0.0`. (`GlassCard`, `GlassNavBarRegistration.presentSheet`, `showGlassActionSheet`, `GlassChip`, and `GlassSheet` are already `@Deprecated` in `1.x`; `GlassTabBar(isScrollable: true)` was already removed in `1.0.0`.)
+- [x] Add remaining `@Deprecated('... Will be removed in 2.0.0.')` annotations across `GlassToast` and `GlassStyle.classic` (+ `classic*` theme/settings presets) right before `2.0.0`. (`GlassCard`, `GlassNavBarRegistration.presentSheet`, `showGlassActionSheet`, `GlassChip`, `GlassSheet`, `GlassToast`, and `GlassStyle.classic` + `classic*` presets are now all `@Deprecated` in `1.x`; `GlassTabBar(isScrollable: true)` was already removed in `1.0.0`.)
 
 ### Deprecations & Consolidations Scheduled for 2.0.0
 
@@ -211,8 +211,8 @@ The following symbols and patterns are scheduled for removal or consolidation in
 - `showGlassActionSheet` — **already `@Deprecated` in 1.x**; legacy ActionSheet API superseded by source-anchored `showGlassConfirmationDialog` (`.confirmationDialog()`). Removed in `2.0.0`.
 - `GlassChip` — **now `@Deprecated` in 1.x**; Material-ism with no UIKit/SwiftUI counterpart, superseded by `GlassToggle.button` (`Toggle(.button)`) and capsule-style `GlassButton.custom`. *(Note: `GlassChip` remains available and inherits `InheritedGlassSurfaceStyle` throughout `1.x` until removal in `2.0.0`.)*
 - `GlassTabBar(isScrollable: true)` — native `UITabBar` / `TabView` is never horizontally scrollable; superseded by composing `GlassToggle.button` / capsule `GlassButton` in a horizontal `ScrollView`.
-- `GlassToast` — non-standard Android/Material pattern; not part of native Apple HIG (which uses Dynamic Island, banners, or alerts).
-- `GlassStyle.classic`, `GlassThemeData.classic()`, `GlassThemeVariant.classicLight` / `classicDark`, `GlassThemeSettings.classicLight` / `classicDark`, and `LiquidGlassSettings.classic*` — introduced in 1.17.0 as a 1-line migration bridge for the pre-calibration `1.x` look when `GlassThemeData()` flipped to `GlassStyle.ios27` by default. Scheduled for deprecation and removal in 2.0.0 so `GlassStyle` only represents Apple OS eras (`ios26`, `ios27`, etc.).
+- `GlassToast` — **now `@Deprecated` in 1.x**; non-standard Android/Material pattern; not part of native Apple HIG (which uses Dynamic Island, banners, or alerts).
+- `GlassStyle.classic`, `GlassThemeData.classic()`, `GlassThemeVariant.classicLight` / `classicDark`, `GlassThemeSettings.classicLight` / `classicDark`, and `LiquidGlassSettings.classic*` — **now `@Deprecated` in 1.x**; introduced in 1.17.0 as a 1-line migration bridge for the pre-calibration `1.x` look when `GlassThemeData()` flipped to `GlassStyle.ios27` by default. Removed in 2.0.0 so `GlassStyle` only represents Apple OS eras (`ios26`, `ios27`, etc.).
 
 ### SDK, Dependency & Behaviour Changes Scheduled for 2.0.0
 

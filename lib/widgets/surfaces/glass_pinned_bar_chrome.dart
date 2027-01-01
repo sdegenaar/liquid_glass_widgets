@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -188,6 +189,7 @@ class GlassPinnedBarChrome extends StatefulWidget {
     this.largeTitleController,
     this.stripRowTop,
     this.routeTitle,
+    this.minimizationProgress,
     this.enabled = true,
   })  : assert(buttonSize == null || buttonSize > 0),
         assert(toolbarHeight == null || toolbarHeight >= 0);
@@ -303,6 +305,10 @@ class GlassPinnedBarChrome extends StatefulWidget {
   /// [GlassNavigationTitleScope] (`.navigationTitle(...)`), then to
   /// `CupertinoPageRoute.title` (including `GlassPageRoute.title`).
   final String? routeTitle;
+
+  /// Optional live minimization progress (`0.0` expanded → `1.0` minimized)
+  /// forwarded to [GlassNavBarRegistration.minimizationProgress].
+  final ValueListenable<double>? minimizationProgress;
 
   /// Whether this bar participates in pinning at all.
   ///
@@ -479,6 +485,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
         largeTitleController: widget.largeTitleController,
         stripRowTop: widget.stripRowTop,
         routeTitle: _effectiveRouteTitle,
+        minimizationProgress: widget.minimizationProgress,
       ),
       registrant: context,
     );

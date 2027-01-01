@@ -112,6 +112,401 @@ enum GlassSheetPlacement {
   trailing,
 }
 
+enum _GlassSheetSizingKind { automatic, form, page, fitted, fixed }
+
+/// Controls how a [GlassModalSheet] sizes and positions itself on regular-width
+/// viewports (iPadOS, macOS, and wide desktop windows).
+///
+/// Mirrors SwiftUI's `.presentationSizing(_:)` (`PresentationSizing`) and
+/// UIKit's `UISheetPresentationController.prefersPageSizing`.
+///
+/// On compact viewports (narrower than [regularWidthBreakpoint], e.g. iPhones
+/// and narrow iPadOS split windows) or inside iPhone Duo's vertical bar strip
+/// layout ([GlassVerticalBar]), sheets always span the viewport width using
+/// their standard bottom-sheet presentation.
+///
+/// On regular viewports (`width >= 600 pt`):
+/// - **[automatic]** (the default) preserves `1.x` edge-to-edge sheet sizing.
+/// - **[form]** (`580 × 660 pt`, calibrated to live iPadOS 27) presents a
+///   centred floating card when using single-stop `{large}` sizing, or a
+///   `580 pt`-wide bottom-anchored sheet when explicit multi-stop detents
+///   (such as `{medium, large}`) are supplied.
+/// - **[page]** (`52 pt` horizontal margins capped at `928 pt` wide, `32 pt`
+///   vertical margins, calibrated to live iPadOS 27) presents a readable
+///   page-sized floating card (or width-capped detented sheet).
+/// - **[fitted]** (and [GlassSheetSizing.fittedWith]) shrink-wraps the card to
+///   its content's natural width and height up to `580 pt` wide and viewport
+///   height minus `64 pt`, centred on regular viewports and bottom-anchored on
+///   compact viewports.
+/// - **[GlassSheetSizing.fixed]** sizes the card to explicit logical pixel
+///   dimensions clamped safely inside the viewport's margins.
+///
+/// Horizontal positioning on regular viewports respects [GlassModalSheet.placement]
+/// (`automatic`/`center`, `leading`, `trailing`) and ambient [Directionality].
+@immutable
+class GlassSheetSizing {
+  const GlassSheetSizing._(this._kind)
+      : width = null,
+        height = null,
+        minWidth = null,
+        maxWidth = null,
+        minHeight = null,
+        maxHeight = null;
+
+  /// Creates a fitted sizing policy with optional min/max bounds on regular
+  /// viewports.
+  ///
+  /// Defaults to shrink-wrapping content up to [formWidth] (`580 pt`) wide and
+  /// viewport height minus `2 * regularMargin` (`64 pt`) tall.
+  const GlassSheetSizing.fittedWith({
+    this.minWidth,
+    this.maxWidth,
+    this.minHeight,
+    this.maxHeight,
+  })  : assert(minWidth == null || minWidth >= 0),
+        assert(maxWidth == null || maxWidth > 0),
+        assert(minWidth == null || maxWidth == null || minWidth <= maxWidth),
+        assert(minHeight == null || minHeight >= 0),
+        assert(maxHeight == null || maxHeight > 0),
+        assert(
+            minHeight == null || maxHeight == null || minHeight <= maxHeight),
+        _kind = _GlassSheetSizingKind.fitted,
+        width = null,
+        height = null;
+
+  /// Creates an explicit fixed-size sheet for regular-width viewports,
+  /// mirroring UIKit's `preferredContentSize` on form sheets.
+  ///
+  /// Both [width] and optional [height] are clamped inside the viewport's
+  /// `32 pt` margins so the card never clips off-screen. When [height] is
+  /// `null`, falls back to [formHeight] (`660 pt`).
+  const GlassSheetSizing.fixed({
+    required double width,
+    this.height,
+  })  : assert(width > 0),
+        assert(height == null || height > 0),
+        _kind = _GlassSheetSizingKind.fixed,
+        width = width,
+        minWidth = null,
+        maxWidth = null,
+        minHeight = null,
+        maxHeight = null;
+
+  /// Viewport width threshold (in logical pixels) separating compact phone /
+  /// narrow split windows from regular iPadOS / macOS / desktop viewports.
+  static const double regularWidthBreakpoint = 600.0;
+
+  /// Live-calibrated iPadOS 27 `.presentationSizing(.form)` card width (`pt`).
+  static const double formWidth = 580.0;
+
+  /// Live-calibrated iPadOS 27 `.presentationSizing(.form)` card height (`pt`).
+  static const double formHeight = 660.0;
+
+  /// Live-calibrated iPadOS 27 `.presentationSizing(.page)` maximum width (`pt`).
+  static const double pageMaxWidth = 928.0;
+
+  /// Horizontal margin applied to `.presentationSizing(.page)` sheets (`pt`).
+  static const double pageHorizontalMargin = 52.0;
+
+  /// Minimum outer margin around regular-width floating sheet cards (`pt`).
+  static const double regularMargin = 32.0;
+
+  /// Live-calibrated iPadOS 27 corner radius for centred floating cards (`pt`).
+  static const double floatingCardCornerRadius = 32.0;
+
+  /// Preserves the default `1.x` full-width bottom sheet presentation.
+  static const GlassSheetSizing automatic =
+      GlassSheetSizing._(_GlassSheetSizingKind.automatic);
+
+  /// Form sheet sizing (`580 × 660 pt` centred card on regular viewports,
+  /// `580 pt`-wide bottom sheet when multi-stop detents are supplied).
+  ///
+  /// Mirrors SwiftUI `.presentationSizing(.form)`.
+  static const GlassSheetSizing form =
+      GlassSheetSizing._(_GlassSheetSizingKind.form);
+
+  /// Page sheet sizing (`52 pt` horizontal margins capped at `928 pt`, `32 pt`
+  /// vertical margins on regular viewports).
+  ///
+  /// Mirrors SwiftUI `.presentationSizing(.page)` and UIKit
+  /// `UISheetPresentationController.prefersPageSizing = true`.
+  static const GlassSheetSizing page =
+      GlassSheetSizing._(_GlassSheetSizingKind.page);
+
+  /// Content-fitted sheet sizing that shrink-wraps its content on both axes
+  /// (up to `580 pt` wide) on regular viewports and fits content height on
+  /// compact viewports.
+  ///
+  /// Mirrors SwiftUI `.presentationSizing(.fitted)`.
+  static const GlassSheetSizing fitted =
+      GlassSheetSizing._(_GlassSheetSizingKind.fitted);
+
+  final _GlassSheetSizingKind _kind;
+
+  /// Explicit fixed width for [GlassSheetSizing.fixed], or `null` otherwise.
+  final double? width;
+
+  /// Optional explicit fixed height for [GlassSheetSizing.fixed].
+  final double? height;
+
+  /// Optional minimum width constraint for [GlassSheetSizing.fittedWith].
+  final double? minWidth;
+
+  /// Optional maximum width constraint for [GlassSheetSizing.fittedWith].
+  final double? maxWidth;
+
+  /// Optional minimum height constraint for [GlassSheetSizing.fittedWith].
+  final double? minHeight;
+
+  /// Optional maximum height constraint for [GlassSheetSizing.fittedWith].
+  final double? maxHeight;
+
+  bool get _isAutomatic => _kind == _GlassSheetSizingKind.automatic;
+  bool get _isFitted => _kind == _GlassSheetSizingKind.fitted;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is GlassSheetSizing &&
+          runtimeType == other.runtimeType &&
+          _kind == other._kind &&
+          width == other.width &&
+          height == other.height &&
+          minWidth == other.minWidth &&
+          maxWidth == other.maxWidth &&
+          minHeight == other.minHeight &&
+          maxHeight == other.maxHeight;
+
+  @override
+  int get hashCode => Object.hash(
+        _kind,
+        width,
+        height,
+        minWidth,
+        maxWidth,
+        minHeight,
+        maxHeight,
+      );
+
+  @override
+  String toString() {
+    switch (_kind) {
+      case _GlassSheetSizingKind.automatic:
+        return 'GlassSheetSizing.automatic';
+      case _GlassSheetSizingKind.form:
+        return 'GlassSheetSizing.form';
+      case _GlassSheetSizingKind.page:
+        return 'GlassSheetSizing.page';
+      case _GlassSheetSizingKind.fitted:
+        if (minWidth == null &&
+            maxWidth == null &&
+            minHeight == null &&
+            maxHeight == null) {
+          return 'GlassSheetSizing.fitted';
+        }
+        return 'GlassSheetSizing.fittedWith('
+            'minWidth: $minWidth, maxWidth: $maxWidth, '
+            'minHeight: $minHeight, maxHeight: $maxHeight)';
+      case _GlassSheetSizingKind.fixed:
+        return 'GlassSheetSizing.fixed(width: $width, height: $height)';
+    }
+  }
+}
+
+/// Resolved regular-width sizing geometry for a [GlassModalSheet].
+@immutable
+class _SheetSizingLayout {
+  const _SheetSizingLayout({
+    required this.active,
+    required this.isFloatingCard,
+    required this.horizontalInsets,
+    required this.cardWidth,
+    this.floatingCardHeight,
+    this.floatingBottom = 0.0,
+    this.maxFittedWidth,
+    this.minFittedWidth,
+    this.maxFittedHeight,
+    this.minFittedHeight,
+  });
+
+  static const _SheetSizingLayout inactive = _SheetSizingLayout(
+    active: false,
+    isFloatingCard: false,
+    horizontalInsets: EdgeInsets.zero,
+    cardWidth: 0.0,
+  );
+
+  /// True when regular-width [GlassSheetSizing] constrains horizontal layout.
+  final bool active;
+
+  /// True when the sheet floats as a vertically centred card rather than
+  /// docking to the bottom edge (single-stop `{large}` or `{fitted}` in
+  /// [GlassSheetMode.dismissible] on regular viewports).
+  final bool isFloatingCard;
+
+  /// Resolved left/right screen insets when [active] is true.
+  final EdgeInsets horizontalInsets;
+
+  /// Resolved horizontal card width when [active] is true.
+  final double cardWidth;
+
+  /// Resting height of a floating centred card (null when bottom-docked).
+  final double? floatingCardHeight;
+
+  /// Resting distance from the bottom edge of the screen to the floating
+  /// card's bottom edge (`(screenHeight - floatingCardHeight) / 2`).
+  final double floatingBottom;
+
+  /// Maximum horizontal layout width when [GlassSheetSizing.fitted] measures
+  /// intrinsic width on a regular viewport.
+  final double? maxFittedWidth;
+
+  /// Minimum horizontal layout width when [GlassSheetSizing.fitted] measures
+  /// intrinsic width on a regular viewport.
+  final double? minFittedWidth;
+
+  /// Maximum vertical layout height for a floating fitted card.
+  final double? maxFittedHeight;
+
+  /// Minimum vertical layout height for a floating fitted card.
+  final double? minFittedHeight;
+}
+
+/// Resolves [GlassSheetSizing] for [screenSize], [placement], and detent mode.
+///
+/// Shared between [_GlassModalSheetState], [GlassModalSheet.restingWidthOf],
+/// and [SheetMorphGeometry.restingRect] so layout, measurements, and liquid
+/// morph destinations always agree to the exact pixel.
+_SheetSizingLayout _resolveSheetSizing({
+  required GlassSheetSizing sizing,
+  required Size screenSize,
+  required GlassSheetPlacement placement,
+  required TextDirection textDirection,
+  required bool hasVerticalBar,
+  required bool isDismissibleMode,
+  required bool hasBottomOnlyDetents,
+  double? measuredWidth,
+  double? measuredHeight,
+  double? minHeightFloor,
+}) {
+  if (hasVerticalBar ||
+      sizing._isAutomatic ||
+      screenSize.width < GlassSheetSizing.regularWidthBreakpoint ||
+      screenSize.width <= 0.0) {
+    return _SheetSizingLayout.inactive;
+  }
+
+  final isPage = sizing._kind == _GlassSheetSizingKind.page;
+  final outerHMargin = isPage
+      ? GlassSheetSizing.pageHorizontalMargin
+      : GlassSheetSizing.regularMargin;
+  final maxAvailableW = math.max(0.0, screenSize.width - 2.0 * outerHMargin);
+  final maxAvailableH =
+      math.max(0.0, screenSize.height - 2.0 * GlassSheetSizing.regularMargin);
+
+  final bool isFloatingCard = isDismissibleMode && !hasBottomOnlyDetents;
+
+  late final double cardWidth;
+  double? maxFittedWidth;
+  double? minFittedWidth;
+  double? maxFittedHeight;
+  double? minFittedHeight;
+
+  switch (sizing._kind) {
+    case _GlassSheetSizingKind.automatic:
+      return _SheetSizingLayout.inactive;
+    case _GlassSheetSizingKind.form:
+      cardWidth = math.min(GlassSheetSizing.formWidth, maxAvailableW);
+      break;
+    case _GlassSheetSizingKind.page:
+      cardWidth = math.min(GlassSheetSizing.pageMaxWidth, maxAvailableW);
+      break;
+    case _GlassSheetSizingKind.fixed:
+      cardWidth = math.min(sizing.width!, maxAvailableW);
+      break;
+    case _GlassSheetSizingKind.fitted:
+      final maxW = math.min(
+          sizing.maxWidth ?? GlassSheetSizing.formWidth, maxAvailableW);
+      final minW = math.min(sizing.minWidth ?? 0.0, maxW);
+      maxFittedWidth = maxW;
+      minFittedWidth = minW;
+      cardWidth =
+          measuredWidth != null ? measuredWidth.clamp(minW, maxW) : maxW;
+      maxFittedHeight = sizing.maxHeight != null
+          ? math.min(sizing.maxHeight!, maxAvailableH)
+          : maxAvailableH;
+      minFittedHeight = math.min(sizing.minHeight ?? 0.0, maxFittedHeight);
+      break;
+  }
+
+  final spare =
+      math.max(0.0, screenSize.width - cardWidth - 2.0 * outerHMargin);
+  final leadingShare = switch (placement) {
+    GlassSheetPlacement.automatic || GlassSheetPlacement.center => 0.5,
+    GlassSheetPlacement.leading => 0.0,
+    GlassSheetPlacement.trailing => 1.0,
+  };
+  final leftExtra = spare *
+      (textDirection == TextDirection.ltr ? leadingShare : 1.0 - leadingShare);
+  final insets = EdgeInsets.only(
+    left: outerHMargin + leftExtra,
+    right: outerHMargin + spare - leftExtra,
+  );
+
+  double? floatingCardHeight;
+  double floatingBottom = 0.0;
+
+  if (isFloatingCard) {
+    switch (sizing._kind) {
+      case _GlassSheetSizingKind.automatic:
+        break;
+      case _GlassSheetSizingKind.form:
+        floatingCardHeight =
+            math.min(GlassSheetSizing.formHeight, maxAvailableH);
+        break;
+      case _GlassSheetSizingKind.page:
+        floatingCardHeight = maxAvailableH;
+        break;
+      case _GlassSheetSizingKind.fixed:
+        floatingCardHeight = math.min(
+          sizing.height ?? GlassSheetSizing.formHeight,
+          maxAvailableH,
+        );
+        break;
+      case _GlassSheetSizingKind.fitted:
+        final capH = maxFittedHeight ?? maxAvailableH;
+        final floorH = math.min(
+          math.max(minFittedHeight ?? 0.0, minHeightFloor ?? 0.0),
+          capH,
+        );
+        if (measuredHeight != null) {
+          floatingCardHeight = measuredHeight.clamp(floorH, capH);
+        } else {
+          floatingCardHeight =
+              math.min(GlassSheetSizing.formHeight, capH).clamp(floorH, capH);
+        }
+        break;
+    }
+    if (floatingCardHeight != null) {
+      floatingBottom =
+          math.max(0.0, (screenSize.height - floatingCardHeight) / 2.0);
+    }
+  }
+
+  return _SheetSizingLayout(
+    active: true,
+    isFloatingCard: isFloatingCard,
+    horizontalInsets: insets,
+    cardWidth: cardWidth,
+    floatingCardHeight: floatingCardHeight,
+    floatingBottom: floatingBottom,
+    maxFittedWidth: maxFittedWidth,
+    minFittedWidth: minFittedWidth,
+    maxFittedHeight: maxFittedHeight,
+    minFittedHeight: minFittedHeight,
+  );
+}
+
 /// The sheet's insets from the left and right edges of the screen in iPhone
 /// Duo's vertical bar strip layout.
 ///
@@ -685,6 +1080,10 @@ class GlassModalSheetController {
     final geometry = _state?._geometry;
     return geometry != null && geometry.fitsContent ? geometry : null;
   }
+
+  double? get _fittedWidth => _state?._fitted.measuredContentWidth;
+
+  double? get _fittedHeight => _state?._fitted.measuredContentHeight;
 
   /// Whether a fitted sheet rests or follows its content, as opposed to
   /// sliding a held frame under a finger or a spring.

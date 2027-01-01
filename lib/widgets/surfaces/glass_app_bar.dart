@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -25,6 +26,10 @@ import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_pinned_bar_chrome.dart';
 import 'glass_scaffold.dart' show GlassScaffold;
 import 'glass_vertical_bar.dart';
+import 'shared/glass_bar_minimize_behavior.dart';
+
+export 'shared/glass_bar_minimize_behavior.dart'
+    show GlassBarMinimizeBehavior, GlassBarMinimizationRestoration;
 
 /// Surface material style for [GlassAppBar] and [GlassAppBar.pinned].
 ///
@@ -183,6 +188,10 @@ class GlassAppBar extends StatelessWidget
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
     this.scrollController,
+    this.minimizationBehavior = GlassBarMinimizeBehavior.automatic,
+    this.minimizationRestoration = GlassBarMinimizationRestoration.automatic,
+    this.minimized,
+    this.onMinimizedChanged,
     this.toolbarHeight = 44.0,
     this.padding = const EdgeInsets.symmetric(horizontal: 8),
     this.buttonSettings,
@@ -249,6 +258,10 @@ class GlassAppBar extends StatelessWidget
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
     this.scrollController,
+    this.minimizationBehavior = GlassBarMinimizeBehavior.automatic,
+    this.minimizationRestoration = GlassBarMinimizationRestoration.automatic,
+    this.minimized,
+    this.onMinimizedChanged,
     this.toolbarHeight = 44.0,
     EdgeInsetsGeometry? padding,
     this.buttonSettings,
@@ -545,8 +558,49 @@ class GlassAppBar extends StatelessWidget
   /// [GlassLargeTitleController] for full usage.
   final GlassLargeTitleController? largeTitleController;
 
-  @override
-  Widget build(BuildContext context) {
+  /// How this navigation bar minimizes in response to vertical scrolling.
+  ///
+  /// Mirrors iOS 27.0's `UINavigationItem.navigationBarMinimization`
+  /// (`UIBarMinimization.minimizationBehavior`) and SwiftUI's
+  /// `.toolbarMinimizationBehavior(_:for: .navigationBar)`.
+  ///
+  /// Defaults to [GlassBarMinimizeBehavior.automatic] (which resolves to
+  /// [GlassBarMinimizeBehavior.never] so existing bars do not unexpectedly
+  /// hide). Pass [GlassBarMinimizeBehavior.onScrollDown] or
+  /// [GlassBarMinimizeBehavior.onScrollUp] to opt in; observes
+  /// [scrollController] (or [largeTitleController]'s scroll controller, or the
+  /// enclosing `ScrollNotificationObserver` inside [GlassScaffold]).
+  final GlassBarMinimizeBehavior minimizationBehavior;
+
+  /// Controls when a scroll-minimized navigation bar restores.
+  ///
+  /// Mirrors iOS 27.0's `UIBarMinimization.restorationBehavior` and SwiftUI's
+  /// `.toolbarMinimizationRestoration(_:for: .navigationBar)`. Defaults to
+  /// [GlassBarMinimizationRestoration.automatic] (restores on reverse scroll
+  /// or at scroll edge). Set to [GlassBarMinimizationRestoration.atScrollEdge]
+  /// alongside [GlassBarMinimizeBehavior.onScrollDown] to restore only when
+  /// scrolling back to the top edge.
+  final GlassBarMinimizationRestoration minimizationRestoration;
+
+  /// Optional explicit override for whether the bar is currently minimized.
+  ///
+  /// When non-null, bypasses scroll tracking and animates directly to the
+  /// requested state (respecting Reduce Motion).
+  final bool? minimized;
+
+  /// Called whenever scroll-driven minimization toggles between expanded
+  /// (`false`) and minimized (`true`).
+  final ValueChanged<bool>? onMinimizedChanged;
+
+  bool get _hasMinimization =>
+      minimized != null ||
+      minimizationBehavior == GlassBarMinimizeBehavior.onScrollDown ||
+      minimizationBehavior == GlassBarMinimizeBehavior.onScrollUp;
+
+  Widget _buildResolvedBar(
+    BuildContext context, {
+    ValueListenable<double>? minimizationProgress,
+  }) {
     // Pinned items are registered with the shell, which decides whether it can
     // host them. Until then — and whenever there is no shell — this bar draws
     // them itself, so a screen renders correctly either way.
@@ -577,10 +631,33 @@ class GlassAppBar extends StatelessWidget
         buttonSettings: buttonSettings,
         horizontalInset: customInset,
         largeTitleController: largeTitleController,
+        minimizationProgress: minimizationProgress,
         builder: (context, chrome) => _buildBar(context, chrome: chrome),
       );
     }
     return _buildBar(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_hasMinimization) {
+      return _buildResolvedBar(context);
+    }
+    final effectiveScrollController =
+        scrollController ?? largeTitleController?.scrollController;
+    return GlassAppBarMinimizationHost(
+      behavior: minimizationBehavior,
+      restoration: minimizationRestoration,
+      toolbarHeight: preferredSize.height,
+      notificationPredicate: notificationPredicate,
+      scrollController: effectiveScrollController,
+      minimized: minimized,
+      onMinimizedChanged: onMinimizedChanged,
+      builder: (context, progress) => _buildResolvedBar(
+        context,
+        minimizationProgress: progress,
+      ),
+    );
   }
 
   static String? _extractPlainTitle(Widget? titleWidget) {
@@ -818,11 +895,18 @@ class GlassAppBar extends StatelessWidget
       }
     }
 
-    if (largeTitleController == null || largeInStrip) return styledTitle;
+    final Widget materializedTitle = Builder(
+      builder: (titleContext) => GlassMaterializeScope.wrapContent(
+        titleContext,
+        styledTitle,
+      ),
+    );
+
+    if (largeTitleController == null || largeInStrip) return materializedTitle;
 
     return _LargeTitleInlineReveal(
       controller: largeTitleController!,
-      child: styledTitle,
+      child: materializedTitle,
     );
   }
 }

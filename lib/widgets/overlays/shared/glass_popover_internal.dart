@@ -10,6 +10,9 @@ class _GlassPopoverState extends State<GlassPopover>
   /// scale/opacity spring when [GlassPopover.showArrow] is `true`.
   late final AnimationController _arrowController;
   bool _arrowClosing = false;
+  bool _adaptedSheetOpen = false;
+  bool _adaptedSheetCloseNotified = false;
+  GlassModalSheetController? _adaptedSheetController;
   bool _reanchorScheduled = false;
   ArrowedPopoverLayout? _arrowLayout;
   final ArrowedPathCache _arrowedPathCache = ArrowedPathCache();
@@ -684,7 +687,16 @@ class _GlassPopoverState extends State<GlassPopover>
   // Popover open / close
   // ---------------------------------------------------------------------------
 
+  bool get _shouldAdaptToSheet =>
+      widget.compactAdaptation == GlassPresentationAdaptation.sheet &&
+      MediaQuery.sizeOf(context).width <
+          GlassSheetSizing.regularWidthBreakpoint;
+
   void _togglePopover() {
+    if (_adaptedSheetOpen) {
+      _closePopover();
+      return;
+    }
     if (widget.showArrow) {
       if (_overlayController.isShowing &&
           !_arrowClosing &&
@@ -702,6 +714,42 @@ class _GlassPopoverState extends State<GlassPopover>
     } else {
       _openPopover();
     }
+  }
+
+  void _openAdaptedSheet() {
+    if (!mounted || _adaptedSheetOpen) return;
+    final sheetController = GlassModalSheetController();
+    _adaptedSheetOpen = true;
+    _adaptedSheetCloseNotified = false;
+    _adaptedSheetController = sheetController;
+    widget.onOpen?.call();
+
+    final bool hasFixedHeight = widget.popoverHeight != null;
+    GlassModalSheet.show<void>(
+      context: context,
+      controller: sheetController,
+      detents: hasFixedHeight
+          ? const {GlassSheetDetent.medium, GlassSheetDetent.large}
+          : const {GlassSheetDetent.fitted},
+      halfSize: widget.popoverHeight ?? 0.525,
+      isDismissible: widget.barrierDismissible,
+      dismissible: widget.barrierDismissible,
+      settings: widget.settings,
+      quality: widget.quality,
+      platformViewBackdrop: widget.platformViewBackdrop,
+      builder: (sheetContext) => widget.contentBuilder(
+        sheetContext,
+        _closePopover,
+      ),
+    ).whenComplete(() {
+      final alreadyNotified = _adaptedSheetCloseNotified;
+      _adaptedSheetOpen = false;
+      _adaptedSheetCloseNotified = false;
+      _adaptedSheetController = null;
+      if (!alreadyNotified) {
+        widget.onClose?.call();
+      }
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -799,6 +847,14 @@ class _GlassPopoverState extends State<GlassPopover>
   }
 
   void _closePopover() {
+    if (_adaptedSheetOpen) {
+      if (!_adaptedSheetCloseNotified) {
+        _adaptedSheetCloseNotified = true;
+        widget.onClose?.call();
+        _adaptedSheetController?.snapToState(GlassSheetState.hidden);
+      }
+      return;
+    }
     if (widget.showArrow) {
       if (!mounted || !_overlayController.isShowing || _arrowClosing) {
         return;
@@ -893,6 +949,10 @@ class _GlassPopoverState extends State<GlassPopover>
   }
 
   void _openPopover() {
+    if (_shouldAdaptToSheet) {
+      _openAdaptedSheet();
+      return;
+    }
     final bool isClosing =
         widget.showArrow ? _arrowClosing : _morphController.isClosing;
     if (!mounted || (_overlayController.isShowing && !isClosing)) {

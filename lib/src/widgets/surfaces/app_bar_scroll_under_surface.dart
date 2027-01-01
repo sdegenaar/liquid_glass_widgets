@@ -17,11 +17,14 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 
 import '../../renderer/glass_backdrop_group.dart';
 import '../../renderer/glass_backdrop_group_boundary.dart'
     show GlassBackdropHoistOptOut, GlassBackdropHoistSlot;
+import '../../renderer/liquid_glass_renderer.dart' show GlassMaterializeScope;
 import '../../../theme/glass_theme.dart';
 import '../../../theme/glass_theme_helpers.dart';
 import '../../../types/glass_quality.dart';
@@ -31,6 +34,9 @@ import '../../../widgets/shared/glass_adaptive_scope.dart';
 import '../../../widgets/shared/glass_isolation_scope.dart';
 import '../../../widgets/surfaces/glass_app_bar.dart'
     show GlassAppBarSurfaceStyle;
+import '../../../widgets/surfaces/shared/glass_bar_minimize_behavior.dart';
+import '../../../widgets/surfaces/shared/tab_bar_minimize_controller.dart'
+    show GlassTabBarMinimizeController;
 
 /// Height of the scroll-under surface below the status bar on iOS 27.
 ///
@@ -528,10 +534,15 @@ class _GlassAppBarScrollUnderSurfaceState
       );
     }
 
+    final double materializeGlass =
+        GlassMaterializeScope.maybeOf(context)?.glassProgress ?? 1.0;
+
     return IgnorePointer(
       child: ValueListenableBuilder<double>(
         valueListenable: _visibility,
-        builder: (context, visibility, _) {
+        builder: (context, rawVisibility, _) {
+          final double visibility =
+              (rawVisibility * materializeGlass).clamp(0.0, 1.0);
           if (visibility <= 0.0) return const SizedBox.shrink();
 
           final Color effectiveTint = baseTint.withValues(
@@ -731,6 +742,314 @@ class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Drives iOS 27 `UIBarMinimization` / `.toolbarMinimizationBehavior(..., for:
+/// .navigationBar)` for [GlassAppBar] and [GlassAppBar.pinned].
+///
+/// Observes either an explicit [scrollController] or the enclosing
+/// [ScrollNotificationObserver] (filtered by [notificationPredicate]), applies
+/// the same frame-rate-independent accumulated-distance scroll thresholds as
+/// [GlassTabBarMinimizeController], honours
+/// [GlassBarMinimizationRestoration.atScrollEdge] and Reduce Motion, and shares
+/// its single [AnimationController] (`0.0` expanded → `1.0` minimized) with
+/// both the in-route bar and hoisted [GlassNavPinnedHost] chrome.
+class GlassAppBarMinimizationHost extends StatefulWidget {
+  const GlassAppBarMinimizationHost({
+    super.key,
+    required this.behavior,
+    required this.restoration,
+    required this.toolbarHeight,
+    required this.notificationPredicate,
+    required this.builder,
+    this.scrollController,
+    this.minimized,
+    this.onMinimizedChanged,
+  });
+
+  final GlassBarMinimizeBehavior behavior;
+  final GlassBarMinimizationRestoration restoration;
+  final double toolbarHeight;
+  final ScrollNotificationPredicate notificationPredicate;
+  final ScrollController? scrollController;
+  final bool? minimized;
+  final ValueChanged<bool>? onMinimizedChanged;
+  final Widget Function(
+    BuildContext context,
+    ValueListenable<double> minimizationProgress,
+  ) builder;
+
+  @override
+  State<GlassAppBarMinimizationHost> createState() =>
+      _GlassAppBarMinimizationHostState();
+}
+
+class _GlassAppBarMinimizationHostState
+    extends State<GlassAppBarMinimizationHost>
+    with SingleTickerProviderStateMixin {
+  static const Duration _kMinimizeDuration = Duration(milliseconds: 260);
+
+  late final AnimationController _anim;
+  bool _minimized = false;
+  bool _reduceMotion = false;
+  double? _baseline;
+  double _accumulated = 0.0;
+  ScrollDirection _notificationDirection = ScrollDirection.idle;
+  ScrollNotificationObserverState? _scrollObserver;
+
+  GlassBarMinimizeBehavior get _resolvedBehavior =>
+      widget.behavior == GlassBarMinimizeBehavior.automatic
+          ? GlassBarMinimizeBehavior.never
+          : widget.behavior;
+
+  bool get _tracksScroll =>
+      widget.minimized == null &&
+      (_resolvedBehavior == GlassBarMinimizeBehavior.onScrollDown ||
+          _resolvedBehavior == GlassBarMinimizeBehavior.onScrollUp);
+
+  bool get _effectiveMinimized => widget.minimized ?? _minimized;
+
+  @override
+  void initState() {
+    super.initState();
+    _minimized = widget.minimized ?? false;
+    _anim = AnimationController(
+      vsync: this,
+      duration: _kMinimizeDuration,
+      value: _effectiveMinimized ? 1.0 : 0.0,
+    );
+    _attachScrollController(widget.scrollController);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    _syncScrollObserver();
+  }
+
+  @override
+  void didUpdateWidget(covariant GlassAppBarMinimizationHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.scrollController, widget.scrollController)) {
+      _detachScrollController(oldWidget.scrollController);
+      _baseline = null;
+      _accumulated = 0.0;
+      _attachScrollController(widget.scrollController);
+      _syncScrollObserver();
+    }
+    if (oldWidget.behavior != widget.behavior ||
+        oldWidget.restoration != widget.restoration) {
+      _baseline = null;
+      _accumulated = 0.0;
+      if (!_tracksScroll && widget.minimized == null) {
+        _setMinimized(false, notifyCallback: false);
+      }
+      _syncScrollObserver();
+    }
+    if (oldWidget.minimized != widget.minimized) {
+      if (widget.minimized != null) {
+        _minimized = widget.minimized!;
+        _animateTo(_minimized);
+      } else if (!_tracksScroll) {
+        _setMinimized(false, notifyCallback: false);
+      }
+      _syncScrollObserver();
+    }
+  }
+
+  void _attachScrollController(ScrollController? controller) {
+    controller?.addListener(_onControllerScroll);
+  }
+
+  void _detachScrollController(ScrollController? controller) {
+    controller?.removeListener(_onControllerScroll);
+  }
+
+  void _syncScrollObserver() {
+    final shouldObserve = _tracksScroll && widget.scrollController == null;
+    final nextObserver =
+        shouldObserve ? ScrollNotificationObserver.maybeOf(context) : null;
+    if (identical(_scrollObserver, nextObserver)) return;
+    _scrollObserver?.removeListener(_handleScrollNotification);
+    _scrollObserver = nextObserver;
+    _scrollObserver?.addListener(_handleScrollNotification);
+  }
+
+  void _onControllerScroll() {
+    if (!mounted || !_tracksScroll) return;
+    final controller = widget.scrollController;
+    if (controller == null ||
+        !controller.hasClients ||
+        controller.positions.length != 1) {
+      _baseline = null;
+      _accumulated = 0.0;
+      return;
+    }
+    final pos = controller.positions.single;
+    if (!pos.hasContentDimensions || !pos.hasPixels) return;
+    _handleSample(
+      pixels: pos.pixels,
+      minScrollExtent: pos.minScrollExtent,
+      maxScrollExtent: pos.maxScrollExtent,
+      viewportDimension: pos.viewportDimension,
+      direction: pos.userScrollDirection,
+      outOfRange: pos.outOfRange,
+    );
+  }
+
+  void _handleScrollNotification(ScrollNotification notification) {
+    if (!mounted || !_tracksScroll || widget.scrollController != null) return;
+    if (!widget.notificationPredicate(notification)) return;
+    final metrics = notification.metrics;
+    if (metrics.axis != Axis.vertical) return;
+    if (notification is UserScrollNotification) {
+      _notificationDirection = notification.direction;
+      return;
+    }
+    if (notification is! ScrollUpdateNotification) return;
+    _handleSample(
+      pixels: metrics.pixels,
+      minScrollExtent: metrics.minScrollExtent,
+      maxScrollExtent: metrics.maxScrollExtent,
+      viewportDimension: metrics.viewportDimension,
+      direction: _notificationDirection,
+      outOfRange: metrics.outOfRange,
+    );
+  }
+
+  void _handleSample({
+    required double pixels,
+    required double minScrollExtent,
+    required double maxScrollExtent,
+    required double viewportDimension,
+    required ScrollDirection direction,
+    required bool outOfRange,
+  }) {
+    final previous = _baseline;
+    _baseline = pixels;
+
+    if (maxScrollExtent - minScrollExtent <
+        GlassTabBarMinimizeController.kMinScrollableExtent) {
+      _accumulated = 0.0;
+      _setMinimized(false);
+      return;
+    }
+
+    final bool atRestingEdge =
+        _resolvedBehavior == GlassBarMinimizeBehavior.onScrollUp
+            ? pixels >= maxScrollExtent
+            : pixels <= minScrollExtent;
+    if (atRestingEdge) {
+      _accumulated = 0.0;
+      _setMinimized(false);
+      return;
+    }
+
+    if (previous == null) return;
+    final delta = pixels - previous;
+    if (direction == ScrollDirection.idle) {
+      _accumulated = 0.0;
+      return;
+    }
+    if (delta.abs() > viewportDimension * 0.5) {
+      _accumulated = 0.0;
+      return;
+    }
+    if (outOfRange) {
+      _accumulated = 0.0;
+      return;
+    }
+
+    final effective = _resolvedBehavior == GlassBarMinimizeBehavior.onScrollUp
+        ? -delta
+        : delta;
+    if (effective == 0.0) return;
+    if (effective.sign != _accumulated.sign) _accumulated = 0.0;
+    _accumulated += effective;
+
+    if (_accumulated >= GlassTabBarMinimizeController.kMinimizeThreshold) {
+      _accumulated = 0.0;
+      _setMinimized(true);
+    } else if (_accumulated <=
+        -GlassTabBarMinimizeController.kExpandThreshold) {
+      _accumulated = 0.0;
+      // UIBarMinimizationRestorationBehaviorAtScrollEdge is honoured alongside
+      // onScrollDown: ignore reverse-scroll expansion and wait for scroll edge.
+      final bool edgeOnlyRestore = _resolvedBehavior ==
+              GlassBarMinimizeBehavior.onScrollDown &&
+          widget.restoration == GlassBarMinimizationRestoration.atScrollEdge;
+      if (!edgeOnlyRestore) {
+        _setMinimized(false);
+      }
+    }
+  }
+
+  void _setMinimized(bool next, {bool notifyCallback = true}) {
+    if (_minimized == next) return;
+    _minimized = next;
+    _animateTo(next);
+    if (notifyCallback) {
+      widget.onMinimizedChanged?.call(next);
+    }
+  }
+
+  void _animateTo(bool minimized) {
+    final target = minimized ? 1.0 : 0.0;
+    if (_reduceMotion) {
+      _anim.value = target;
+    } else {
+      _anim.animateTo(
+        target,
+        duration: _kMinimizeDuration,
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _detachScrollController(widget.scrollController);
+    _scrollObserver?.removeListener(_handleScrollNotification);
+    _scrollObserver = null;
+    _anim.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bar = widget.builder(context, _anim);
+    final outer = GlassMaterializeScope.maybeOf(context);
+    return ValueListenableBuilder<double>(
+      valueListenable: _anim,
+      child: bar,
+      builder: (context, progress, child) {
+        final clamped = progress.clamp(0.0, 1.0);
+        final visible = (1.0 - clamped).clamp(0.0, 1.0);
+        final hide = clamped > 0.5;
+        // Keep the wrapper tree depth fixed across `0.0 ↔ 1.0` so toggling
+        // minimization never remounts [child] (e.g. GlassPinnedBarChrome).
+        return ExcludeSemantics(
+          excluding: hide,
+          child: IgnorePointer(
+            ignoring: hide,
+            child: ClipRect(
+              clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+              child: Transform.translate(
+                offset: Offset(0.0, -clamped * widget.toolbarHeight),
+                child: GlassMaterializeScope(
+                  glassProgress: visible * (outer?.glassProgress ?? 1.0),
+                  contentOpacity: visible * (outer?.contentOpacity ?? 1.0),
+                  contentSigma: outer?.contentSigma ?? 0.0,
+                  child: child!,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

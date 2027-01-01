@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderIndexedStack;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
@@ -41,6 +42,7 @@ class GlassNavBarRegistration {
     this.largeTitleController,
     this.stripRowTop,
     this.routeTitle,
+    this.minimizationProgress,
   })  : assert(
           buttonSize == null || buttonSize > 0,
           'buttonSize must be positive',
@@ -149,6 +151,11 @@ class GlassNavBarRegistration {
   /// to `CupertinoPageRoute.title` (including `GlassPageRoute.title`) or
   /// [GlassNavigationShell.backHistoryTitleBuilder].
   final String? routeTitle;
+
+  /// Optional live minimization progress (`0.0` expanded → `1.0` minimized)
+  /// published by [GlassAppBar.pinned] when scroll-to-minimize is active,
+  /// allowing hoisted pinned chrome to glide out in lockstep with the bar.
+  final ValueListenable<double>? minimizationProgress;
 
   /// The tappable items in [actions], with spacers removed.
   List<GlassBarActionItem> get actionItems =>

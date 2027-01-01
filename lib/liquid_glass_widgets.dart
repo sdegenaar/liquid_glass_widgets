@@ -60,6 +60,7 @@ export 'widgets/shared/glass_motion_scope.dart';
 export 'widgets/shared/glass_scroll_edge_effect.dart';
 export 'widgets/shared/glass_swipe_action_scope.dart';
 export 'widgets/shared/glass_edit_scope.dart';
+export 'widgets/shared/glass_window_activity_scope.dart';
 export 'widgets/shared/glass_interaction_silence.dart';
 export 'widgets/shared/inherited_liquid_glass.dart';
 export 'widgets/shared/glass_solid_surface.dart';
@@ -137,6 +138,7 @@ export 'widgets/overlays/glass_modal_sheet.dart'
         GlassSheetMode,
         GlassSheetDetent, // the `detents` set on GlassModalSheet / .show()
         GlassSheetPlacement, // the `placement` on GlassModalSheet / .show()
+        GlassSheetSizing, // the `sizing` (.presentationSizing) on GlassModalSheet / .show()
         GlassFillTransition,
         GlassModalSheetController,
         GlassMorphTrigger, // wraps a trigger a sheet morphs out of

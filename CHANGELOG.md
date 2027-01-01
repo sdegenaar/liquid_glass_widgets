@@ -1,12 +1,20 @@
 # Unreleased
 
-Bridges native iOS Reduce Transparency into `GlassAccessibilityScope`, adds nested-navigator and root-modal support plus in-place action morphs to `GlassNavigationShell`, and refreshes the example catalog.
+Adds native iOS Reduce Transparency detection, nested-navigator and in-place morph support in `GlassNavigationShell`, iPadOS/macOS `GlassSheetSizing`, `GlassPopover` compact adaptation, inactive-window glass dimming (`GlassWindowActivityScope`), iOS 27 prominent tabs, navigation-bar scroll minimization, and pinned bar item overflow locks, along with pre-2.0 deprecations and the `1.x → 2.0` migration guide.
 
 ## Features
 
 - **Native iOS Reduce Transparency detection:** `GlassAccessibilityScope` now reads `UIAccessibility.isReduceTransparencyEnabled` natively on iOS (with live updates on system toggles and startup pre-warming in `LiquidGlassWidgets.initialize()`), so Increase Contrast no longer falsely disables glass on iOS while non-iOS platforms continue falling back cleanly to high-contrast detection.
 - **Nested-navigator & root-modal support in `GlassNavigationShell`:** Multi-tab apps with per-tab nested `Navigator`s (such as `CupertinoTabScaffold` or `go_router`'s `StatefulShellRoute`) now pair route transitions strictly within the active navigator and automatically hand pinned chrome back beneath `useRootNavigator: true` dialogs, sheets, and pushed root routes.
 - **In-place pinned bar morphs (`GlassNavigationShell.animateInPlaceChanges`):** Mutating a settled route's `GlassAppBar.pinned` actions or leading items via `setState` (such as toggling Edit or Select mode) now morphs smoothly in place while keeping buttons immediately tappable and open bar menus alive, collapsing to an instant swap under Reduce Motion or `animateInPlaceChanges: false`.
+- **iPadOS / macOS sheet sizing (`GlassSheetSizing`):** Added `sizing` across `GlassModalSheet`, `GlassModalSheet.show()`, `GlassModalSheetScaffold`, and `GlassModalSheet.restingWidthOf()` (`automatic`, `form`, `page`, `fitted` / `fittedWith`, and `fixed`), calibrated to live iPadOS 27 floating cards (`580 × 660 pt` form, `928 pt`-capped page, and shrink-wrapped fitted cards) with RTL-aware `placement`, bottom-docked multi-stop detent width caps, and matching `morphFrom` transitions.
+- **Popover compact adaptation (`GlassPopover.compactAdaptation`):** Added `GlassPresentationAdaptation` (`automatic`, `popover`, `none`, `sheet`) so popovers can opt into adapting to a bottom `GlassModalSheet` on compact viewports (`< 600 pt`) while staying anchored popovers on regular viewports (preserving `1.x` popover defaults under `.automatic`).
+- **Inactive-window glass dimming (`GlassWindowActivityScope`):** Added `GlassWindowActivityScope` (mirroring SwiftUI's `@Environment(\.appearsActive)`) to automatically attenuate glass specular highlights, chromatic dispersion, and bevel refraction when a desktop or multi-window host loses focus, with an explicit `appearsActive` override for custom hosts and tests.
+- **iOS 27 prominent tabs, nav-bar scroll minimization & pinned overflow lock:** Added `GlassTab(role: GlassTabRole.prominent)` to detach a prominent tab into a standalone trailing circular glass button (`62 × 62 pt`), `minimizationBehavior` / `minimizationRestoration` / `minimized` on `GlassAppBar` and `GlassAppBar.pinned` (synchronized with hoisted `GlassNavigationShell` chrome), and `GlassBarItemVisibilityPriority.pinned` to keep critical bar items out of horizontal `•••` overflow menus.
+
+## Deprecations & Docs
+
+- **Pre-2.0 deprecation bridge & migration guide:** Marked `GlassToast` (and its helper types) and `GlassStyle.classic` (+ `GlassThemeData.classic()`, `GlassThemeVariant.classic*`, `GlassThemeSettings.classic*`, and `LiquidGlassSettings.classic*`) as `@Deprecated` for removal in `2.0.0`, and published `docs/MIGRATION_1.x_TO_2.0.md`.
 
 # 1.36.0
 
