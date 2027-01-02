@@ -67,14 +67,10 @@ class GlassNavBarRegistration {
   /// Glass settings applied to this route's pinned chrome.
   final LiquidGlassSettings? buttonSettings;
 
-  /// Diameter of standalone bar buttons (including the automatic back button
-  /// and [GlassBarItemBackground.separate], [GlassBarItemBackground.own], and
-  /// [GlassBarItemBackground.none] items), in logical pixels.
+  /// Diameter of standalone bar buttons (including the automatic back button)
+  /// and height of shared capsules, in logical pixels.
   ///
-  /// Defaults to [GlassNavPinnedMetrics.backDiameter] (`44.0`). Shared
-  /// multi-item capsules ([GlassBarItemBackground.shared]) use
-  /// `buttonSize + (GlassNavPinnedMetrics.slot - GlassNavPinnedMetrics.backDiameter)`
-  /// (`buttonSize + 2.0`), preserving the `46 / 44` ratio.
+  /// Defaults to [GlassNavPinnedMetrics.backDiameter] (`44.0`).
   ///
   /// Ignored in iPhone Duo's vertical bar strip, where controls use
   /// [GlassVerticalBarMetrics.controlExtent].

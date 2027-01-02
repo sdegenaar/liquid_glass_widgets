@@ -353,14 +353,14 @@ void main() {
     // ─────────────────────────────────────────────────────────────────────────
     group('GlassModalSheet & GlassSheet style and brightness parity', () {
       testWidgets(
-          'GlassModalSheet defaults to 8pt margins and 36x5pt grabber at 5pt top inset',
+          'GlassModalSheet defaults to 8pt margins and a grabber sized by the style',
           (tester) async {
         final sheet = GlassModalSheet(child: const SizedBox.shrink());
         expect(sheet.horizontalMargin, 8.0);
         expect(sheet.bottomMargin, 8.0);
-        expect(sheet.dragIndicatorWidth, 36.0);
-        expect(sheet.dragIndicatorHeight, 5.0);
-        expect(sheet.dragIndicatorTopPadding, 5.0);
+        expect(sheet.dragIndicatorWidth, isNull);
+        expect(sheet.dragIndicatorHeight, isNull);
+        expect(sheet.dragIndicatorTopPadding, isNull);
       });
 
       for (final style in GlassStyle.values) {

@@ -752,4 +752,116 @@ void main() {
       ),
     );
   });
+
+  group('GlassAppBar CupertinoTextThemeData typography', () {
+    testWidgets(
+      'backfills Cupertino defaults for partial inherit: false inline, '
+      'GlassBarItem.text, and vertical-strip large titles',
+      (tester) async {
+        final ctrl = GlassLargeTitleController(
+          showInlineTitleWhenDetached: true,
+        );
+        addTearDown(ctrl.dispose);
+
+        TextStyle styleAbove(String label) => tester
+            .widget<DefaultTextStyle>(
+              find
+                  .ancestor(
+                    of: find.text(label),
+                    matching: find.byType(DefaultTextStyle),
+                  )
+                  .first,
+            )
+            .style;
+
+        Widget themedApp(Widget home) => MaterialApp(
+              theme: ThemeData(
+                brightness: Brightness.dark,
+                fontFamily: 'AppBodyFont',
+                cupertinoOverrideTheme: const CupertinoThemeData(
+                  brightness: Brightness.dark,
+                  textTheme: CupertinoTextThemeData(
+                    navTitleTextStyle: TextStyle(
+                      inherit: false,
+                      fontFamily: 'BrandNav',
+                    ),
+                    navLargeTitleTextStyle: TextStyle(
+                      inherit: false,
+                      fontFamily: 'BrandDisplay',
+                    ),
+                    navActionTextStyle: TextStyle(
+                      inherit: false,
+                      fontFamilyFallback: ['CJKFallback'],
+                    ),
+                  ),
+                ),
+              ),
+              home: home,
+            );
+
+        await tester.pumpWidget(
+          themedApp(
+            Scaffold(
+              appBar: GlassAppBar.pinned(
+                title: const Text('InlineTitle'),
+                actions: [GlassBarItem.text(title: 'Edit', onTap: () {})],
+              ),
+              body: const SizedBox.shrink(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final inlineStyle = styleAbove('InlineTitle');
+        expect(inlineStyle.inherit, isFalse);
+        expect(inlineStyle.fontFamily, 'BrandNav');
+        expect(inlineStyle.fontSize, 17.0);
+        expect(inlineStyle.fontWeight, FontWeight.w600);
+        expect(inlineStyle.letterSpacing, closeTo(-0.41, 0.001));
+        expect(
+          inlineStyle.color?.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32(),
+        );
+
+        final actionStyle = styleAbove('Edit');
+        expect(actionStyle.inherit, isFalse);
+        expect(actionStyle.fontFamily, 'CupertinoSystemText');
+        expect(actionStyle.fontFamilyFallback, ['CJKFallback']);
+        expect(actionStyle.fontSize, 17.0);
+        expect(actionStyle.fontWeight, FontWeight.w400);
+
+        await tester.pumpWidget(
+          themedApp(
+            GlassVerticalBar(
+              data: const GlassVerticalBarData(
+                edge: GlassVerticalBarEdge.trailing,
+                width: 84,
+                top: 76,
+                bottom: 26,
+              ),
+              child: Scaffold(
+                appBar: GlassAppBar.pinned(
+                  title: const Text('StripLarge'),
+                  largeTitleController: ctrl,
+                ),
+                body: const SizedBox.shrink(),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final stripStyle = styleAbove('StripLarge');
+        expect(stripStyle.inherit, isFalse);
+        expect(stripStyle.fontFamily, 'BrandDisplay');
+        expect(stripStyle.fontSize, 28.0);
+        expect(stripStyle.fontWeight, FontWeight.w700);
+        expect(stripStyle.letterSpacing, closeTo(0.38, 0.001));
+        expect(
+          stripStyle.color?.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32(),
+        );
+      },
+    );
+  });
 }
