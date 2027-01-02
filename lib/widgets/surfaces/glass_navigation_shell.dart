@@ -26,6 +26,7 @@ class GlassNavBarRegistration {
     this.leading = const <GlassBarItem>[],
     required this.showsBackButton,
     this.onBack,
+    this.backButtonColor,
     this.buttonSettings,
     this.buttonSize,
     this.toolbarHeight,
@@ -63,6 +64,11 @@ class GlassNavBarRegistration {
 
   /// Overrides the default back action (`Navigator.maybePop`).
   final VoidCallback? onBack;
+
+  /// Colour of the pinned back button's chevron.
+  ///
+  /// Defaults to [CupertinoColors.label] when null.
+  final Color? backButtonColor;
 
   /// Glass settings applied to this route's pinned chrome.
   final LiquidGlassSettings? buttonSettings;

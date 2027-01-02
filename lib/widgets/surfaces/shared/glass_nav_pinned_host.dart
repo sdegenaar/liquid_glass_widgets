@@ -747,14 +747,21 @@ double barIconSizeFor(Axis axis) => axis == Axis.vertical
 
 /// Chevron of the automatic back button in a bar laid out along [axis].
 ///
-/// Returns the same instance every time, so two routes' back buttons count as
-/// the same content and the chevron is not cross-faded between them.
-Widget barBackIconFor(Axis axis) => axis == Axis.vertical
-    ? const Icon(CupertinoIcons.back)
-    : const _HorizontalBarBackIcon();
+/// Compared by value in `_sameContent` (and canonicalised when [color] is null)
+/// so two routes' back buttons with the same colour count as the same content
+/// and the chevron is not cross-faded between them.
+Widget barBackIconFor(Axis axis, {Color? color}) => axis == Axis.vertical
+    ? (color == null
+        ? const Icon(CupertinoIcons.back)
+        : Icon(CupertinoIcons.back, color: color))
+    : (color == null
+        ? const _HorizontalBarBackIcon()
+        : _HorizontalBarBackIcon(color: color));
 
 class _HorizontalBarBackIcon extends StatelessWidget {
-  const _HorizontalBarBackIcon();
+  const _HorizontalBarBackIcon({this.color});
+
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -763,9 +770,10 @@ class _HorizontalBarBackIcon extends StatelessWidget {
       offset: Directionality.of(context) == TextDirection.rtl
           ? Offset(-offset.dx, offset.dy)
           : offset,
-      child: const Icon(
+      child: Icon(
         CupertinoIcons.back,
         size: GlassNavPinnedMetrics.backIconSize,
+        color: color,
       ),
     );
   }
@@ -1967,7 +1975,13 @@ GlassBarIconItem _backItem(
   Axis axis,
 ) {
   return GlassBarIconItem(
-    icon: barBackIconFor(axis),
+    icon: barBackIconFor(
+      axis,
+      color: CupertinoDynamicColor.maybeResolve(
+        registration.backButtonColor,
+        context,
+      ),
+    ),
     id: _backItemId,
     label: Localizations.of<CupertinoLocalizations>(
           context,
@@ -2696,6 +2710,9 @@ class GlassNavActionSlot {
   /// the morph gel keying off it is not.
   static bool _sameContent(Widget a, Widget b) {
     if (identical(a, b)) return true;
+    if (a is _HorizontalBarBackIcon && b is _HorizontalBarBackIcon) {
+      return a.color == b.color && a.key == b.key;
+    }
     return a is Icon &&
         b is Icon &&
         a.icon == b.icon &&
