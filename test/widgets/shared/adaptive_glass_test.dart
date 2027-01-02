@@ -121,6 +121,67 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(AdaptiveGlass), findsOneWidget);
     });
+
+    Finder rim(String painter) => find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter.runtimeType.toString() == painter);
+
+    Widget fallback({
+      required Brightness brightness,
+      LiquidShape shape = _shape,
+      bool highContrast = true,
+    }) =>
+        createTestApp(
+          child: MediaQuery(
+            data: MediaQueryData(
+              highContrast: highContrast,
+              devicePixelRatio: 2,
+            ),
+            child: GlassTheme(
+              data: GlassThemeData(brightness: brightness),
+              child: Center(
+                child: AdaptiveGlass(
+                  shape: shape,
+                  settings: _settings,
+                  quality: GlassQuality.standard,
+                  child: const SizedBox(width: 100, height: 50),
+                ),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('draws a dark hairline in light mode', (tester) async {
+      await tester.pumpWidget(fallback(brightness: Brightness.light));
+      expect(rim('_SpecularRimPainter'), findsNothing);
+      expect(
+        rim('_ContrastRimPainter'),
+        paints
+          ..path(
+            color: const Color(0xFF000000).withValues(alpha: 0.31),
+            strokeWidth: 0.5,
+            style: PaintingStyle.stroke,
+          ),
+      );
+    });
+
+    testWidgets('keeps the specular rim in dark mode', (tester) async {
+      await tester.pumpWidget(fallback(brightness: Brightness.dark));
+      expect(rim('_SpecularRimPainter'), findsOneWidget);
+      expect(rim('_ContrastRimPainter'), findsNothing);
+    });
+
+    testWidgets('draws no hairline on flat-edge surfaces or without contrast',
+        (tester) async {
+      await tester.pumpWidget(fallback(
+        brightness: Brightness.light,
+        shape: const LiquidRoundedSuperellipse(borderRadius: 0),
+      ));
+      expect(rim('_ContrastRimPainter'), findsNothing);
+
+      await tester.pumpWidget(
+          fallback(brightness: Brightness.light, highContrast: false));
+      expect(rim('_ContrastRimPainter'), findsNothing);
+    });
   });
 
   group('AdaptiveGlass _FrostedFallback interactive path', () {
