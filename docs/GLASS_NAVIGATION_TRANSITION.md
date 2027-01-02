@@ -237,6 +237,10 @@ bar.
   iPhone Duo's vertical strip, which keeps its native metrics, and in the
   upright status-row layout the chrome keeps its 44pt row rather than
   re-centring for a larger `buttonSize`.
+- **`backButtonColor` colours the back chevron.** The automatic back button
+  follows the app's brightness. Over content of the other brightness, pass
+  `backButtonColor` to `GlassAppBar.pinned` or `GlassPinnedBarChrome`, as you
+  would set `Icon.color` on your own items.
 
 ## Pinning from a bar that isn't `GlassAppBar`
 
@@ -296,8 +300,8 @@ instead, as `GlassButton.platformViewBackdrop` does for the bar's own, and is
 applied in-route as well so the two agree across the hand-over.
 
 `leading`, `backButton`, `leadingItemsSupplementBackButton`, `onBack`,
-`buttonSettings` and `buttonSize` mean exactly what they do on
-`GlassAppBar.pinned` — a non-empty `leading` replaces the back button in
+`backButtonColor`, `buttonSettings` and `buttonSize` mean exactly what they do
+on `GlassAppBar.pinned` — a non-empty `leading` replaces the back button in
 `chrome.leading` unless `leadingItemsSupplementBackButton` is set. The one
 addition is `enabled`, which is how an app with a **nested navigator** keeps
 the nested stack's roots

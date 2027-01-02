@@ -200,6 +200,7 @@ class GlassAppBar extends StatelessWidget
         pinnedBackButton = true,
         pinnedLeadingItemsSupplementBackButton = false,
         onBack = null,
+        backButtonColor = null,
         buttonSize = null,
         routeTitle = null;
 
@@ -234,6 +235,7 @@ class GlassAppBar extends StatelessWidget
     bool backButton = true,
     bool leadingItemsSupplementBackButton = false,
     this.onBack,
+    this.backButtonColor,
     this.routeTitle,
     this.buttonSize,
     this.centerTitle = true,
@@ -459,6 +461,14 @@ class GlassAppBar extends StatelessWidget
   /// router-specific pop instead, such as `context.pop()`.
   final VoidCallback? onBack;
 
+  /// Colour of the automatic back button's chevron on a [GlassAppBar.pinned]
+  /// bar.
+  ///
+  /// Defaults to [CupertinoColors.label] when null. Set it where the chevron
+  /// should follow the content behind the bar rather than the app's
+  /// brightness. Supports [CupertinoDynamicColor].
+  final Color? backButtonColor;
+
   /// The total preferred size of the app bar (toolbar + bottom widget).
   @override
   Size get preferredSize => Size.fromHeight(
@@ -560,6 +570,7 @@ class GlassAppBar extends StatelessWidget
         leadingItemsSupplementBackButton:
             pinnedLeadingItemsSupplementBackButton,
         onBack: onBack,
+        backButtonColor: backButtonColor,
         routeTitle: routeTitle ?? _extractPlainTitle(title),
         buttonSize: buttonSize,
         toolbarHeight: _effectiveToolbarHeight,
