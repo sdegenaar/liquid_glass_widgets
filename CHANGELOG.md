@@ -1,6 +1,6 @@
 # Unreleased
 
-Adds native iOS Reduce Transparency detection, nested-navigator and in-place morph support in `GlassNavigationShell`, iPadOS/macOS `GlassSheetSizing`, `GlassPopover` compact adaptation, inactive-window glass dimming (`GlassWindowActivityScope`), iOS 27 prominent tabs, navigation-bar scroll minimization, and pinned bar item overflow locks, along with pre-2.0 deprecations and the `1.x → 2.0` migration guide.
+Adds native iOS Reduce Transparency detection, nested-navigator and in-place morph support in `GlassNavigationShell`, iPadOS/macOS `GlassSheetSizing`, `GlassPopover` compact adaptation, inactive-window glass dimming (`GlassWindowActivityScope`), iOS 27 prominent tabs, navigation-bar scroll minimization, pinned bar item overflow locks, `GlassMenuItem.isChecked`, and `backButtonColor`, refines iOS 27 control metrics and Cupertino typography across menus, sheets, switches, and navigation bars, and adds the pre-2.0 deprecation bridge and migration guide.
 
 ## Features
 
@@ -11,10 +11,20 @@ Adds native iOS Reduce Transparency detection, nested-navigator and in-place mor
 - **Popover compact adaptation (`GlassPopover.compactAdaptation`):** Added `GlassPresentationAdaptation` (`automatic`, `popover`, `none`, `sheet`) so popovers can opt into adapting to a bottom `GlassModalSheet` on compact viewports (`< 600 pt`) while staying anchored popovers on regular viewports (preserving `1.x` popover defaults under `.automatic`).
 - **Inactive-window glass dimming (`GlassWindowActivityScope`):** Added `GlassWindowActivityScope` (mirroring SwiftUI's `@Environment(\.appearsActive)`) to collapse glass specular highlights and drop shadows and soften the face veil when a desktop or multi-window host loses focus (calibrated to macOS 27), with an explicit `appearsActive` override for custom hosts and tests.
 - **iOS 27 prominent tabs, nav-bar scroll minimization & pinned overflow lock:** Added `GlassTab(role: GlassTabRole.prominent)` to detach a prominent tab into a standalone trailing circular glass button (`62 × 62 pt`) across `GlassTabBar.bottom` and `GlassTabBar.minimizable`, `minimizationBehavior` / `minimizationRestoration` / `minimized` on `GlassAppBar` and `GlassAppBar.pinned` (synchronized with hoisted `GlassNavigationShell` chrome), and `GlassBarItemVisibilityPriority.pinned` to keep critical bar items out of horizontal `•••` overflow menus.
+- **Menu checkmarks & iOS 27 row metrics (`GlassMenuItem.isChecked`, #758):** Added `GlassMenuItem.isChecked` to render a leading checkmark with automatic per-list row indentation and selected semantics across `GlassMenu`, `GlassPullDownButton`, and `GlassContextMenu`, and calibrated menu spacing to native iOS 27 `UIMenu` metrics (`42 pt` rows, `10 pt` vertical padding, contiguous rows).
+- **Custom pinned back-button colour (`backButtonColor`, #761):** Added `backButtonColor` (with `CupertinoDynamicColor` support) on `GlassAppBar.pinned`, `GlassPinnedBarChrome`, and `GlassNavBarRegistration` so the automatic back chevron can adapt over light or dark content without spurious cross-fades across shared-colour routes.
+
+## Bug Fixes
+
+- **iOS 27 pinned-bar capsule, scroll-under surface & grabber metrics (#755, #759, #760):** Matched native iOS 27 `UINavigationBar` capsule height (`44 pt` slots with `13 pt` inter-icon gap, `26 pt` bar icons, and `30 pt` offset back chevron with seamless gap hit-testing), extended `GlassAppBar`'s scroll-under surface to `54 pt` below the status bar without shifting content, and updated `GlassModalSheet`'s default iOS 27 grabber to `60 × 4 pt` (`6 pt` top inset; `36 × 5 pt` preserved for `ios26`/`classic`).
+- **`CupertinoTextThemeData` navigation typography (#762):** Resolved `GlassLargeTitle`, `GlassAppBar`, `GlassBarItem.text`, and `GlassFullScreenCoverBar` / `GlassFullScreenCoverBarButton` typography from `CupertinoTheme.of(context).textTheme` (`CupertinoSystemDisplay` with `+0.38` tracking for large titles, isolating from `MaterialApp` body fonts, backfilling partial `inherit: false` overrides, and re-measuring large-title collapse height on `textScaler` and style changes).
+- **`GlassSwitch` drag track color & light-mode accessibility outline (#756, #757):** Kept `GlassSwitch`'s track colour held during thumb drags until release (with a `350 ms` release fade, respecting Reduce Motion) and added a `1 px` dark hairline contour on light-mode accessibility-fallback glass surfaces so controls stay clearly bounded over light backgrounds (including inside inactive `GlassWindowActivityScope` windows).
 
 ## Deprecations & Docs
 
 - **Pre-2.0 deprecation bridge & migration guide:** Marked `GlassToast` (and its helper types) and `GlassStyle.classic` (+ `GlassThemeData.classic()`, `GlassThemeVariant.classic*`, `GlassThemeSettings.classic*`, and `LiquidGlassSettings.classic*`) as `@Deprecated` for removal in `2.0.0`, and published `docs/MIGRATION_1.x_TO_2.0.md`.
+
+Thanks to [@DFelten](https://github.com/DFelten) (#755, #756, #757, #758, #759, #760, #761) and [@imariman](https://github.com/imariman) (#762) for their PRs.
 
 # 1.36.0
 

@@ -2237,6 +2237,10 @@ class _RegistrantEntry {
 /// Returns whether two registrations represent the same visual bar layout so
 /// routine `setState` rebuilds with fresh closures do not trigger spurious
 /// in-place capsule morphs.
+// Intentionally ignores styling-only updates such as `backButtonColor` and
+// `buttonSettings` so adaptive foreground/glass updates (e.g. scrolling off a
+// dark hero image) apply immediately without triggering a +20% structural gel
+// swell on the back capsule.
 bool _registrationsMorphEquivalent(
   GlassNavBarRegistration a,
   GlassNavBarRegistration b,

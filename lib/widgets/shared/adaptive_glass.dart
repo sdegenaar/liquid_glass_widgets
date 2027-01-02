@@ -1132,7 +1132,9 @@ class _FrostedFallback extends StatelessWidget {
         //
         // Suppressed for flat-edge shapes (borderRadius: 0) like app bars,
         // where the rim looks like a Material divider rather than a glass edge.
-        if (!_isFlatEdge(shape) && settings.effectiveLightIntensity > 0)
+        if (!_isFlatEdge(shape) &&
+            (settings.effectiveLightIntensity > 0 ||
+                (needsContrastRim && settings.rimShade > 0)))
           Positioned.fill(
             child: IgnorePointer(
               child: _ShapeClip(

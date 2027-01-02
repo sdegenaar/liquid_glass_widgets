@@ -20,7 +20,6 @@ Every replacement below is **already available in `1.37.0+`**, so you can adopt 
 | `GlassNavBarRegistration.presentSheet` | Hoisted `GlassBarItem.sheet` presents out of the shell capsule directly | Yes (`@Deprecated` in 1.x) |
 | Content containers default to `GlassSurfaceStyle.glass` | `GlassSurfaceStyle.solid` default for cards, grouped lists, date pickers, and `GlassModalSheet` content (`#514`) | Opt-in on 1.x today |
 | `GlassAppBar.pinned(...)` is a named constructor | `GlassAppBar(...)` uses pinned `GlassBarItem` clusters by default; widget-based leading/actions moves to a legacy constructor | Opt-in on 1.x today |
-| Lone `GlassBarItemBackground.shared` item is `46 pt` | Unified to `44 pt` on both sides, matching the back button and native iOS 26/27 | — |
 | `GlassTabBar.bottom` stretches full width for 2–3 tabs | Intrinsic compact capsule width by default for `<= 3` tabs (matches native `UITabBar`) | Opt-in via `tabWidth:` on 1.x |
 | Manual body spacing for `GlassScaffold` bars | Automatic live safe-area publishing into `GlassScaffold.body` (`#503`) | — |
 
@@ -144,8 +143,7 @@ In `2.0.0`, data-driven `GlassBarItem` clusters (`GlassAppBar.pinned`) become th
 
 Migrate widget-based `GlassAppBar(leading: ..., actions: [...])` bars to `GlassAppBar.pinned(leading: [GlassBarItem...], actions: [GlassBarItem...])` inside a `GlassNavigationShell` now on `1.x`.
 
-Also note two subtle geometry refinements landing in `2.0.0`:
-- Lone `GlassBarItemBackground.shared` items unify to `44 pt` (matching the back button) instead of `46 pt`.
+Also note one subtle geometry refinement landing in `2.0.0`:
 - `GlassTabBar.bottom` with `<= 3` tabs defaults to native compact capsule width (roughly `94 pt` per tab) when `tabWidth` is omitted; pass an explicit `tabWidth` if you want full-width stretching.
 
 ---
