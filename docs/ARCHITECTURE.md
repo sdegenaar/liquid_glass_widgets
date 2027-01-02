@@ -63,15 +63,16 @@ First-party rendering extensions developed specifically for `liquid_glass_widget
 * **`interaction_notification.dart`** (`lib/types/`): Implements "Smart Silence", allowing nested interactive children to inform parent sheets/surfaces to suppress surface-level scale or specular effects.
 
 ### Layer 3: Theming, Accessibility & Quality Pipeline (`lib/theme/`, `lib/types/`, `lib/utils/`)
-* **`GlassThemeData`, `GlassThemeSettings` & `GlassStyle`**: App-wide, cascade-inherited styling system supporting three design-era presets (`GlassStyle.ios27` default, `GlassStyle.ios26`, and `GlassStyle.classic`) for surface platters, interactive indicator lenses, inner shadows, and resting selection pills across light and dark modes.
+* **`GlassThemeData`, `GlassThemeSettings` & `GlassStyle`**: App-wide, cascade-inherited styling system supporting design-era presets (`GlassStyle.ios27` default and `GlassStyle.ios26`, plus `@Deprecated` `GlassStyle.classic` for `1.x` backwards compatibility) for surface platters, interactive indicator lenses, inner shadows, and resting selection pills across light and dark modes.
 * **Adaptive Quality Engine (`GlassQuality` & `GlassSurfaceStyle`)**:
   - `GlassQuality.premium`: Full Impeller multi-pass refraction, CoreAnimation face optics, chromatic aberration, and dynamic specular glints.
   - `GlassQuality.standard`: Single-pass lightweight shader (`lightweight_glass.frag` / `interactive_indicator.frag`) across Impeller, Skia, Web, and Desktop.
   - `GlassQuality.minimal`: Shader-free frosted `BackdropFilter` + Rec. 709 saturation + specular rim stroke (paired with `GlassThemeData.minimal()`).
   - `GlassSurfaceStyle.solid`: Zero-shader opaque Cupertino card/control surface for scrolling list cards and always-opaque sheets.
   - `GlassAdaptiveScope` auto-downgrades in real time (`premium` → frost-off → `standard` → `minimal`) when frame budget exceedances or thermal throttling are detected.
-* **Accessibility Engine (`GlassAccessibilityScope`)**:
-  - Automatically queries and respects `MediaQuery.reduceMotionOf(context)`, `highContrast`, and `reduceTransparency`.
+* **Accessibility & Window Activity (`GlassAccessibilityScope`, `GlassWindowActivityScope`)**:
+  - Automatically queries and respects `MediaQuery.reduceMotionOf(context)`, `highContrast`, and native iOS `UIAccessibility.isReduceTransparencyEnabled` (bridged via the zero-dependency Swift `LiquidGlassWidgetsPlugin`, active even without an enclosing scope).
+  - `GlassWindowActivityScope` mirrors SwiftUI `@Environment(\.appearsActive)`, attenuating specular highlights, shadows, veil opacity, and saturation on inactive desktop/iPadOS windows against live macOS 27 `NSGlassEffectView` optics.
 * **`GlassSpring` (`lib/utils/glass_spring.dart`)**:
   - Pure Flutter physics implementation adapted from Tim Lehmann's `motor` package (`CupertinoMotion` bouncy, snappy, smooth, interactive presets).
 

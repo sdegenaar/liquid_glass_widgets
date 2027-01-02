@@ -1,6 +1,6 @@
 # Platform Support
 
-> Last updated: 2026-12-14 · Tracks `v1.29+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
+> Last updated: 2027-01-02 · Tracks `v1.37+` (Flutter `>= 3.41.0`, Dart `>= 3.5.0`)
 
 This document describes the rendering behaviour, shader pipeline, known
 limitations, and developer guidance for every platform targeted by
@@ -153,10 +153,16 @@ cold-start persistence, and `GlassAdaptiveScopeConfig` examples.
   vertical chrome (`GlassVerticalBar`) are fully supported.
 - **Native `reduceTransparency` detection:** Bridged natively on iOS via
   `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled` +
-  `UIAccessibility.reduceTransparencyStatusDidChangeNotification`), falling back
-  to `MediaQuery.highContrastOf(context)` on non-iOS platforms and in headless
+  `UIAccessibility.reduceTransparencyStatusDidChangeNotification`), activating
+  automatically on iOS even without `LiquidGlassWidgets.wrap()` or
+  `GlassAccessibilityScope` and falling back to
+  `MediaQuery.highContrastOf(context)` on non-iOS platforms and in headless
   tests while awaiting upstream
   [Flutter #190318](https://github.com/flutter/flutter/issues/190318).
+- **iPadOS regular-width modals & popovers:** `GlassSheetSizing`
+  (`.form` `580 × 660 pt`, `.page`, `.fitted`, `.fixed`) and
+  `GlassPopover.compactAdaptation` are calibrated against live iPadOS 27
+  Simulator captures.
 - **`ClipRRect(borderRadius: 9999)` PlatformView forwarding:** Flutter
   PR [#177551](https://github.com/flutter/flutter/pull/177551) (included in
   Flutter `3.41+`) forwards `ClipRRect` clips to the iOS PlatformView mutator
@@ -211,9 +217,12 @@ final bool impellerAvailable = ui.ImageFilter.isShaderFilterSupported;
 - Most Apple Silicon and discrete-GPU Macs comfortably sustain
   `GlassQuality.premium` under `GlassAdaptiveScope`.
 - Full keyboard traversal (`Tab`, `Space`, `Enter`, `Escape`), single-node
-  VoiceOver semantics (`GlassFocusRegion`), mouse hover highlights, and
-  macOS-appropriate checked radio menu semantics (`GlassMenuItem.semanticsChecked`)
-  are supported across the widget library.
+  VoiceOver semantics (`GlassFocusRegion`), mouse hover highlights,
+  macOS-appropriate checked radio menu semantics (`GlassMenuItem.semanticsChecked`),
+  live macOS 27-calibrated inactive-window dimming (`GlassWindowActivityScope`,
+  matching `NSGlassEffectView` / `@Environment(\.appearsActive)`), and
+  regular-width floating form/page sheets (`GlassSheetSizing`) are supported
+  across the widget library.
 
 ---
 

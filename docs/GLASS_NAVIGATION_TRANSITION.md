@@ -241,6 +241,12 @@ bar.
   follows the app's brightness. Over content of the other brightness, pass
   `backButtonColor` to `GlassAppBar.pinned` or `GlassPinnedBarChrome`, as you
   would set `Icon.color` on your own items.
+- **Scroll-to-minimize syncs with hoisted chrome.** Setting
+  `minimizationBehavior` (`GlassBarMinimizeBehavior.onScrollDown` /
+  `.onScrollUp`), `minimizationRestoration`, `minimized`, and
+  `onMinimizedChanged` on `GlassAppBar.pinned` slides and dissolves the hoisted
+  leading/trailing capsules beneath the status-bar safe area in lockstep with
+  the bar's title and scroll-under surface.
 
 ## Pinning from a bar that isn't `GlassAppBar`
 
@@ -441,20 +447,17 @@ that future.
 
 ## Current limitations
 
-- A lone `shared` item still renders at the capsule's height rather than the
-  circular button's, so a single action is 2pt larger than a single `separate`
-  one. Unifying them would resize every shipped one-action bar, so it is
-  deliberately left for a major.
 - When horizontal leading and trailing pinned clusters exceed the available bar
   width, `GlassNavPinnedHost` collapses lower-priority items
-  (`GlassBarItem.visibilityPriority`: `low` → `standard` → `high`, preserving the
-  automatic back button) from the inner edge of the wider cluster (tie-breaking
-  to trailing) into a single trailing `•••` overflow menu. Passive
-  `GlassBarItem.custom` items without an `onTap` callback are only dropped at
-  `GlassBarItemVisibilityPriority.low`. If remaining uncollapsible items still
-  overlap at rest (`leading + trailing > available`, ignoring mid-transition
-  morphs and cross-fades), debug builds report a `FlutterError`. Vertical strip
-  overflow remains top-to-bottom FIFO.
+  (`GlassBarItem.visibilityPriority`: `low` → `standard` → `high`, while
+  `pinned` items and the automatic back button are never evicted) from the
+  inner edge of the wider cluster (tie-breaking to trailing) into a single
+  trailing `•••` overflow menu. Passive `GlassBarItem.custom` items without an
+  `onTap` callback are only dropped at `GlassBarItemVisibilityPriority.low`. If
+  remaining uncollapsible items still overlap at rest
+  (`leading + trailing > available`, ignoring mid-transition morphs and
+  cross-fades), debug builds report a `FlutterError`. Vertical strip overflow
+  remains top-to-bottom FIFO.
 - Changing a pinned bar's `actions` or `leading` in place via `setState`
   morphs smoothly in place (`animateInPlaceChanges: true`, default) using the
   same calibrated swell, budding/merging, and glyph cross-fade as route

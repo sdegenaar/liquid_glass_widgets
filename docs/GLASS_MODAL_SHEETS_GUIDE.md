@@ -86,6 +86,25 @@ builder: (context) => ConstrainedBox(
 ),
 ```
 
+### Sizing on iPadOS and macOS (`GlassSheetSizing`)
+
+Pass `sizing:` to `GlassModalSheet.show` (mirroring SwiftUI `.presentationSizing(_:)`) to size modals idiomatically on regular-width viewports (`>= 600 pt`, iPadOS / macOS / desktop) while keeping full-width bottom sheets on compact phones (`< 600 pt`):
+
+```dart
+GlassModalSheet.show<void>(
+  context: context,
+  sizing: GlassSheetSizing.form, // 580 × 660 pt centred floating card (32 pt corners)
+  // Alternatives:
+  // - GlassSheetSizing.page (52 pt H / 32 pt V margins, max 928 pt wide)
+  // - GlassSheetSizing.fitted / GlassSheetSizing.fittedWith(maxWidth: 480)
+  // - GlassSheetSizing.fixed(width: 460, height: 520)
+  builder: (context) => const AccountSettingsForm(),
+);
+```
+
+- **Single-stop modals** (default `detents: null` or a single detent) render as a centred floating card with `32 pt` continuous corners, honouring `placement` (`center` / `leading` / `trailing`, RTL-aware) and `morphFrom` droplet transitions.
+- **Explicit multi-stop detents** (e.g. `{GlassSheetDetent.medium, GlassSheetDetent.large}`) keep bottom-anchored sheet behaviour capped to the resolved `sizing` width.
+
 ## 2. Mastering Content & Interaction (The Pro Way)
 To make your content feel integrated with the "Liquid Glass" system, use these advanced techniques.
 
@@ -272,6 +291,9 @@ Configure the realism of the glass and how it turns into a solid color.
 | :--- | :--- | :--- | :--- |
 | `showDragIndicator` | `bool` | `true` | Toggle the horizontal grab handle at the top. |
 | `dragIndicatorColor` | `Color?` | `null` | Custom color for the grab handle bar. |
+| `dragIndicatorWidth` | `double?` | `null` (`60.0` on `ios27`; `36.0` on `ios26`/`classic`) | Width of the grab handle pill in logical pixels. |
+| `dragIndicatorHeight` | `double?` | `null` (`4.0` on `ios27`; `5.0` on `ios26`/`classic`) | Thickness of the grab handle pill in logical pixels. |
+| `dragIndicatorTopPadding` | `double?` | `null` (`6.0` on `ios27`; `5.0` on `ios26`/`classic`) | Gap between the sheet's top edge and the grab handle pill. |
 | `dragIndicatorSemanticLabel` | `String?` | `null` | Screen-reader label for the grab handle. Defaults to `'Drag handle'`; pass a localized string. |
 | `dragIndicatorSemanticHint` | `String?` | `null` | Screen-reader hint for the grab handle. Defaults to `'Swipe down to dismiss'`; pass a localized string. |
 | `enableTopFade` | `bool` | `false` | Gradient fade-out at the top edge in Full state. |
