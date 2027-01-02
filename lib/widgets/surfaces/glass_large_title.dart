@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/large_title_handover.dart';
+import '../../src/widgets/surfaces/nav_text_style_resolver.dart';
 import '../../src/widgets/surfaces/vertical_bar_reservation.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../types/glass_quality.dart';
@@ -362,24 +363,29 @@ class GlassLargeTitleController extends ChangeNotifier {
 class GlassLargeTitle extends StatefulWidget {
   /// Creates a large-title sliver.
   ///
-  /// [text] is the title displayed at 34pt (iOS 26 spec).
+  /// [text] is the navigation title displayed using
+  /// [CupertinoTextThemeData.navLargeTitleTextStyle] from the enclosing
+  /// [CupertinoTheme] (`CupertinoSystemDisplay`, `34.0` pt, [FontWeight.w700],
+  /// `+0.38` pt tracking, and [CupertinoColors.label] by default).
   /// [controller] coordinates the collapse animation with [GlassAppBar].
-  /// [searchBar] is an optional search widget (e.g. [GlassSearchBar]) that
+  /// [searchBar] is an optional search widget (e.g. `GlassSearchBar`) that
   /// collapses in Phase 2, after the large title is fully scrolled away.
   const GlassLargeTitle({
     required this.text,
     required this.controller,
     this.searchBar,
-    this.fontSize = 34.0,
-    this.fontWeight = FontWeight.w700,
-    this.letterSpacing = -0.5,
+    double? fontSize,
+    FontWeight? fontWeight,
+    double? letterSpacing,
     this.padding = const EdgeInsetsDirectional.fromSTEB(24, 0, 24, 8),
     this.searchBarPadding =
         const EdgeInsetsDirectional.symmetric(horizontal: 16, vertical: 4),
     this.color,
     this.trailing,
     super.key,
-  });
+  })  : _fontSize = fontSize,
+        _fontWeight = fontWeight,
+        _letterSpacing = letterSpacing;
 
   /// The navigation title text — should match the `title` passed to
   /// [GlassAppBar].
@@ -404,14 +410,33 @@ class GlassLargeTitle extends StatefulWidget {
   /// should set its `height` to match.
   final Widget? searchBar;
 
-  /// Font size of the large title. Defaults to `34.0` (iOS 26 spec).
-  final double fontSize;
+  final double? _fontSize;
+  final FontWeight? _fontWeight;
+  final double? _letterSpacing;
 
-  /// Font weight. Defaults to [FontWeight.w700].
-  final FontWeight fontWeight;
+  /// Font size of the large title.
+  ///
+  /// Returns the explicit constructor value when provided, or `34.0` (the
+  /// stock [CupertinoTextThemeData.navLargeTitleTextStyle] size) when omitted.
+  /// At build time, an omitted value resolves from the enclosing
+  /// [CupertinoTheme]'s [CupertinoTextThemeData.navLargeTitleTextStyle].
+  double get fontSize => _fontSize ?? 34.0;
 
-  /// Letter spacing. Defaults to `-0.5` (iOS 26 spec).
-  final double letterSpacing;
+  /// Font weight of the large title.
+  ///
+  /// Returns the explicit constructor value when provided, or
+  /// [FontWeight.w700] when omitted. At build time, an omitted value resolves
+  /// from the enclosing [CupertinoTheme]'s
+  /// [CupertinoTextThemeData.navLargeTitleTextStyle].
+  FontWeight get fontWeight => _fontWeight ?? FontWeight.w700;
+
+  /// Letter spacing of the large title.
+  ///
+  /// Returns the explicit constructor value when provided, or `0.38` (Apple
+  /// HIG's SF Pro Display tracking at 34pt) when omitted. At build time, an
+  /// omitted value resolves from the enclosing [CupertinoTheme]'s
+  /// [CupertinoTextThemeData.navLargeTitleTextStyle].
+  double get letterSpacing => _letterSpacing ?? 0.38;
 
   /// Padding around the title row.
   ///
@@ -435,8 +460,11 @@ class GlassLargeTitle extends StatefulWidget {
   /// matching iOS 26's search bar insets under a large title.
   final EdgeInsetsGeometry searchBarPadding;
 
-  /// Title text colour. Defaults to [CupertinoColors.label] resolved from
-  /// the current theme — correct dark-mode behaviour automatically.
+  /// Optional title text colour override.
+  ///
+  /// When `null`, resolves [CupertinoTextThemeData.navLargeTitleTextStyle]'s
+  /// colour (defaulting to [CupertinoColors.label]) against the current
+  /// [BuildContext], supporting [CupertinoDynamicColor] automatically.
   final Color? color;
 
   /// Optional widget at the trailing edge of the title row.
@@ -532,19 +560,34 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
       _handoverFade.value = next ? 0.0 : 1.0;
       _scheduleMeasure();
     }
-    if (oldWidget.fontSize != widget.fontSize ||
+    if (oldWidget.text != widget.text ||
+        oldWidget._fontSize != widget._fontSize ||
+        oldWidget._fontWeight != widget._fontWeight ||
+        oldWidget._letterSpacing != widget._letterSpacing ||
         oldWidget.padding != widget.padding ||
+        oldWidget.trailing != widget.trailing ||
         oldWidget.searchBar != widget.searchBar) {
       _scheduleMeasure();
     }
   }
 
   bool _reduceMotion = false;
+  TextScaler? _lastTextScaler;
+  TextStyle? _lastNavLargeTitleStyle;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    final scaler = MediaQuery.textScalerOf(context);
+    final navStyle =
+        CupertinoTheme.of(context).textTheme.navLargeTitleTextStyle;
+    if (_lastTextScaler != null &&
+        (scaler != _lastTextScaler || navStyle != _lastNavLargeTitleStyle)) {
+      _scheduleMeasure();
+    }
+    _lastTextScaler = scaler;
+    _lastNavLargeTitleStyle = navStyle;
     final bar = GlassVerticalBar.maybeOf(context);
     if (bar == _bar) return;
     // Moving in or out of the strip changes what the collapse measures, and
@@ -754,6 +797,18 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
     );
   }
 
+  TextStyle _resolveTitleStyle(BuildContext context) =>
+      resolveCupertinoChromeTextStyle(
+        context,
+        stock: const CupertinoTextThemeData().navLargeTitleTextStyle,
+        themeStyle: CupertinoTheme.of(context).textTheme.navLargeTitleTextStyle,
+        fontSizeOverride: widget._fontSize,
+        fontWeightOverride: widget._fontWeight,
+        letterSpacingOverride: widget._letterSpacing,
+        colorOverride: widget.color,
+        defaultHeight: 1.1,
+      );
+
   @override
   Widget build(BuildContext context) {
     final bar = _bar;
@@ -762,8 +817,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
     final progress = widget.controller.collapseProgress;
     final searchProgress = widget.controller.searchBarCollapseProgress;
     final rawOffset = widget.controller.rawScrollOffset;
-    final effectiveColor =
-        widget.color ?? CupertinoColors.label.resolveFrom(context);
+    final effectiveTitleStyle = _resolveTitleStyle(context);
 
     // ── iOS 26 ease-in fade (Phase 1) ─────────────────────────────────────
     // Large title stays opaque longer, drops off quickly — matching UIKit.
@@ -831,13 +885,7 @@ class _GlassTitleSliverState extends State<GlassLargeTitle>
                               headingLevel: 1,
                               child: Text(
                                 widget.text,
-                                style: TextStyle(
-                                  fontSize: widget.fontSize,
-                                  fontWeight: widget.fontWeight,
-                                  letterSpacing: widget.letterSpacing,
-                                  color: effectiveColor,
-                                  height: 1.1,
-                                ),
+                                style: effectiveTitleStyle,
                               ),
                             ),
                           ),

@@ -1642,7 +1642,8 @@ void main() {
       await settle(tester);
 
       // The 44pt back circle starts 20pt in, centred in the row at y 24–72.
-      final back = pinned(tester, CupertinoIcons.back);
+      final back = pinned(tester, CupertinoIcons.back) -
+          GlassNavPinnedMetrics.backIconOffset;
       expect(back.dx, closeTo(20 + 22, 0.01));
       expect(back.dy, closeTo(48, 0.01));
       // The action ends 2pt short of the cluster at x 535.

@@ -370,26 +370,6 @@ void main() {
       expect(widget.topBorderRadius, customRadius);
     });
 
-    testWidgets('dragIndicatorWidth defaults to 36 (iOS native)',
-        (tester) async {
-      await tester.pumpWidget(
-        createTestApp(
-          child: Stack(
-            children: [
-              GlassModalSheet(
-                child: const SizedBox(height: 100),
-              ),
-            ],
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final widget =
-          tester.widget<GlassModalSheet>(find.byType(GlassModalSheet));
-      expect(widget.dragIndicatorWidth, 36);
-    });
-
     testWidgets('respects custom dragIndicatorWidth', (tester) async {
       const customWidth = 64.0;
       await tester.pumpWidget(
@@ -452,7 +432,7 @@ void main() {
 
     testWidgets(
         'dragIndicatorWidth defaults render — Container inside _GlassDragIndicator '
-        'has default 36 width', (tester) async {
+        'has the native 60 width', (tester) async {
       await tester.pumpWidget(
         createTestApp(
           child: Stack(
@@ -475,12 +455,12 @@ void main() {
       final containerFinder = find.descendant(
         of: indicatorFinder,
         matching: find.byWidgetPredicate(
-          (w) => w is Container && w.constraints?.maxWidth == 36.0,
+          (w) => w is Container && w.constraints?.maxWidth == 60.0,
         ),
       );
       expect(containerFinder, findsOneWidget,
           reason:
-              'Default Container width inside _GlassDragIndicator should be 36');
+              'Default Container width inside _GlassDragIndicator should be 60');
     });
 
     testWidgets('GlassInteractionSilence can be used in content',

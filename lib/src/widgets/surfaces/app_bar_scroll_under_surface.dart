@@ -32,6 +32,29 @@ import '../../../widgets/shared/glass_isolation_scope.dart';
 import '../../../widgets/surfaces/glass_app_bar.dart'
     show GlassAppBarSurfaceStyle;
 
+/// Height of the scroll-under surface below the status bar on iOS 27.
+///
+/// A `UINavigationBar` is 54 pt high: its 44 pt buttons sit at the top, and the
+/// surface with its hairline ends 10 pt below them (iOS 27.0 and 27.3).
+const double kGlassAppBarSurfaceHeight = 54.0;
+
+/// How far the scroll-under surface reaches below a toolbar row of
+/// [toolbarHeight], so a standard row gets a [kGlassAppBarSurfaceHeight]
+/// surface without the bar itself growing or its content moving.
+///
+/// Zero for rows shorter than the standard 44 pt, which are compact on purpose,
+/// for bars with a [hasBottom] widget, which ends the bar itself, and for a
+/// surface that is [alwaysVisible], since it would cover the top of the content
+/// at rest.
+double resolveGlassAppBarSurfaceOverhang({
+  required double toolbarHeight,
+  required bool hasBottom,
+  required bool alwaysVisible,
+}) {
+  if (hasBottom || alwaysVisible || toolbarHeight < 44.0) return 0.0;
+  return math.max(0.0, kGlassAppBarSurfaceHeight - toolbarHeight);
+}
+
 /// Default scroll distance (in logical pixels) over which the scroll-under
 /// surface fades from transparent to full strength, matching
 /// `CupertinoNavigationBar.automaticBackgroundVisibility`.
@@ -572,6 +595,7 @@ class GlassAppBarBackdropHost extends StatefulWidget {
   const GlassAppBarBackdropHost({
     super.key,
     required this.usesFullBlur,
+    this.surfaceOverhang = 0.0,
     required this.automaticSurfaceVisibility,
     required this.surfaceAppearanceExtent,
     required this.backdropBlurSigma,
@@ -585,6 +609,9 @@ class GlassAppBarBackdropHost extends StatefulWidget {
   });
 
   final bool usesFullBlur;
+
+  /// How far the surface is painted below the bar's own bounds.
+  final double surfaceOverhang;
   final bool automaticSurfaceVisibility;
   final double surfaceAppearanceExtent;
   final double backdropBlurSigma;
@@ -657,8 +684,12 @@ class _GlassAppBarBackdropHostState extends State<GlassAppBarBackdropHost> {
       clipBehavior: Clip.none,
       children: [
         if (widget.usesFullBlur)
-          Positioned.fill(
+          Positioned(
             key: const ValueKey('glass_app_bar_scroll_under_surface'),
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: -widget.surfaceOverhang,
             child: GlassAppBarScrollUnderSurface(
               automaticVisibility: widget.automaticSurfaceVisibility,
               appearanceExtent: widget.surfaceAppearanceExtent,
