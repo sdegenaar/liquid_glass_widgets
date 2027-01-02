@@ -317,20 +317,25 @@ class GlassModalSheet extends StatefulWidget {
   /// English "Swipe down to dismiss". Pass a localized string.
   final String? dragIndicatorSemanticHint;
 
-  /// Width of the drag handle pill in logical pixels. Defaults to 36
-  /// (iOS native). Bump higher (e.g. 64) for sheets where the handle
-  /// reads as the primary affordance and the thinner default feels
-  /// too subtle relative to the rest of the sheet's content.
-  final double dragIndicatorWidth;
+  /// Width of the drag handle pill in logical pixels.
+  ///
+  /// If null, follows the active [GlassStyle]: 60 for [GlassStyle.ios27] (the
+  /// native iOS 27 grabber) and 36 for [GlassStyle.ios26] and
+  /// [GlassStyle.classic].
+  final double? dragIndicatorWidth;
 
-  /// Thickness of the drag handle pill in logical pixels. Defaults to 4.
-  /// Apple's sheets draw theirs 5pt thick.
-  final double dragIndicatorHeight;
+  /// Thickness of the drag handle pill in logical pixels.
+  ///
+  /// If null, follows the active [GlassStyle]: 4 for [GlassStyle.ios27] and 5
+  /// for [GlassStyle.ios26] and [GlassStyle.classic].
+  final double? dragIndicatorHeight;
 
   /// Gap between the sheet's top edge and the drag handle pill, in logical
-  /// pixels. Defaults to 8. Apple's sheets sit theirs about 5pt down, which
-  /// also leaves more room between the pill and a header row beneath it.
-  final double dragIndicatorTopPadding;
+  /// pixels.
+  ///
+  /// If null, follows the active [GlassStyle]: 6 for [GlassStyle.ios27] and 5
+  /// for [GlassStyle.ios26] and [GlassStyle.classic].
+  final double? dragIndicatorTopPadding;
 
   /// Whether to enable a gradient fade effect at the top of the sheet.
   final bool enableTopFade;
@@ -384,9 +389,9 @@ class GlassModalSheet extends StatefulWidget {
     this.dragIndicatorColor,
     this.dragIndicatorSemanticLabel,
     this.dragIndicatorSemanticHint,
-    this.dragIndicatorWidth = 36,
-    this.dragIndicatorHeight = 5,
-    this.dragIndicatorTopPadding = 5,
+    this.dragIndicatorWidth,
+    this.dragIndicatorHeight,
+    this.dragIndicatorTopPadding,
     this.glowColor,
     this.glowRadius = 1.5,
     this.suppressInteractionOnChildren = false,
@@ -565,9 +570,9 @@ class GlassModalSheet extends StatefulWidget {
     String? dragIndicatorSemanticLabel,
     String? dragIndicatorSemanticHint,
     String? barrierLabel,
-    double dragIndicatorWidth = 36,
-    double dragIndicatorHeight = 5,
-    double dragIndicatorTopPadding = 5,
+    double? dragIndicatorWidth,
+    double? dragIndicatorHeight,
+    double? dragIndicatorTopPadding,
     double? topBorderRadius = 38,
     double? bottomBorderRadius,
     double? fullTopBorderRadius = 38,
