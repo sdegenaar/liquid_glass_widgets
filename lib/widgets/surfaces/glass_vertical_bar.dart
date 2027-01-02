@@ -83,6 +83,9 @@ abstract final class GlassVerticalBarMetrics {
   /// is 100pt tall. A lone item is a [controlExtent] circle instead.
   static const double itemExtent = 50.0;
 
+  /// Icon size of the controls in the strip.
+  static const double iconSize = 22.0;
+
   /// Distance from the strip's inner edge, the one facing the content, to its
   /// controls. The controls are therefore not centred in the strip: in the
   /// 84pt strip they sit 12pt from the content and 24pt from the screen edge.
