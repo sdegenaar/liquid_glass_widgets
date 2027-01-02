@@ -137,21 +137,8 @@ class _ComposeEmailSheetState extends State<ComposeEmailSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Sheet Grabber Handle
-            const SizedBox(height: 8),
-            Center(
-              child: Container(
-                width: 36,
-                height: 5,
-                decoration: BoxDecoration(
-                  color: isDark
-                      ? const Color(0xFF5A5A5E)
-                      : const Color(0xFFC7C7CC),
-                  borderRadius: BorderRadius.circular(2.5),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
+            // Clearance for GlassModalSheet's built-in grabber handle
+            const SizedBox(height: 19),
 
             // ── Top Bar ──────────────────────────────────────────────────────
             // This Padding row is outside the Builder so it NEVER rebuilds
