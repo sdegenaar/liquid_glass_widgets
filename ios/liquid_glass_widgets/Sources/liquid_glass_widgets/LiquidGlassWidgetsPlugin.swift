@@ -240,16 +240,17 @@ private final class ReduceTransparencyObserver: NSObject {
   }
 
   @objc private func refresh() {
-    let current = UIAccessibility.isReduceTransparencyEnabled
-    guard current != isEnabled else { return }
-    isEnabled = current
+    let update = { [weak self] in
+      guard let self else { return }
+      let current = UIAccessibility.isReduceTransparencyEnabled
+      guard current != self.isEnabled else { return }
+      self.isEnabled = current
+      self.onChange(current)
+    }
     if Thread.isMainThread {
-      onChange(current)
+      update()
     } else {
-      DispatchQueue.main.async { [weak self] in
-        guard let self else { return }
-        self.onChange(self.isEnabled)
-      }
+      DispatchQueue.main.async(execute: update)
     }
   }
 }

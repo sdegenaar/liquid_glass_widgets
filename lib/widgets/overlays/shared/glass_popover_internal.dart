@@ -746,7 +746,7 @@ class _GlassPopoverState extends State<GlassPopover>
       _adaptedSheetOpen = false;
       _adaptedSheetCloseNotified = false;
       _adaptedSheetController = null;
-      if (!alreadyNotified) {
+      if (!alreadyNotified && mounted) {
         widget.onClose?.call();
       }
     });

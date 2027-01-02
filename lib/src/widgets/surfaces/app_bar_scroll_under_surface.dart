@@ -17,7 +17,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, ValueListenable, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/scheduler.dart';
 
@@ -25,6 +26,7 @@ import '../../renderer/glass_backdrop_group.dart';
 import '../../renderer/glass_backdrop_group_boundary.dart'
     show GlassBackdropHoistOptOut, GlassBackdropHoistSlot;
 import '../../renderer/liquid_glass_renderer.dart' show GlassMaterializeScope;
+import '../../utils/ios_accessibility_bridge.dart';
 import '../../../theme/glass_theme.dart';
 import '../../../theme/glass_theme_helpers.dart';
 import '../../../types/glass_quality.dart';
@@ -290,10 +292,20 @@ class _GlassAppBarScrollUnderSurfaceState
   late bool _lastReportedActive;
   double _lastExtentUnderBar = 0.0;
   bool _postFrameSyncScheduled = false;
+  bool _observingIosAccessibility = false;
+
+  void _handleIosAccessibilityChanged() {
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      IosAccessibilityBridge.instance
+          .addListener(_handleIosAccessibilityChanged);
+      _observingIosAccessibility = true;
+    }
     final ScrollController? controller =
         widget.automaticVisibility ? widget.scrollController : null;
     _lastExtentUnderBar =
@@ -450,6 +462,11 @@ class _GlassAppBarScrollUnderSurfaceState
 
   @override
   void dispose() {
+    if (_observingIosAccessibility) {
+      IosAccessibilityBridge.instance
+          .removeListener(_handleIosAccessibilityChanged);
+      _observingIosAccessibility = false;
+    }
     _attachedScrollController?.removeListener(_handleScrollControllerChanged);
     _attachedScrollController = null;
     _scrollNotificationObserver?.removeListener(_handleScrollNotification);

@@ -674,5 +674,45 @@ void main() {
         expect(frameZero?.reduceTransparency, isTrue);
       },
     );
+
+    testWidgets(
+      'AdaptiveGlass reacts live to iOS reduceTransparency toggles even without '
+      'an enclosing GlassAccessibilityScope',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async => false);
+
+        await tester.pumpWidget(
+          const MediaQuery(
+            data: MediaQueryData(highContrast: false),
+            child: MaterialApp(
+              home: Center(
+                child: AdaptiveGlass(
+                  shape: LiquidRoundedSuperellipse(borderRadius: 16),
+                  settings: LiquidGlassSettings.ios27Light,
+                  quality: GlassQuality.standard,
+                  child: SizedBox(width: 100, height: 44),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(LightweightLiquidGlass), findsOneWidget);
+
+        // Native iOS pushes Reduce Transparency -> true without any
+        // GlassAccessibilityScope wrapper in the app tree.
+        const codec = StandardMethodCodec();
+        await messenger.handlePlatformMessage(
+          channel.name,
+          codec.encodeMethodCall(const MethodCall('didChange', true)),
+          (_) {},
+        );
+        await tester.pump();
+        expect(find.byType(LightweightLiquidGlass), findsNothing);
+        expect(find.byType(BackdropFilter), findsOneWidget);
+      },
+    );
   });
 }

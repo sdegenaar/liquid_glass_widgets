@@ -101,6 +101,8 @@ class IosAccessibilityBridge implements ValueListenable<bool?> {
     } on MissingPluginException {
       // Plugin not registered (e.g. unit tests or non-plugin embedders); keep
       // `value == null` so callers fall back to `MediaQuery.highContrastOf`.
+    } on PlatformException {
+      // Unexpected platform error; fall back cleanly without crashing startup.
     }
   }
 

@@ -6,6 +6,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/utils/ios_accessibility_bridge.dart';
 import '../../src/widgets/shared/impeller_override.dart';
 import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
@@ -219,6 +220,24 @@ class AdaptiveGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Zero-boilerplate iOS reactivity: when no GlassAccessibilityScope is
+    // mounted above this widget, subscribe directly to IosAccessibilityBridge
+    // so live Reduce Transparency toggles and the async frame-1 native read
+    // rebuild this glass surface cleanly. When GlassAccessibilityScope IS
+    // present, it owns the single app-wide listener with zero extra widgets.
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        GlassAccessibilityData.maybeOf(context) == null) {
+      IosAccessibilityBridge.instance.observe();
+      return ValueListenableBuilder<bool?>(
+        valueListenable: IosAccessibilityBridge.instance,
+        builder: (innerContext, _, __) => _buildGlass(innerContext),
+      );
+    }
+    return _buildGlass(context);
+  }
+
+  Widget _buildGlass(BuildContext context) {
     // 1. Resolve Settings
     // In grouped mode, the explicit `settings` field is a const placeholder;
     // we must inherit the real settings from the ancestor layer.
