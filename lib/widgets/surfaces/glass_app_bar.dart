@@ -59,7 +59,8 @@ enum GlassAppBarSurfaceStyle {
   ///
   /// The surface paints as a sibling behind the bar's title and glass buttons
   /// (never wrapping the buttons in a backdrop filter), spans the status bar
-  /// and toolbar bounds, respects [GlassAccessibilityData.reduceTransparency],
+  /// and the 54 pt of a native iOS 27 navigation bar (10 pt more than the
+  /// default toolbar row, without moving the content), respects [GlassAccessibilityData.reduceTransparency],
   /// and skips its [BackdropFilter] (falling back to a translucent tint and
   /// hairline) when an enclosing `GlassAdaptiveScope` steps down to
   /// `GlassQuality.minimal`.
@@ -388,7 +389,8 @@ class GlassAppBar extends StatelessWidget
 
   /// The height of the toolbar row (excluding [bottom]).
   ///
-  /// Defaults to `44.0` to match iOS 26 navigation bar height. When
+  /// Defaults to `44.0`, the height of the native bar buttons. The scroll-under
+  /// surface reaches down to 54 pt, where the native bar ends. When
   /// [buttonSize] exceeds [toolbarHeight], the effective toolbar height
   /// expands to [buttonSize] so buttons are never clipped.
   final double toolbarHeight;
@@ -712,6 +714,11 @@ class GlassAppBar extends StatelessWidget
     // sample the live blur AND still share 1 Pass-1 + 1 Pass-2 copy.
     return GlassAppBarBackdropHost(
       usesFullBlur: usesFullBlur,
+      surfaceOverhang: resolveGlassAppBarSurfaceOverhang(
+        toolbarHeight: _effectiveToolbarHeight,
+        hasBottom: bottom != null,
+        alwaysVisible: !automaticSurfaceVisibility,
+      ),
       automaticSurfaceVisibility: automaticSurfaceVisibility,
       surfaceAppearanceExtent: surfaceAppearanceExtent,
       backdropBlurSigma: backdropBlurSigma,

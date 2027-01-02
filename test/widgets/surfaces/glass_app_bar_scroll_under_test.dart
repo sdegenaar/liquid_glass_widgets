@@ -1190,6 +1190,64 @@ void main() {
     );
 
     testWidgets(
+      'ends 54pt below the status bar like UINavigationBar, without moving the '
+      'bar, its title, or the content',
+      (tester) async {
+        final controller = ScrollController();
+        addTearDown(controller.dispose);
+        for (final (appBar, surfaceEnd, rowHeight) in [
+          (const GlassAppBar(title: Text('Bar')), 116.0, 44.0),
+          (GlassAppBar.pinned(title: const Text('Bar')), 116.0, 44.0),
+          (
+            GlassAppBar.pinned(title: const Text('Bar'), buttonSize: 48),
+            116.0,
+            48.0
+          ),
+          // A bar that is already taller, or compact on purpose, keeps its own
+          // height.
+          (
+            const GlassAppBar(title: Text('Bar'), toolbarHeight: 60),
+            122.0,
+            60.0
+          ),
+          (
+            const GlassAppBar(title: Text('Bar'), toolbarHeight: 32),
+            94.0,
+            32.0
+          ),
+          // Always visible: it must not cover the content at rest.
+          (
+            const GlassAppBar(
+              title: Text('Bar'),
+              automaticSurfaceVisibility: false,
+            ),
+            106.0,
+            44.0
+          ),
+        ]) {
+          await tester.pumpWidget(
+            buildScrollableScaffold(appBar: appBar, controller: controller),
+          );
+          controller.jumpTo(0);
+          await tester.pump();
+          expect(appBar.preferredSize.height, rowHeight);
+          expect(
+              tester.getSize(find.byType(GlassAppBar)).height, 62 + rowHeight);
+          expect(tester.getCenter(find.text('Bar')).dy,
+              closeTo(62 + rowHeight / 2, 0.5));
+          final restingItem = tester.getTopLeft(find.text('Item 0')).dy;
+
+          controller.jumpTo(40);
+          await tester.pump();
+          expect(tester.getRect(findScrollUnderBackdropFilter()),
+              Rect.fromLTRB(0, 0, 800, surfaceEnd));
+          expect(tester.getTopLeft(find.text('Item 1')).dy,
+              closeTo(restingItem + 60 - 40, 0.01));
+        }
+      },
+    );
+
+    testWidgets(
       'GlassScaffold(extendBody: false) suppresses automatic fullBlur while '
       'still honoring explicit surfaceStyle: fullBlur',
       (tester) async {
