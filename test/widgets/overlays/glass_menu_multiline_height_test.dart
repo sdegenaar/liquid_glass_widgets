@@ -89,8 +89,8 @@ void main() {
         final singleLineHeight = await measurePanelHeight(maxLines: 1);
         final multiLineHeight = await measurePanelHeight(maxLines: 2);
 
-        // 6 * 44 + 5 * 2 (gaps) + 24 (top + bottom padding) = 298.0.
-        expect(singleLineHeight, closeTo(298.0, 0.5));
+        // 6 * 42 + 20 (top + bottom padding) = 272.0.
+        expect(singleLineHeight, closeTo(272.0, 0.5));
         expect(multiLineHeight, closeTo(singleLineHeight, 0.5));
 
         // Non-scrollable: natural content fits exact panel viewport.
@@ -233,12 +233,12 @@ void main() {
         final afterH =
             tester.getSize(find.byKey(const ValueKey('after'))).height;
 
-        expect(shortH, closeTo(44.0, 0.5));
-        expect(wrap2H, greaterThan(44.0));
-        expect(nl2H, greaterThan(44.0));
+        expect(shortH, closeTo(42.0, 0.5));
+        expect(wrap2H, greaterThan(42.0));
+        expect(nl2H, greaterThan(42.0));
         expect(nl3H, greaterThan(nl2H));
 
-        final expectedTotal = 24.0 + // top + bottom padding
+        final expectedTotal = 20.0 + // top + bottom padding
             shortH +
             wrap2H +
             nl2H +
@@ -247,8 +247,7 @@ void main() {
             sizedTrailingH +
             const GlassMenuDivider().height +
             const GlassMenuLabel(title: 'Section').height +
-            afterH +
-            8 * 2.0; // gaps between 9 entries
+            afterH;
 
         expect(
           tester.getSize(_scrollViewFinder()).height,
@@ -329,10 +328,9 @@ void main() {
 
         final sub1H =
             tester.getSize(find.byKey(const ValueKey('sub-1'))).height;
-        expect(sub1H, greaterThan(44.0));
+        expect(sub1H, greaterThan(42.0));
         final dividerH = const GlassMenuDivider().height;
-        final expectedCardH =
-            24.0 + 44.0 + dividerH + 44.0 + sub1H + 44.0 + 4 * 2.0;
+        final expectedCardH = 20.0 + 42.0 + dividerH + 42.0 + sub1H + 42.0;
         final activeScroll = _scrollViewFinder().last;
         expect(frame1H, closeTo(expectedCardH, 0.5));
         expect(
@@ -381,7 +379,7 @@ void main() {
         await tester.pumpAndSettle();
 
         final wideH = tester.getSize(_scrollViewFinder()).height;
-        expect(wideH, closeTo(24.0 + 44.0 + 2.0 + 44.0, 0.5));
+        expect(wideH, closeTo(20.0 + 42.0 + 42.0, 0.5));
 
         // Shrink menuWidth so the exact same instance wraps to 2 lines
         // (220 - 56 = 164pt < 289pt).
@@ -391,8 +389,8 @@ void main() {
         final narrowFlexH =
             tester.getSize(find.byKey(const ValueKey('flex'))).height;
         final narrowH = tester.getSize(_scrollViewFinder()).height;
-        expect(narrowFlexH, greaterThan(44.0));
-        expect(narrowH, closeTo(24.0 + narrowFlexH + 2.0 + 44.0, 0.5));
+        expect(narrowFlexH, greaterThan(42.0));
+        expect(narrowH, closeTo(20.0 + narrowFlexH + 42.0, 0.5));
 
         // Bump TextScaler while keeping identical items & width.
         await tester.pumpWidget(
@@ -409,8 +407,7 @@ void main() {
         final scaledEndH =
             tester.getSize(find.byKey(const ValueKey('end'))).height;
         final scaledPanelH = tester.getSize(_scrollViewFinder()).height;
-        expect(
-            scaledPanelH, closeTo(24.0 + scaledFlexH + 2.0 + scaledEndH, 0.5));
+        expect(scaledPanelH, closeTo(20.0 + scaledFlexH + scaledEndH, 0.5));
       },
     );
 
@@ -455,7 +452,7 @@ void main() {
         expect(tallIconH, closeTo(56.0, 0.5)); // 40 + 16
         expect(
           tester.getSize(_scrollViewFinder()).height,
-          closeTo(24.0 + tallStyleH + 2.0 + tallIconH, 0.5),
+          closeTo(20.0 + tallStyleH + tallIconH, 0.5),
         );
       },
     );
@@ -512,12 +509,11 @@ void main() {
         final belowRect = tester.getRect(find.byKey(const ValueKey('below')));
 
         expect(shortcutH,
-            greaterThan(44.0)); // Wrapped onto 2 lines (2 * lineH + 16)
+            greaterThan(42.0)); // Wrapped onto 2 lines (2 * lineH + 16)
         expect(tallTrailingH, closeTo(76.0, 0.5)); // 60 + 16
         expect(
           tester.getSize(_scrollViewFinder()).height,
-          closeTo(
-              24.0 + shortcutH + tallTrailingH + belowRect.height + 4.0, 0.5),
+          closeTo(20.0 + shortcutH + tallTrailingH + belowRect.height, 0.5),
         );
 
         final scroll =

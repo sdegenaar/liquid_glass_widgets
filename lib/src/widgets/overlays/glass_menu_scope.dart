@@ -116,6 +116,18 @@ class GlassMenuGlideRegistry {
   }
 }
 
+/// Distance from a row's leading edge to its checkmark, in place of the 16 pt
+/// inset of rows without one (iOS 27 `UIMenu`: 21 pt from the platter edge).
+const double kGlassMenuCheckmarkInset = 9.0;
+
+/// Width reserved for the checkmark (iOS 27 `UIMenu`: titles start 43 pt from
+/// the platter edge instead of 28 pt).
+const double kGlassMenuCheckmarkColumnWidth = 22.0;
+
+/// How much further in a row's content starts when its list has a checkmark.
+const double kGlassMenuCheckmarkIndent =
+    kGlassMenuCheckmarkInset + kGlassMenuCheckmarkColumnWidth - 16.0;
+
 /// Internal scope published by `GlassMenu` and `GlassContextMenu` so embedded
 /// controls (such as `GlassPalettePicker`) can detect menu context, dismiss the
 /// menu on selection, and participate in continuous finger-scrubbing gestures.
@@ -125,6 +137,7 @@ class GlassMenuScope extends InheritedWidget {
     required this.closeMenu,
     required this.isInteractive,
     required this.glideRegistry,
+    this.hasCheckmarks = false,
     required super.child,
   });
 
@@ -139,6 +152,10 @@ class GlassMenuScope extends InheritedWidget {
   /// measurement passes.
   final GlassMenuGlideRegistry? glideRegistry;
 
+  /// Whether any row of this list is checked, so every row reserves the
+  /// checkmark column.
+  final bool hasCheckmarks;
+
   /// Returns the nearest enclosing [GlassMenuScope], or `null` when outside a
   /// menu.
   static GlassMenuScope? maybeOf(BuildContext context) =>
@@ -147,5 +164,6 @@ class GlassMenuScope extends InheritedWidget {
   @override
   bool updateShouldNotify(covariant GlassMenuScope oldWidget) =>
       isInteractive != oldWidget.isInteractive ||
+      hasCheckmarks != oldWidget.hasCheckmarks ||
       !identical(glideRegistry, oldWidget.glideRegistry);
 }

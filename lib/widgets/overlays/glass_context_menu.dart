@@ -1147,6 +1147,7 @@ class _GlassContextMenuRouteStaticState
         height: action.height,
         isPressed: action.isPressed,
         isSelected: action.isSelected,
+        isChecked: action.isChecked,
         semanticsSelected: action.semanticsSelected,
         enabled: action.enabled,
         titleStyle: action.titleStyle,
@@ -1412,6 +1413,8 @@ class _GlassContextMenuRouteStaticState
                   closeMenu: _dismissMenu,
                   isInteractive: !isMeasurement,
                   glideRegistry: isMeasurement ? null : _glideRegistry,
+                  hasCheckmarks: widget.actions
+                      .any((a) => a is GlassMenuItem && a.isChecked),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,

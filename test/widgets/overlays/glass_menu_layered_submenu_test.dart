@@ -330,7 +330,7 @@ void main() {
         reason:
             'Reduce Motion shows the card fully without waiting for a fade');
     expect(
-        paintedRect(tester, surfaceFor(header(1))).height, closeTo(220, .05));
+        paintedRect(tester, surfaceFor(header(1))).height, closeTo(200, .05));
     await tester.tap(header(1));
     await tester.pump();
     expect(c.submenuDepth, 0);

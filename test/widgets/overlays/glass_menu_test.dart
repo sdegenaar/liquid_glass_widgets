@@ -1644,7 +1644,7 @@ void main() {
   });
 
   testWidgets(
-      'a slide-to-select released over the gap between two rows activates a '
+      'a slide-to-select released on the seam between two rows activates a '
       'row', (tester) async {
     final controller = GlassMenuController();
     final tapped = <String>[];
@@ -1675,15 +1675,14 @@ void main() {
     controller.open();
     await tester.pumpAndSettle();
 
-    // Rows are separated by a 2px gap; just below the midpoint between the
-    // two row centres lies inside it.
+    // Rows touch, so the midpoint between the two row centres is the seam.
     final copy = tester.getCenter(find.text('Copy'));
     final cut = tester.getCenter(find.text('Cut'));
     final gesture = await tester.startGesture(copy);
     await tester.pump();
     await gesture.moveTo(cut);
     await tester.pump();
-    await gesture.moveTo(Offset(copy.dx, (copy.dy + cut.dy) / 2 + 0.5));
+    await gesture.moveTo(Offset(copy.dx, (copy.dy + cut.dy) / 2));
     await tester.pump();
     await gesture.up();
     await tester.pumpAndSettle();

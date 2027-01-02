@@ -1,5 +1,6 @@
 import 'dart:async' show Timer;
 import 'package:flutter/cupertino.dart';
+import '../../src/widgets/overlays/glass_menu_scope.dart';
 import '../../theme/glass_theme.dart';
 import '../../types/glass_style.dart';
 import '../shared/glass_focus_region.dart';
@@ -19,10 +20,11 @@ class GlassMenuItem extends StatefulWidget {
     this.icon,
     this.isDestructive = false,
     this.trailing,
-    this.height = 44.0,
+    this.height = 42.0,
     this.subtitle,
     this.isPressed,
     this.isSelected = false,
+    this.isChecked = false,
     this.semanticsSelected,
     this.enabled = true,
     this.titleStyle,
@@ -68,21 +70,38 @@ class GlassMenuItem extends StatefulWidget {
 
   /// Height of the item.
   ///
-  /// Defaults to 44.0 (standard iOS touch target).
+  /// Defaults to 42.0 (the iOS 27 `UIMenu` row). The row grows for wrapped
+  /// titles, subtitles, and larger text.
   final double height;
 
   /// External override for the pressed state.
   final bool? isPressed;
 
   /// Whether the item is currently selected (e.g. by a sliding pill).
+  ///
+  /// This is the highlight that follows the finger, not the menu's current
+  /// choice; use [isChecked] for that.
   final bool isSelected;
 
+  /// Whether the item is the menu's current choice, marked with a leading
+  /// checkmark like a `UIMenu` action in the `on` state.
+  ///
+  /// While any [GlassMenuItem] of a list is checked, every [GlassMenuItem] of
+  /// that list makes room for the checkmark so their titles stay aligned.
+  /// Each submenu is its own list. A list without a checked item keeps its
+  /// regular inset.
+  ///
+  /// A checked item also reports itself as selected to assistive technologies
+  /// unless [semanticsSelected] says otherwise.
+  final bool isChecked;
+
   /// Whether this row is the menu's current choice, for assistive
-  /// technologies only; it does not change how the row is drawn.
+  /// technologies only; it does not change how the row is drawn. See
+  /// [isChecked] for a visible checkmark.
   ///
   /// `true` or `false` report a selectable row in that state (give every row
-  /// of a single-selection menu a value); `null` (the default) reports no
-  /// selected state, as before.
+  /// of a single-selection menu a value); `null` (the default) reports a
+  /// selected state only when [isChecked] is true.
   final bool? semanticsSelected;
 
   /// Whether the item should handle its own interactions.
@@ -341,6 +360,9 @@ class _GlassMenuItemState extends State<GlassMenuItem>
             ? destructiveColor
             : baseColor.withValues(alpha: 0.9));
 
+    final bool hasCheckmarkColumn = widget.isChecked ||
+        (GlassMenuScope.maybeOf(context)?.hasCheckmarks ?? false);
+
     final Color pressWash = (style == GlassStyle.classic || isDark)
         ? const Color(0x26FFFFFF)
         : const Color(0x14000000);
@@ -384,7 +406,12 @@ class _GlassMenuItemState extends State<GlassMenuItem>
                       milliseconds: 150), // Smooth fade out on release
               curve: Curves.easeOutCubic,
               constraints: BoxConstraints(minHeight: widget.height),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              padding: EdgeInsetsDirectional.fromSTEB(
+                hasCheckmarkColumn ? kGlassMenuCheckmarkInset : 16,
+                8,
+                16,
+                8,
+              ),
               decoration: BoxDecoration(
                 color: backgroundColor,
                 borderRadius: BorderRadius.circular(24),
@@ -405,6 +432,23 @@ class _GlassMenuItemState extends State<GlassMenuItem>
                             : null);
                     final row = Row(
                       children: [
+                        // Checkmark column
+                        if (hasCheckmarkColumn)
+                          SizedBox(
+                            width: kGlassMenuCheckmarkColumnWidth,
+                            child: widget.isChecked
+                                ? Align(
+                                    alignment: AlignmentDirectional.centerStart,
+                                    child: Icon(
+                                      CupertinoIcons.check_mark,
+                                      size: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: textColor,
+                                    ),
+                                  )
+                                : null,
+                          ),
+
                         // Icon
                         if (widget.icon != null) ...[
                           IconTheme(
@@ -456,7 +500,10 @@ class _GlassMenuItemState extends State<GlassMenuItem>
                     );
 
                     if (constraints.hasBoundedWidth) {
-                      final double minRequired = (widget.icon != null
+                      final double minRequired = (hasCheckmarkColumn
+                              ? kGlassMenuCheckmarkColumnWidth
+                              : 0.0) +
+                          (widget.icon != null
                               ? (widget.iconSize + 12.0)
                               : 0.0) +
                           (trailing != null ? 24.0 : 0.0);
@@ -490,8 +537,8 @@ class _GlassMenuItemState extends State<GlassMenuItem>
       semanticValue: widget.subtitle,
       // Only the semantic choice is reported. The visual [isSelected] follows
       // the glide pill, and announcing it would mark whichever row is hovered.
-      tracksSelection: widget.semanticsSelected != null,
-      isSelected: widget.semanticsSelected ?? false,
+      tracksSelection: widget.semanticsSelected != null || widget.isChecked,
+      isSelected: widget.semanticsSelected ?? widget.isChecked,
       isFocusedNotifier: isFocused,
       isHoveredNotifier: isHovered,
       onKeyboardActivate: _handleKeyboardActivate,

@@ -233,8 +233,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
+      // The row's center is just under the swipe slop from the trigger's.
       final itemCenter = tester.getCenter(find.text('Disabled Item'));
-      await gesture.moveTo(itemCenter);
+      await gesture.moveTo(itemCenter + const Offset(0, 8));
       await tester.pump();
 
       await gesture.up();

@@ -117,6 +117,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   // slide-to-select drags O(1) with zero per-frame paragraph layout.
   final Map<GlassMenuItem, double> _itemHeightCache =
       Map<GlassMenuItem, double>.identity();
+  final Map<GlassMenuItem, double> _checkedItemHeightCache =
+      Map<GlassMenuItem, double>.identity();
   double? _heightCacheMenuWidth;
   TextScaler? _heightCacheTextScaler;
   TextDirection? _heightCacheTextDirection;
@@ -129,6 +131,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   void _clearItemHeightCache() {
     _itemHeightCache.clear();
+    _checkedItemHeightCache.clear();
   }
 
   /// Snapshots inherited typography/icon dependencies during
@@ -157,6 +160,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             _heightCacheLocale != locale) ||
         _heightCacheDefaultIconSize != defaultIconSize) {
       _itemHeightCache.clear();
+      _checkedItemHeightCache.clear();
       _heightCacheMenuWidth = menuWidth;
       _heightCacheTextScaler = textScaler;
       _heightCacheTextDirection = textDirection;
@@ -1147,7 +1151,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         sourceRowTop: sourceOffset,
         sourceScrollOffset:
             _scrollController.hasClients ? _scrollController.offset : 0.0,
-        sourceRowHeight: _getScaledItemHeight(parent, context),
+        sourceRowHeight: _getScaledItemHeight(parent, _items),
       ));
       _cachedWrappedItems = null;
       _hoveredIndex = null;
@@ -1337,7 +1341,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final recededParent = _scaleLevelRect(parentRect, _kRecedeScale);
     final rowCentreY = recededParent.top +
         (level.sourceRowTop + level.sourceRowHeight / 2) * _kRecedeScale;
-    final headerHeight = _getScaledItemHeight(level.list.first, context);
+    final headerHeight = _getScaledItemHeight(level.list.first, level.list);
     var height = _visibleListHeight(level.list);
     var top = rowCentreY - _kBodyVerticalPadding - headerHeight / 2;
     final root = _restingBodyOverlayRect();
@@ -1580,7 +1584,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     final receded = _scaleLevelRect(parentRect, _kRecedeScale);
     final card = _cardRect(depth);
     final centre = _listRowTop(index, items) +
-        _getScaledItemHeight(items[index], context) / 2 -
+        _getScaledItemHeight(items[index], items) / 2 -
         _submenuStack[depth].sourceScrollOffset;
     final y = receded.top + centre * _kRecedeScale;
     return y > card.top && y < card.bottom;
@@ -1590,7 +1594,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _listRowTop(int index, List<Widget> list) {
     var offset = _kBodyVerticalPadding;
     for (var i = 0; i < index && i < list.length; i++) {
-      offset += _getScaledItemHeight(list[i], context) + _kRowGap;
+      offset += _getScaledItemHeight(list[i], list);
     }
     return offset;
   }
@@ -1598,8 +1602,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _listHeight(List<Widget> list) {
     var height = 2.0 * _kBodyVerticalPadding;
     for (var i = 0; i < list.length; i++) {
-      height += _getScaledItemHeight(list[i], context);
-      if (i < list.length - 1) height += _kRowGap;
+      height += _getScaledItemHeight(list[i], list);
     }
     return height;
   }
@@ -2459,17 +2462,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
     // the height budget, triggering unwanted scrolling (GitHub issue).
     final screenSize = _viewportSize();
 
-    // Sum all menu item heights, scaled by text scaler
-    final itemHeights = widget.items.fold<double>(
-      0.0,
-      (sum, item) => sum + _getScaledItemHeight(item, context),
-    );
-
-    // Add vertical padding (12px top + 12px bottom = 24px total)
-    // plus vertical gaps between items (2px each)
-    final gaps = (widget.items.length - 1) * 2.0;
-    final naturalHeight =
-        math.min(itemHeights + 24.0 + gaps, _maximumStackHeight);
+    final naturalHeight = _visibleListHeight(widget.items);
 
     if (widget.autoAdjustToScreen) {
       if (screenSize != null) {
@@ -2849,10 +2842,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: _kBodyVerticalPadding),
-          for (var i = 0; i < resolvedItems.length; i++) ...[
-            resolvedItems[i],
-            if (i < resolvedItems.length - 1) const SizedBox(height: _kRowGap),
-          ],
+          ...resolvedItems,
           const SizedBox(height: _kBodyVerticalPadding),
         ],
       );
@@ -2865,7 +2855,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: _kBodyVerticalPadding),
-          for (var i = 0; i < resolvedItems.length; i++) ...[
+          for (var i = 0; i < resolvedItems.length; i++)
             if (_isCoveredRow(coveredDepth, i, items))
               Opacity(
                 opacity: itemOpacity * coveredOpacity,
@@ -2878,8 +2868,6 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
               )
             else
               resolvedItems[i],
-            if (i < resolvedItems.length - 1) const SizedBox(height: _kRowGap),
-          ],
           const SizedBox(height: _kBodyVerticalPadding),
         ],
       );
@@ -2888,6 +2876,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
       closeMenu: _closeMenu,
       isInteractive: interactive,
       glideRegistry: interactive ? _glideRegistry : null,
+      hasCheckmarks: _hasCheckmarks(items),
       child: rows,
     );
 
@@ -2961,7 +2950,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
                       (_scrollController.hasClients
                           ? _scrollController.offset
                           : 0.0),
-                  height: _getScaledItemHeight(items[hoveredIndex], context),
+                  height: _getScaledItemHeight(items[hoveredIndex], items),
                   child: Container(
                     decoration: BoxDecoration(
                       color: effectiveSelectionColor,
@@ -3120,6 +3109,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
               enablePressScale: item.enablePressScale,
               submenu: item.submenu,
               isSelected: isSelected,
+              isChecked: item.isChecked,
               isPressed: isPressed,
               semanticsSelected: item.semanticsSelected,
               onTap: () {
@@ -3169,6 +3159,9 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   double _visibleListHeight(List<Widget> items) =>
       math.min(_listHeight(items), _maximumStackHeight);
 
+  static bool _hasCheckmarks(List<Widget> list) =>
+      list.any((item) => item is GlassMenuItem && item.isChecked);
+
   /// Measures the rendered height of [item] using [TextPainter] at the row's
   /// available text width so single-line titles with `maxLines > 1` are not
   /// over-counted, while wrapping titles and Dynamic Type scale accurately on
@@ -3177,17 +3170,24 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   /// Results are cached in [_itemHeightCache] per open cycle and invalidated
   /// automatically whenever `menuWidth` or the inherited text environment
   /// changes, keeping morph ticks and slide-to-select drags O(1).
-  double _getScaledItemHeight(Widget item, BuildContext context) {
+  ///
+  /// [list] is the list [item] belongs to: its checkmark column narrows every
+  /// row's text.
+  double _getScaledItemHeight(Widget item, List<Widget> list) {
     if (item is GlassMenuItem) {
       final menuWidth = widget.menuWidth;
       if (_heightCacheDefaultTextStyle == null) {
         _syncItemHeightEnv(context);
       } else if (_heightCacheMenuWidth != menuWidth) {
         _itemHeightCache.clear();
+        _checkedItemHeightCache.clear();
         _heightCacheMenuWidth = menuWidth;
       }
 
-      final cached = _itemHeightCache[item];
+      final hasCheckmarks = _hasCheckmarks(list);
+      final heightCache =
+          hasCheckmarks ? _checkedItemHeightCache : _itemHeightCache;
+      final cached = heightCache[item];
       if (cached != null) return cached;
 
       final textScaler = _heightCacheTextScaler ?? TextScaler.noScaling;
@@ -3217,7 +3217,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         return effective;
       }
 
-      double leadingWidth = 0.0;
+      double leadingWidth = hasCheckmarks ? kGlassMenuCheckmarkIndent : 0.0;
       double leadingHeight = 0.0;
       final icon = item.icon;
       if (icon != null) {
@@ -3233,7 +3233,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
           iconW = item.iconSize;
           iconH = item.iconSize;
         }
-        leadingWidth = iconW + 12.0; // icon + SizedBox(width: 12)
+        leadingWidth += iconW + 12.0; // icon + SizedBox(width: 12)
         leadingHeight = iconH;
       }
 
@@ -3333,7 +3333,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         item.height,
         rowContentHeight + itemVerticalPadding,
       );
-      _itemHeightCache[item] = measured;
+      heightCache[item] = measured;
       return measured;
     }
     // Dividers and labels don't contain user-facing scaled text
@@ -3357,21 +3357,18 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
     if (!isWithinActiveZone) return null;
 
-    double currentOffset = 12.0;
+    double currentOffset = _kBodyVerticalPadding;
     for (int i = 0; i < _items.length; i++) {
       final item = _items[i];
-      final itemHeight = _getScaledItemHeight(item, context);
+      final itemHeight = _getScaledItemHeight(item, _items);
 
-      // Rows own half of each 2 px gap on either side, so the hit zones are
-      // contiguous: a release between two rows activates the nearer row
-      // instead of silently doing nothing.
-      if (y >= currentOffset - 1.0 && y < currentOffset + itemHeight + 1.0) {
+      if (y >= currentOffset && y < currentOffset + itemHeight) {
         if (item is GlassMenuItem && item.enabled) {
           return i;
         }
         break;
       }
-      currentOffset += itemHeight + 2.0; // height + 2px gap
+      currentOffset += itemHeight;
     }
     return null;
   }
@@ -3439,8 +3436,9 @@ class _SelectionItemWrapper extends StatelessWidget {
 
 const Duration _kSubmenuMorphDuration = Duration(milliseconds: 320);
 const Curve _kSubmenuMorphCurve = Curves.easeOutCubic;
-const double _kBodyVerticalPadding = 12.0;
-const double _kRowGap = 2.0;
+// iOS 27 `UIMenu`: 10 pt above the first and below the last row, and no gap
+// between rows.
+const double _kBodyVerticalPadding = 10.0;
 
 /// How late (seconds) the drawn trigger capsule trails the close width spring.
 const double _kCloseCapsuleDelay = 0.05;
