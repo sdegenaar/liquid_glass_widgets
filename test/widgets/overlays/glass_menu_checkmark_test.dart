@@ -157,6 +157,36 @@ void main() {
       expect(tester.getSize(find.text(title)).height, lessThan(wrapped));
     });
 
+    testWidgets(
+        'reused item instance re-measures when a sibling toggles isChecked while open',
+        (tester) async {
+      final controller = GlassMenuController();
+      const title = 'Abc defg';
+      final sharedRow = item(title, maxLines: 2);
+
+      await tester.pumpWidget(host(controller, [item('A'), sharedRow]));
+      controller.open();
+      await tester.pumpAndSettle();
+      final singleLineHeight = tester.getSize(find.text(title)).height;
+
+      // Toggle a sibling row to checked while keeping the exact same
+      // `sharedRow` instance: the height cache must not return the stale
+      // unindented measurement.
+      await tester.pumpWidget(
+        host(controller, [item('A', isChecked: true), sharedRow]),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSize(find.text(title)).height,
+        greaterThan(singleLineHeight),
+      );
+      final scrollable = tester.state<ScrollableState>(
+        find.ancestor(of: row(title), matching: find.byType(Scrollable)).first,
+      );
+      expect(scrollable.position.maxScrollExtent, 0);
+    });
+
     testWidgets('is announced as selected unless overridden', (tester) async {
       final handle = tester.ensureSemantics();
       await tester.pumpWidget(

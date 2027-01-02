@@ -117,6 +117,8 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
   // slide-to-select drags O(1) with zero per-frame paragraph layout.
   final Map<GlassMenuItem, double> _itemHeightCache =
       Map<GlassMenuItem, double>.identity();
+  final Map<GlassMenuItem, double> _checkedItemHeightCache =
+      Map<GlassMenuItem, double>.identity();
   double? _heightCacheMenuWidth;
   TextScaler? _heightCacheTextScaler;
   TextDirection? _heightCacheTextDirection;
@@ -129,6 +131,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
 
   void _clearItemHeightCache() {
     _itemHeightCache.clear();
+    _checkedItemHeightCache.clear();
   }
 
   /// Snapshots inherited typography/icon dependencies during
@@ -157,6 +160,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
             _heightCacheLocale != locale) ||
         _heightCacheDefaultIconSize != defaultIconSize) {
       _itemHeightCache.clear();
+      _checkedItemHeightCache.clear();
       _heightCacheMenuWidth = menuWidth;
       _heightCacheTextScaler = textScaler;
       _heightCacheTextDirection = textDirection;
@@ -3176,10 +3180,14 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         _syncItemHeightEnv(context);
       } else if (_heightCacheMenuWidth != menuWidth) {
         _itemHeightCache.clear();
+        _checkedItemHeightCache.clear();
         _heightCacheMenuWidth = menuWidth;
       }
 
-      final cached = _itemHeightCache[item];
+      final hasCheckmarks = _hasCheckmarks(list);
+      final heightCache =
+          hasCheckmarks ? _checkedItemHeightCache : _itemHeightCache;
+      final cached = heightCache[item];
       if (cached != null) return cached;
 
       final textScaler = _heightCacheTextScaler ?? TextScaler.noScaling;
@@ -3209,8 +3217,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         return effective;
       }
 
-      double leadingWidth =
-          _hasCheckmarks(list) ? kGlassMenuCheckmarkIndent : 0.0;
+      double leadingWidth = hasCheckmarks ? kGlassMenuCheckmarkIndent : 0.0;
       double leadingHeight = 0.0;
       final icon = item.icon;
       if (icon != null) {
@@ -3326,7 +3333,7 @@ class _GlassMenuState extends State<GlassMenu> with TickerProviderStateMixin {
         item.height,
         rowContentHeight + itemVerticalPadding,
       );
-      _itemHeightCache[item] = measured;
+      heightCache[item] = measured;
       return measured;
     }
     // Dividers and labels don't contain user-facing scaled text
