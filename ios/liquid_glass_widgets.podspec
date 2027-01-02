@@ -4,7 +4,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'liquid_glass_widgets'
-  s.version          = '0.0.1'
+  s.version          = '1.37.0'
   s.summary          = 'Bridges iOS UIKit system geometry and Reduce Transparency state.'
   s.description      = <<-DESC
 Reads UIKit reserved regions (such as iPhone Duo's status cluster) and native
