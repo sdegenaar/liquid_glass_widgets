@@ -6,6 +6,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/glass_frost_budget.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
+import '../../src/utils/ios_accessibility_bridge.dart';
 import '../../src/widgets/shared/impeller_override.dart';
 import '../../src/widgets/shared/oval_clip_policy.dart';
 import '../../theme/glass_theme.dart';
@@ -18,6 +19,7 @@ import '../../utils/glass_performance_monitor.dart';
 import 'glass_accessibility_scope.dart';
 import 'glass_adaptive_scope.dart';
 import 'glass_isolation_scope.dart';
+import 'glass_window_activity_scope.dart';
 import 'lightweight_liquid_glass.dart';
 import 'inherited_liquid_glass.dart';
 
@@ -218,6 +220,24 @@ class AdaptiveGlass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Zero-boilerplate iOS reactivity: when no GlassAccessibilityScope is
+    // mounted above this widget, subscribe directly to IosAccessibilityBridge
+    // so live Reduce Transparency toggles and the async frame-1 native read
+    // rebuild this glass surface cleanly. When GlassAccessibilityScope IS
+    // present, it owns the single app-wide listener with zero extra widgets.
+    if (!kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        GlassAccessibilityData.maybeOf(context) == null) {
+      IosAccessibilityBridge.instance.observe();
+      return ValueListenableBuilder<bool?>(
+        valueListenable: IosAccessibilityBridge.instance,
+        builder: (innerContext, _, __) => _buildGlass(innerContext),
+      );
+    }
+    return _buildGlass(context);
+  }
+
+  Widget _buildGlass(BuildContext context) {
     // 1. Resolve Settings
     // In grouped mode, the explicit `settings` field is a const placeholder;
     // we must inherit the real settings from the ancestor layer.
@@ -241,11 +261,19 @@ class AdaptiveGlass extends StatelessWidget {
     // the caller has intentionally requested a different body mode —
     // otherwise GlassBodyMode.clear tintColor requests are silently
     // discarded and the capsule stays neutral grey.
-    final resolvedSettings = _resolveOwnLayerSettings(
+    final rawResolvedSettings = _resolveOwnLayerSettings(
       settings: settings,
       useOwnLayer: useOwnLayer,
       inherited: inherited,
     );
+    final bool appearsActive =
+        GlassWindowActivityScope.appearsActiveOf(context);
+    final bool alreadyAttenuated = inherited != null &&
+        inherited.isWindowAttenuated &&
+        identical(rawResolvedSettings, inherited.settings);
+    final resolvedSettings = (!appearsActive && !alreadyAttenuated)
+        ? GlassWindowActivityScope.attenuateSettings(rawResolvedSettings)
+        : rawResolvedSettings;
     final baseSettings = GlassMaterializeScope.resolveSettings(
       context,
       resolvedSettings,
@@ -455,6 +483,7 @@ class AdaptiveGlass extends StatelessWidget {
             isBlurProvidedByAncestor: true,
             hasExplicitSettings: inherited?.hasExplicitSettings ?? false,
             hasExplicitQuality: inherited?.hasExplicitQuality ?? false,
+            isWindowAttenuated: !appearsActive,
             child: content,
           ),
         );
@@ -1122,7 +1151,9 @@ class _FrostedFallback extends StatelessWidget {
         //
         // Suppressed for flat-edge shapes (borderRadius: 0) like app bars,
         // where the rim looks like a Material divider rather than a glass edge.
-        if (!_isFlatEdge(shape) && settings.effectiveLightIntensity > 0)
+        if (!_isFlatEdge(shape) &&
+            (settings.effectiveLightIntensity > 0 ||
+                (needsContrastRim && settings.rimShade > 0)))
           Positioned.fill(
             child: IgnorePointer(
               child: _ShapeClip(

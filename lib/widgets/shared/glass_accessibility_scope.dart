@@ -1,4 +1,7 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
+import '../../src/utils/ios_accessibility_bridge.dart';
 import '../../utils/accessibility_config.dart' as glass_config;
 
 // ---------------------------------------------------------------------------
@@ -12,9 +15,12 @@ import '../../utils/accessibility_config.dart' as glass_config;
 //     Affects: GlassSegmentedControl, GlassTabBar, GlassSwitch,
 //              GlassSlider — every widget that uses GlassSpring internally.
 //
-//   • Reduce Transparency — MediaQuery.highContrastOf(context)
-//     Flutter does not expose UIAccessibility.isReduceTransparencyEnabled
-//     directly. highContrast is the closest platform signal available.
+//   • Reduce Transparency — On iOS, sourced directly from native
+//     `UIAccessibility.isReduceTransparencyEnabled` via this package's iOS
+//     plugin (with live updates on
+//     `UIAccessibility.reduceTransparencyStatusDidChangeNotification`). On
+//     other platforms (and in headless tests without a mocked channel), falls
+//     back to `MediaQuery.highContrastOf(context)`.
 //     When true, AdaptiveGlass replaces the glass shader with a solid frosted
 //     surface (a plain BackdropFilter blur + opaque tinted panel), eliminating
 //     all refraction, specular, and chromatic aberration.
@@ -76,6 +82,15 @@ bool _systemReduceMotion(BuildContext context) {
   return MediaQuery.disableAnimationsOf(context) || features.reduceMotion;
 }
 
+bool _systemReduceTransparency(BuildContext context) {
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+    IosAccessibilityBridge.instance.observe();
+    final nativeValue = IosAccessibilityBridge.instance.value;
+    if (nativeValue != null) return nativeValue;
+  }
+  return MediaQuery.highContrastOf(context);
+}
+
 /// Accessibility state for the liquid glass widget tree.
 ///
 /// Obtain with [GlassAccessibilityData.of] or [GlassAccessibilityData.maybeOf].
@@ -95,8 +110,9 @@ class GlassAccessibilityData {
 
   /// When true, the glass shader should degrade to a plain frosted surface.
   ///
-  /// Sourced from [MediaQuery.highContrastOf] as the closest available
-  /// Flutter proxy for iOS "Reduce Transparency".
+  /// On iOS, sourced natively from `UIAccessibility.isReduceTransparencyEnabled`
+  /// via the package's iOS plugin; falls back to [MediaQuery.highContrastOf] on
+  /// other platforms and in environments where the native plugin is unavailable.
   final bool reduceTransparency;
 
   /// The no-accessibility-restriction default used when no scope is in tree.
@@ -134,7 +150,7 @@ class GlassAccessibilityData {
     // 3. Read system flags so accessibility is respected with no dev setup.
     return GlassAccessibilityData(
       reduceMotion: _systemReduceMotion(context),
-      reduceTransparency: MediaQuery.highContrastOf(context),
+      reduceTransparency: _systemReduceTransparency(context),
     );
   }
 
@@ -188,7 +204,8 @@ class GlassAccessibilityScope extends StatefulWidget {
 
   /// Override for the reduce-transparency preference.
   ///
-  /// When null, the value is sourced from [MediaQuery.highContrastOf].
+  /// When null, reads native `UIAccessibility.isReduceTransparencyEnabled` on
+  /// iOS (falling back to [MediaQuery.highContrastOf] elsewhere).
   final bool? reduceTransparency;
 
   /// The widget subtree that will have access to the glass accessibility data.
@@ -205,12 +222,21 @@ class _GlassAccessibilityScopeState extends State<GlassAccessibilityScope>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    IosAccessibilityBridge.instance.addListener(_onNativeAccessibilityChanged);
   }
 
   @override
   void dispose() {
+    IosAccessibilityBridge.instance
+        .removeListener(_onNativeAccessibilityChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  void _onNativeAccessibilityChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -225,7 +251,7 @@ class _GlassAccessibilityScopeState extends State<GlassAccessibilityScope>
     final data = GlassAccessibilityData(
       reduceMotion: widget.reduceMotion ?? _systemReduceMotion(context),
       reduceTransparency:
-          widget.reduceTransparency ?? MediaQuery.highContrastOf(context),
+          widget.reduceTransparency ?? _systemReduceTransparency(context),
     );
 
     return _InheritedGlassAccessibility(

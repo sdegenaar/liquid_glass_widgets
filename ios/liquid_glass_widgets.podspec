@@ -5,10 +5,10 @@
 Pod::Spec.new do |s|
   s.name             = 'liquid_glass_widgets'
   s.version          = '0.0.1'
-  s.summary          = 'Reads the geometry UIKit reserves for system elements.'
+  s.summary          = 'Bridges iOS UIKit system geometry and Reduce Transparency state.'
   s.description      = <<-DESC
-Reads the regions UIKit reserves for system elements, such as iPhone Duo's
-status cluster, for the liquid_glass_widgets package.
+Reads UIKit reserved regions (such as iPhone Duo's status cluster) and native
+Reduce Transparency state for the liquid_glass_widgets package.
                        DESC
   s.homepage         = 'https://github.com/sdegenaar/liquid_glass_widgets'
   s.license          = { :file => '../LICENSE' }

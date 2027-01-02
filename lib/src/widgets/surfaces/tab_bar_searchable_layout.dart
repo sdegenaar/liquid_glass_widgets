@@ -26,7 +26,7 @@ import '../../../widgets/surfaces/shared/tab_bar_extra_button.dart'
 import '../../../widgets/surfaces/shared/tab_bar_types.dart'
     show GlassTabPillAnchor, MaskingQuality;
 import '../../../widgets/surfaces/glass_tab_bar.dart'
-    show GlassTab, GlassTabBarTrailingButton;
+    show GlassTab, GlassTabBarTrailingButton, GlassTabRole;
 import '../../../widgets/overlays/glass_menu.dart' show GlassMenu;
 import 'tab_bar_bottom_internal.dart'
     show
@@ -297,6 +297,33 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
   bool _localPillsInitialized = false;
   bool _localPillsInitScheduled = false;
   GlassTabBarTrailingButton? _lastTrailingButton;
+  GlassTab? _lastProminentTab;
+
+  /// Resolves the logical index of a detached [GlassTabRole.prominent] tab for
+  /// [GlassTabBar.minimizable] when no explicit [trailingButton] or
+  /// [searchConfig] occupies the trailing slot.
+  static int? _findProminentTabIndex(TabBarSearchableLayout w) {
+    if (!w.isMinimizablePlacement ||
+        w.searchConfig != null ||
+        w.trailingButton != null ||
+        w.tabs.length <= 1) {
+      return null;
+    }
+    int? index;
+    var count = 0;
+    for (var i = 0; i < w.tabs.length; i++) {
+      if (w.tabs[i].role == GlassTabRole.prominent) {
+        index ??= i;
+        count++;
+      }
+    }
+    assert(
+      count <= 1,
+      'At most one GlassTab may specify GlassTabRole.prominent '
+      '(found $count).',
+    );
+    return index;
+  }
 
   void _attachMinimizeController(
     GlassTabBarMinimizeController? controller,
@@ -318,18 +345,19 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
   void _onPillScaleStatus(AnimationStatus status) {
     if (!_pillShown &&
         !_pillScaleCtrl.isAnimating &&
-        _pillScaleCtrl.value < 0.02 &&
-        _lastTrailingButton != null) {
+        _pillScaleCtrl.value < 0.02) {
       _lastTrailingButton = null;
+      _lastProminentTab = null;
     }
   }
 
-  /// Whether the trailing action or search pill exists.
+  /// Whether the trailing action, detached prominent tab, or search pill exists.
   bool get _pillShown {
     if (widget.searchConfig != null) {
       return widget.searchConfig!.showPill;
     }
-    return widget.trailingButton != null;
+    return widget.trailingButton != null ||
+        _findProminentTabIndex(widget) != null;
   }
 
   // D1: hoisted — avoids allocating a new _MergedListenable on every LayoutBuilder call.
@@ -340,6 +368,11 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     super.initState();
     if (widget.trailingButton != null) {
       _lastTrailingButton = widget.trailingButton;
+    } else {
+      final prominentIndex = _findProminentTabIndex(widget);
+      if (prominentIndex != null) {
+        _lastProminentTab = widget.tabs[prominentIndex];
+      }
     }
     // searchConfig and trailingButton are mutually exclusive rendering paths:
     // searchConfig → SearchPill (text field, focus machinery, cancel pill)
@@ -446,10 +479,17 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     }
     if (widget.trailingButton != null) {
       _lastTrailingButton = widget.trailingButton;
+      _lastProminentTab = null;
+    } else {
+      final prominentIndex = _findProminentTabIndex(widget);
+      if (prominentIndex != null) {
+        _lastProminentTab = widget.tabs[prominentIndex];
+        _lastTrailingButton = null;
+      }
     }
     final oldPillShown = old.searchConfig != null
         ? old.searchConfig!.showPill
-        : old.trailingButton != null;
+        : (old.trailingButton != null || _findProminentTabIndex(old) != null);
     final deactivated = old.isSearchActive && !widget.isSearchActive;
     final pillHidden = oldPillShown && !_pillShown;
     if ((deactivated || pillHidden) && _controller.searchFocused) {
@@ -471,7 +511,10 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       // Reduce Motion: the pill appears and goes without the spring.
       if (GlassAccessibilityData.of(context).reduceMotion) {
         _pillScaleCtrl.value = _pillShown ? 1.0 : 0.0;
-        if (!_pillShown) _lastTrailingButton = null;
+        if (!_pillShown) {
+          _lastTrailingButton = null;
+          _lastProminentTab = null;
+        }
         return;
       }
       _pillScaleCtrl.animateWith(
@@ -493,6 +536,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
       ..removeStatusListener(_onPillScaleStatus)
       ..dispose();
     _lastTrailingButton = null;
+    _lastProminentTab = null;
     widget.scrollController?.removeListener(_onScrollMaybeWhiten);
     // Detach, never dispose — the minimize controller belongs to the app.
     _detachMinimizeController(widget.minimizeController);
@@ -636,13 +680,34 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     // with the pill and hit-testing aligned to it. In LTR everything is a
     // no-op.
     final isRtl = Directionality.of(context) == TextDirection.rtl;
-    final tabs = isRtl ? widget.tabs.reversed.toList() : widget.tabs;
+    final prominentLogicalIndex = _findProminentTabIndex(widget);
+    final bool hasDetachedProminent = prominentLogicalIndex != null;
+    final bool mirrorProminentRtl = isRtl && hasDetachedProminent;
+    final List<int> pillLogicalIndices = hasDetachedProminent
+        ? <int>[
+            for (var i = 0; i < widget.tabs.length; i++)
+              if (i != prominentLogicalIndex) i,
+          ]
+        : <int>[for (var i = 0; i < widget.tabs.length; i++) i];
+    final List<GlassTab> logicalPillTabs = <GlassTab>[
+      for (final idx in pillLogicalIndices) widget.tabs[idx],
+    ];
+    final bool prominentSelected =
+        hasDetachedProminent && widget.selectedIndex == prominentLogicalIndex;
+    final int logicalPillSelectedIndex = prominentSelected
+        ? 0
+        : pillLogicalIndices
+            .indexOf(widget.selectedIndex)
+            .clamp(0, logicalPillTabs.length - 1);
+
+    final tabs = isRtl ? logicalPillTabs.reversed.toList() : logicalPillTabs;
     final selectedIndex = isRtl
-        ? widget.tabs.length - 1 - widget.selectedIndex
-        : widget.selectedIndex;
+        ? logicalPillTabs.length - 1 - logicalPillSelectedIndex
+        : logicalPillSelectedIndex;
     final onTabSelected = isRtl
-        ? (int i) => widget.onTabSelected(widget.tabs.length - 1 - i)
-        : widget.onTabSelected;
+        ? (int i) => widget
+            .onTabSelected(pillLogicalIndices[logicalPillTabs.length - 1 - i])
+        : (int i) => widget.onTabSelected(pillLogicalIndices[i]);
     // The interactive buttons/pills render the even GlassButton press lift
     // unless the glow was customised — per widget or through the theme's glowColors.
     final themeGlowPrimary =
@@ -713,7 +778,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                   extraCollapsesOnSearch: extraCollapsesOnSearch,
                   isKeyboardActive: isKeyboardActive,
                   keyboardH: keyboardH,
-                  tabCount: widget.tabs.length,
+                  tabCount: logicalPillTabs.length,
                   perTabWidth: widget.tabWidth,
                   showPill: _pillShown,
                 );
@@ -904,6 +969,50 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                                     ?.call(focused);
                               },
                             );
+                          } else if (hasDetachedProminent ||
+                              (widget.trailingButton == null &&
+                                  _lastTrailingButton == null &&
+                                  _lastProminentTab != null)) {
+                            final tab = hasDetachedProminent
+                                ? widget.tabs[prominentLogicalIndex]
+                                : _lastProminentTab!;
+                            final Widget prominentGlyph = (prominentSelected
+                                    ? (tab.activeIcon ?? tab.icon)
+                                    : tab.icon) ??
+                                Text(tab.label ?? '');
+                            pillChild = MinimizableTrailingPill(
+                              icon: prominentGlyph,
+                              iconSize: widget.iconSize,
+                              selected: prominentSelected,
+                              semanticsIdentifier: tab.semanticsIdentifier,
+                              nativePressHighlight: nativePressHighlight,
+                              onTap: hasDetachedProminent
+                                  ? () => widget
+                                      .onTabSelected(prominentLogicalIndex)
+                                  : null,
+                              label: tab.semanticLabel ?? tab.label,
+                              barBorderRadius: widget.barBorderRadius,
+                              // Chrome-plane peer: matches the track background,
+                              // not the indicator pill (effectiveQuality).
+                              quality: effectiveBackgroundQuality,
+                              platformViewBackdrop: widget.platformViewBackdrop,
+                              enableBackgroundAnimation:
+                                  widget.interactionBehavior.hasScale,
+                              backgroundPressScale: widget.pressScale,
+                              iconColor: prominentSelected
+                                  ? resolvedSelectedIconColor
+                                  : resolvedUnselectedIconColor,
+                              interactionGlowColor:
+                                  widget.interactionBehavior.hasGlow
+                                      ? effectiveInteractionGlowColor
+                                      : const Color(0x00000000),
+                              interactionGlowRadius: glow.radius,
+                              interactionGlowBlurRadius:
+                                  effectiveGlowBlurRadius,
+                              interactionGlowSpreadRadius:
+                                  effectiveGlowSpreadRadius,
+                              interactionGlowOpacity: effectiveGlowOpacity,
+                            );
                           } else {
                             final renderedTrailing =
                                 widget.trailingButton ?? _lastTrailingButton;
@@ -963,7 +1072,8 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                           }
 
                           return Positioned(
-                            right: curSearchRight,
+                            left: mirrorProminentRtl ? curSearchRight : null,
+                            right: mirrorProminentRtl ? null : curSearchRight,
                             bottom: floatY,
                             width: math.max(0.01, curSearchW),
                             height: animH,
@@ -1067,6 +1177,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                           selectedIndex: selectedIndex,
                           onTabSelected: onTabSelected,
                           selected: false,
+                          prominentSelected: prominentSelected,
                           resolvedSelectedIconColor: resolvedSelectedIconColor,
                           resolvedUnselectedIconColor:
                               resolvedUnselectedIconColor,
@@ -1080,7 +1191,8 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                               ? ((maxTabW - curTabW) / 2).clamp(0.0, maxTabW)
                               : 0.0;
                           return Positioned(
-                            left: curTabLeft,
+                            left: mirrorProminentRtl ? null : curTabLeft,
+                            right: mirrorProminentRtl ? curTabLeft : null,
                             bottom: 0,
                             width: math.max(0.01, curTabW),
                             height: animH,
@@ -1090,10 +1202,12 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                               backgroundQuality: effectiveBackgroundQuality,
                               visible: widget.showIndicator &&
                                   !searching &&
+                                  !prominentSelected &&
                                   widget.extraButton?.selected != true,
                               showDuringDragWhenHidden: widget.showIndicator &&
                                   !searching &&
-                                  widget.extraButton?.selected == true,
+                                  (prominentSelected ||
+                                      widget.extraButton?.selected == true),
                               tabIndex: selectedIndex,
                               tabCount: tabs.length,
                               onTabChanged: onTabSelected,
@@ -1356,8 +1470,12 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
                           )!;
 
                           return Positioned(
-                            left: accessoryLeft,
-                            right: accessoryRight,
+                            left: mirrorProminentRtl
+                                ? accessoryRight
+                                : accessoryLeft,
+                            right: mirrorProminentRtl
+                                ? accessoryLeft
+                                : accessoryRight,
                             bottom: ui.lerpDouble(
                               expandedBottom,
                               (collapsedPillH - accessoryH) / 2,
@@ -1434,6 +1552,7 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
     required bool selected,
     required Color resolvedSelectedIconColor,
     required Color resolvedUnselectedIconColor,
+    bool prominentSelected = false,
     double intensity = 0,
     Alignment alignment = Alignment.center,
     bool uniformScale = false,
@@ -1505,7 +1624,8 @@ class _TabBarSearchableLayoutState extends State<TabBarSearchableLayout>
             child: BottomBarTabItem(
               tab: tabs[i],
               selected: false,
-              semanticsSelected: !extraSelected && i == selectedIndex,
+              semanticsSelected:
+                  !extraSelected && !prominentSelected && i == selectedIndex,
               selectedIconColor: resolvedSelectedIconColor,
               unselectedIconColor: resolvedUnselectedIconColor,
               selectedLabelColor: widget.selectedLabelColor,

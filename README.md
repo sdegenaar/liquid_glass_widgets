@@ -85,7 +85,7 @@
 - **65+ drop-in Cupertino widgets, zero boilerplate.** Shaders compile lazily on first mount and upgrade in place with zero subtree remounts. Drop widgets straight into any `CupertinoApp` or `MaterialApp`.
 - **120 Hz ProMotion & `67 KB` Metal shaders.** Measured on physical iPhone 16 Pro at **~2.0 ms** raster (`0` missed frames) on `GlassScaffold` chrome and **2.5–2.7 ms** on hoisted scrolling glass lists — while resting switches, sliders, and segmented controls mount **0 active shaders**.
 - **True 6-platform support & real Flutter compositing.** Full Impeller `premium` glass on iOS, Android, and macOS; lightweight `standard` shader on Web (CanvasKit/Wasm), Windows, and Linux; shader-free `minimal` and opaque `GlassSurfaceStyle.solid` cards — and glass works cleanly inside `Opacity`, `ShaderMask`, and over `PlatformView`s.
-- **Accessibility, keyboard, RTL & AI skill included.** Honours Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with ≥ 44 pt touch targets, VoiceOver/TalkBack roles, full keyboard traversal, RTL mirroring, and an official [`SKILL.md`](skills/liquid-glass-widgets-usage/SKILL.md).
+- **Accessibility, keyboard, RTL & AI skill included.** Bridges native iOS `UIAccessibility.isReduceTransparencyEnabled` (zero third-party deps) alongside Reduce Motion, Increase Contrast, and iOS On/Off switch labels, with ≥ 44 pt touch targets, VoiceOver/TalkBack roles, full keyboard traversal, RTL mirroring, iPadOS/macOS multi-window support (`GlassSheetSizing`, `GlassWindowActivityScope`), and an official [`SKILL.md`](skills/liquid-glass-widgets-usage/SKILL.md).
 
 ---
 
@@ -323,7 +323,7 @@ GlassGroupedSection(
 <img src="docs/assets/readme/section_tab_bar.webp" width="660" alt="Left: Apple Music dark GlassTabBar.searchable with floating Now Playing glass pill refracting red artwork. Right: Wanderlust warm Ivory Light Mode feed with GlassTabBar.minimizable and trailing Concierge circle button refracting colorful travel photography">
 </div>
 
-`GlassTabBar` covers all four native iOS 26/27 placements — `.bottom`, `.inline`, `.searchable` (morphing search pill), and `.minimizable` (scroll-to-collapse like Apple Music) — with `bottomAccessory` capsules, `trailingButton` / `extraButton` circles, lifted magnifying lens drag-to-select (see the [slow-motion Dark & Light macro refraction reels](#live-in-motion-ios-270-simulator) above for both the outline-to-fill icon warp and custom 120 Hz mechanical icons), badges, RTL mirroring, and `adaptiveBrightness: true`.
+`GlassTabBar` covers all four native iOS 26/27 placements — `.bottom`, `.inline`, `.searchable` (morphing search pill), and `.minimizable` (scroll-to-collapse like Apple Music) — with `bottomAccessory` capsules, `trailingButton` / `extraButton` circles, detached `GlassTab(role: GlassTabRole.prominent)` tabs, lifted magnifying lens drag-to-select (see the [slow-motion Dark & Light macro refraction reels](#live-in-motion-ios-270-simulator) above for both the outline-to-fill icon warp and custom 120 Hz mechanical icons), badges, RTL mirroring, and `adaptiveBrightness: true`.
 
 ```dart
 GlassScaffold(
@@ -355,7 +355,7 @@ GlassScaffold(
 <img src="docs/assets/readme/section_navigation.webp" width="860" alt="Three iOS 27 screens: Apple Mail Inbox with GlassNavigationShell pinned back, Select, overflow, and floating bottom search and compose chrome, Wanderlust Maple Garden Ryokan dark detail page with concentric Reserve bar, and Wanderlust adaptive Light Mode Concierge chat">
 </div>
 
-Pair `GlassNavigationShell` with `GlassAppBar.pinned` so back buttons and actions stay pinned and gel-morph across pushes, collapse lower-priority items into an overflow menu via `GlassBarItem.visibilityPriority`, bind `GlassAppBar(scrollController:)` for frame-0 iOS 27 scroll-under blur & 1-physical-pixel hairlines, and soften edges with half-resolution `ProgressiveBlur`.
+Pair `GlassNavigationShell` with `GlassAppBar.pinned` so back buttons and actions stay pinned and gel-morph across route pushes, nested tabbed navigators, and in-place state updates; collapse lower-priority items into an overflow menu via `GlassBarItem.visibilityPriority` (locking critical actions with `.pinned`); bind `GlassAppBar(scrollController:)` for frame-0 iOS 27 scroll-under blur, 1-physical-pixel hairlines, and optional scroll-to-minimize (`minimizationBehavior`); and soften edges with half-resolution `ProgressiveBlur`.
 
 ```dart
 GlassNavigationShell(
@@ -384,7 +384,7 @@ GlassNavigationShell(
 <img src="docs/assets/readme/section_menus_pickers.webp" width="860" alt="Three iOS 27 Wanderlust screens: Dark sort GlassPullDownButton with inline GlassPalettePicker view-mode icons, Light Mode profile menu with Accent Colour swatch GlassPalettePicker over a crisp blurred GlassAppBar, and Reserve modal sheet with graphical GlassDatePicker and GlassStepper controls">
 </div>
 
-`GlassPullDownButton` and `GlassMenu` grow out of their triggers with teardrop spring physics, nested submenus, continuous finger-scrubbing, and inline `GlassPalettePicker<T>` swatch/icon rows (`0` nested `BackdropFilter`s). Text fields gain `GlassEditMenu` and the `1.25×` `GlassTextMagnifier` loupe, while `GlassDatePicker` covers `.compact`, `.graphical`, and `.wheel` modes.
+`GlassPullDownButton` and `GlassMenu` grow out of their triggers with teardrop spring physics, nested submenus, leading selection checkmarks (`GlassMenuItem.isChecked`), continuous finger-scrubbing, and inline `GlassPalettePicker<T>` swatch/icon rows (`0` nested `BackdropFilter`s). Text fields gain `GlassEditMenu` and the `1.25×` `GlassTextMagnifier` loupe, while `GlassDatePicker` covers `.compact`, `.graphical`, and `.wheel` modes.
 
 ```dart
 GlassPullDownButton(
@@ -428,8 +428,8 @@ GlassDatePicker.graphical(
 </div>
 
 - **`GlassTip` & `GlassTip.inline`:** TipKit parity with non-blocking hit-through scrolling/tapping (`GlassTipBackgroundInteraction.enabled`), root-overlay mounting above nav chrome, and inline `TipView` cards.
-- **Arrowed `GlassPopover(showArrow: true)`:** Single integral `13 pt` SDF-filleted glass pointer with automatic screen-edge flipping (`GlassPopoverArrowEdge`) and arrow-tip springs.
-- **`GlassModalSheet.show(morphFrom:)`:** Continuous droplet morph from any `GlassMorphTrigger` (including grouped glass inside `LiquidGlassBlendGroup`) into `peek`, `half`, `full`, or `fitted` detents, with `PopScope` support and optional `GlassSurfaceStyle.solid`.
+- **Arrowed `GlassPopover(showArrow: true)`:** Single integral `13 pt` SDF-filleted glass pointer with automatic screen-edge flipping (`GlassPopoverArrowEdge`), compact-width adaptation (`compactAdaptation`), and arrow-tip springs.
+- **`GlassModalSheet.show(morphFrom:)`:** Continuous droplet morph from any `GlassMorphTrigger` (including grouped glass inside `LiquidGlassBlendGroup`) into `peek`, `half`, `full`, or `fitted` detents, iPadOS/macOS `GlassSheetSizing` (`.form`, `.page`, `.fitted`, `.fixed`), `PopScope` support, and optional `GlassSurfaceStyle.solid`.
 - **`GlassDialog.show` & `showGlassConfirmationDialog`:** Calibrated `320 pt` alerts and `240 pt` trigger-anchored confirmation popovers.
 
 ```dart
@@ -474,9 +474,9 @@ GlassMorphTrigger(
 | **Interactive Controls** | `GlassButton` · `GlassIconButton` · `GlassToggle.button` · `GlassSwitch` · `GlassSlider` · `GlassSegmentedControl` (`.scrollable`) · `GlassPullDownButton` · `GlassButtonGroup` · `GlassBadge` · `GlassPageControl` · `GlassEditButton` · `GlassEditScope` |
 | **Inputs & Pickers** | `GlassTextField` · `GlassTextArea` · `GlassPasswordField` · `GlassSearchBar` · `GlassPicker` · `GlassPalettePicker` · `GlassColorWell` · `GlassFormField` · `GlassDatePicker` (`.compact` / `.graphical` / `.wheel`) · `GlassMultiDatePicker` |
 | **Surfaces & Navigation** | `GlassScaffold` · `GlassPage` · `GlassPageRoute` · `GlassPageTransitionsBuilder` · `GlassAppBar` (`.pinned`) · `GlassBarItem` · `GlassLargeTitle` · `GlassTabBar` (`.bottom` / `.inline` / `.searchable` / `.minimizable`) · `GlassTabBarExtraButton` · `GlassTabBarTrailingButton` · `GlassToolbar` · `GlassNavigationShell` · `GlassNavigationHistoryObserver` · `GlassNavigationStack` · `GlassNavigationLink` · `GlassPinnedBarChrome` · `GlassVerticalBar` · `GlassScrollEdgeEffect` |
-| **Overlays & Modals** | `GlassModalSheet` · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`) · `GlassTip` (`.inline`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
-| **Feedback & Effects** | `GlassProgressIndicator` · `GlassToast` · `GlassMaterialize` · `GlassMaterializeTransition` · `ProgressiveBlur` · `GlassGlow` |
-| **Theming & GPU Primitives** | `GlassTheme` · `GlassBackdropGroup` (`.hoisted`) · `AdaptiveGlass` (`.grouped` / `.cutout` / `.vibrancy`) · `AdaptiveLiquidGlassLayer` · `LiquidGlassLayer` · `LiquidGlassBlendGroup` · `LiquidGlassScope` · `GlassBackgroundSource` · `GlassContentAwareScope` · `GlassIsolationScope` · `GlassAccessibilityScope` · `GlassAdaptiveScope` · `GlassMotionScope` · `GlassInteractionSilence` · `IndicatorLensOptics` · `IndicatorJellyPhysics` |
+| **Overlays & Modals** | `GlassModalSheet` (`GlassSheetSizing`) · `GlassModalSheetScaffold` · `GlassMorphTrigger` · `GlassDialog` · `showGlassConfirmationDialog` · `GlassMenu` (`GlassMenuItem`, `GlassMenuDivider`, `GlassMenuLabel`) · `GlassPopover` (`GlassPopoverArrowEdge`, `GlassPresentationAdaptation`) · `GlassTip` (`.inline`) · `GlassContextMenu` · `GlassEditMenu` (`GlassEditMenuItem`) · `GlassTextMagnifier` · `GlassFullScreenCover` |
+| **Feedback & Effects** | `GlassProgressIndicator` · `GlassMaterialize` · `GlassMaterializeTransition` · `ProgressiveBlur` · `GlassGlow` |
+| **Theming & GPU Primitives** | `GlassTheme` · `GlassBackdropGroup` (`.hoisted`) · `AdaptiveGlass` (`.grouped` / `.cutout` / `.vibrancy`) · `AdaptiveLiquidGlassLayer` · `LiquidGlassLayer` · `LiquidGlassBlendGroup` · `LiquidGlassScope` · `GlassBackgroundSource` · `GlassContentAwareScope` · `GlassIsolationScope` · `GlassAccessibilityScope` · `GlassWindowActivityScope` · `GlassAdaptiveScope` · `GlassMotionScope` · `GlassInteractionSilence` · `IndicatorLensOptics` · `IndicatorJellyPhysics` |
 
 </details>
 
@@ -537,9 +537,9 @@ Measured on physical **iPhone 16 Pro** (`iOS 27`, 120 Hz ProMotion, Flutter prof
 
 | Platform | Renderer | Glass Tiers & Highlights |
 |---|---|---|
-| **iOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; calibrated on iOS 27.0 & 26 |
+| **iOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; calibrated on iOS 27.0 & 26, iPadOS `GlassSheetSizing`, and native `UIAccessibility.isReduceTransparencyEnabled` |
 | **Android** | Impeller (Vulkan / GLES) | Full `premium` + `standard` + `minimal` + `solid`; deferred GLES warm-up under `GlassWarmUpMode.auto` |
-| **macOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; native VoiceOver & keyboard navigation |
+| **macOS** | Impeller (Metal) | Full `premium` + `standard` + `minimal` + `solid`; calibrated inactive-window `GlassWindowActivityScope`, `GlassSheetSizing`, VoiceOver & keyboard navigation |
 | **Web** | CanvasKit / Wasm | Single-exit Wasm `standard` shader + `ClipOval` clipping + `minimal` + `solid` |
 | **Windows & Linux** | Impeller / Skia | HLSL/ANGLE & SkSL validated `standard` shader + `minimal` + `solid` |
 | **Compositing & PlatformViews** | All platforms | Works inside `Opacity` / `SliverOpacity` / `ShaderMask`; `platformViewBackdrop: true` & `PlatformViewGlassMode.passthrough` for Maps, WebViews & Video |
@@ -602,7 +602,7 @@ Run the unified **Demos & Widget Catalog** (`cd example && flutter run`) or laun
 | **[Navigation & Pinned Chrome](docs/GLASS_NAVIGATION_TRANSITION.md)** | `GlassNavigationShell`, `GlassAppBar.pinned`, bezel clips & iPhone Duo bars |
 | **[Adaptive Quality Calibration](docs/ADAPTIVE_QUALITY.md)** | `GlassAdaptiveScope` 90/120/144 Hz scaling, persistence & diagnostics |
 | **[Progressive Blur](docs/PROGRESSIVE_BLUR.md)** & **[Popover Blur Ramp](docs/POPOVER_BLUR_RAMP.md)** | Variable blur overlays and popover ramp optics |
-| **[Roadmap](docs/ROADMAP.md)** & **[Migration Guide (0.x → 1.0)](docs/MIGRATION_0.x_TO_1.0.md)** | Planned milestones, `2.0.0` roadmap & upgrade guide |
+| **[Roadmap](docs/ROADMAP.md)** & **[Migration Guides](docs/MIGRATION_1.x_TO_2.0.md)** | Planned milestones, `2.0.0` roadmap, [1.x → 2.0](docs/MIGRATION_1.x_TO_2.0.md) & [0.x → 1.0](docs/MIGRATION_0.x_TO_1.0.md) upgrade guides |
 
 20+ focused single-widget demos also live in [`example/lib/demos/`](example/lib/demos/) (`alabaster_dunes_demo.dart`, `timetable_liquid_merge_demo.dart`, `indicator_parity_demo.dart`, `glass_modal_sheet_demo.dart`, `glass_menu_demo.dart`, `minimizable_bar_demo.dart`, `searchable_bar_demo.dart`, `tab_bar_menu_demo.dart`, `nav_bar_patterns_demo.dart`, `lists_pickers_and_nav_demo.dart`, and more).
 

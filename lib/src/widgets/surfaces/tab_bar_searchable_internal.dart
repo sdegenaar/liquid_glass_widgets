@@ -1582,12 +1582,18 @@ class MinimizableTrailingPill extends StatelessWidget {
     this.interactionGlowOpacity = 1,
     this.platformViewBackdrop = false,
     this.iconColor,
+    this.iconSize,
     this.label,
+    this.semanticsIdentifier,
+    this.selected = false,
   });
 
   final Widget? icon;
   final VoidCallback? onTap;
   final String? label;
+  final String? semanticsIdentifier;
+  final bool selected;
+  final double? iconSize;
   final double barBorderRadius;
   final GlassQuality quality;
   final bool enableBackgroundAnimation;
@@ -1642,7 +1648,7 @@ class MinimizableTrailingPill extends StatelessWidget {
             _pressesNatively(enableBackgroundAnimation, backgroundPressScale);
         final content = Center(
           child: IconTheme(
-            data: IconThemeData(color: resolvedIconColor),
+            data: IconThemeData(color: resolvedIconColor, size: iconSize),
             child: icon ?? const SizedBox.shrink(),
           ),
         );
@@ -1669,6 +1675,8 @@ class MinimizableTrailingPill extends StatelessWidget {
               // merged into an ancestor together with unrelated page content.
               container: true,
               button: true,
+              selected: selected,
+              identifier: semanticsIdentifier,
               label: label,
               enabled: onTap != null,
               onTap: onTap,

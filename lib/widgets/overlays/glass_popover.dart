@@ -17,6 +17,7 @@ import '../../types/glass_quality.dart';
 import '../containers/glass_container.dart';
 import '../shared/adaptive_liquid_glass_layer.dart';
 import 'glass_menu.dart' show GlassMenuAlignment;
+import 'glass_modal_sheet.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../theme/glass_theme.dart';
 import '../shared/glass_accessibility_scope.dart';
@@ -60,6 +61,32 @@ enum GlassPopoverArrowEdge {
   /// Arrow on the popover's trailing edge (`right` in LTR, `left` in RTL);
   /// popover sits on the leading side of the trigger.
   trailing,
+}
+
+/// How a [GlassPopover] adapts its presentation in compact horizontal size
+/// classes (`width < 600 pt`, such as iPhones and narrow split-screen windows).
+///
+/// Mirrors SwiftUI's `.presentationCompactAdaptation(_:)`
+/// (`PresentationAdaptation`) and UIKit's
+/// `UIPopoverPresentationController.adaptiveSheetPresentationController`.
+enum GlassPresentationAdaptation {
+  /// Default `1.x` behaviour: stays presented as a popover on all widths so
+  /// existing phone layouts and tests are preserved without breaking changes.
+  automatic,
+
+  /// Always presents as an anchored popover even on compact widths, mirroring
+  /// SwiftUI `.presentationCompactAdaptation(.popover)`.
+  popover,
+
+  /// Disables compact adaptation, keeping the popover presentation on all
+  /// widths, mirroring SwiftUI `.presentationCompactAdaptation(.none)`.
+  none,
+
+  /// Adapts to a bottom [GlassModalSheet] when the viewport width is compact
+  /// (`< 600 pt`), while remaining an anchored popover on regular viewports
+  /// (`>= 600 pt`, such as iPadOS and macOS). Mirrors SwiftUI
+  /// `.presentationCompactAdaptation(.sheet)`.
+  sheet,
 }
 
 /// A liquid glass popover that morphs from its trigger button or presents with
@@ -151,6 +178,7 @@ class GlassPopover extends StatefulWidget {
     this.alignment,
     this.showArrow = false,
     this.arrowEdge,
+    this.compactAdaptation = GlassPresentationAdaptation.automatic,
     this.autoAdjustToScreen = true,
     EdgeInsets? screenPadding,
     this.settings,
@@ -290,6 +318,18 @@ class GlassPopover extends StatefulWidget {
   /// to strictly lock [arrowEdge] with no flipping or clamping. Ignored when
   /// [showArrow] is `false`.
   final GlassPopoverArrowEdge? arrowEdge;
+
+  /// How this popover adapts on compact-width viewports (`width < 600 pt`).
+  ///
+  /// Mirrors SwiftUI's `.presentationCompactAdaptation(_:)`.
+  /// - [GlassPresentationAdaptation.automatic] (default in `1.x`): keeps the
+  ///   popover presentation across all widths for backwards compatibility.
+  /// - [GlassPresentationAdaptation.popover] / [GlassPresentationAdaptation.none]:
+  ///   explicitly keeps the anchored popover even on compact widths.
+  /// - [GlassPresentationAdaptation.sheet]: adapts into a [GlassModalSheet]
+  ///   on compact widths (`< 600 pt`) and stays a popover on regular widths
+  ///   (`>= 600 pt`).
+  final GlassPresentationAdaptation compactAdaptation;
 
   /// Whether to automatically adjust the popover position to keep it on screen.
   ///
@@ -469,8 +509,10 @@ class GlassPopoverController {
     if (identical(_state, state)) _state = null;
   }
 
-  /// Whether the popover's overlay is shown (open, or animating closed).
-  bool get isOpen => _state?._overlayController.isShowing ?? false;
+  /// Whether the popover's overlay (or compact-adapted modal sheet) is shown.
+  bool get isOpen =>
+      (_state?._overlayController.isShowing ?? false) ||
+      (_state?._adaptedSheetOpen ?? false);
 
   /// Opens the popover, as a tap on its trigger does.
   ///

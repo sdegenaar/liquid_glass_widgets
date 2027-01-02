@@ -1,25 +1,31 @@
 import Flutter
 import UIKit
 
-/// Reports the regions of the Flutter view that UIKit reserves for system
-/// elements: on iPhone Duo, the status cluster and the camera at the ends of
-/// the vertical bar strip, and the fold when the display is half folded.
+/// Bridges iOS system state that Flutter does not yet forward to Dart:
 ///
-/// They are the view's `reservedRegions(kind:)`, `.occlusion` and `.division`,
-/// added in the iOS 27.1 SDK. Flutter does not pass them to Dart yet
-/// (flutter/flutter#193025), so the package reads them here.
-///
-/// It also reports the trait collection's `verticalBarEdge`, the side the
-/// system wants the strip on. Where UIKit leaves the strip's space to the
-/// app, as for the left-hand app in Split View, that edge is all the app is
-/// told: the view gets no inset for it.
+/// 1. **Reserved regions & vertical bar edge (`liquid_glass_widgets/reserved_regions`):**
+///    Reports `UIView.reservedRegions(kind:)` (`.occlusion` and `.division`)
+///    and `UITraitCollection.verticalBarEdge` on iOS 27.1+ (iPhone Duo status
+///    cluster, camera cutouts, and half-folded display hinge —
+///    `flutter/flutter#193025`).
+/// 2. **Reduce Transparency (`liquid_glass_widgets/accessibility`):**
+///    Reports `UIAccessibility.isReduceTransparencyEnabled` and pushes live
+///    updates on `UIAccessibility.reduceTransparencyStatusDidChangeNotification`
+///    (`flutter/flutter#190318`).
 public final class LiquidGlassWidgetsPlugin: NSObject, FlutterPlugin {
   private let channel: FlutterMethodChannel
+  private let accessibilityChannel: FlutterMethodChannel
   private weak var registrar: FlutterPluginRegistrar?
   private var observer: OcclusionObserver?
+  private var reduceTransparencyObserver: ReduceTransparencyObserver?
 
-  private init(channel: FlutterMethodChannel, registrar: FlutterPluginRegistrar) {
+  private init(
+    channel: FlutterMethodChannel,
+    accessibilityChannel: FlutterMethodChannel,
+    registrar: FlutterPluginRegistrar
+  ) {
     self.channel = channel
+    self.accessibilityChannel = accessibilityChannel
     self.registrar = registrar
   }
 
@@ -27,8 +33,48 @@ public final class LiquidGlassWidgetsPlugin: NSObject, FlutterPlugin {
     let channel = FlutterMethodChannel(
       name: "liquid_glass_widgets/reserved_regions",
       binaryMessenger: registrar.messenger())
-    let instance = LiquidGlassWidgetsPlugin(channel: channel, registrar: registrar)
+    let accessibilityChannel = FlutterMethodChannel(
+      name: "liquid_glass_widgets/accessibility",
+      binaryMessenger: registrar.messenger())
+    let instance = LiquidGlassWidgetsPlugin(
+      channel: channel,
+      accessibilityChannel: accessibilityChannel,
+      registrar: registrar)
     registrar.addMethodCallDelegate(instance, channel: channel)
+    accessibilityChannel.setMethodCallHandler { [weak instance] call, result in
+      instance?.handleAccessibility(call, result: result)
+    }
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    channel.setMethodCallHandler(nil)
+    accessibilityChannel.setMethodCallHandler(nil)
+    observer?.removeFromSuperview()
+    observer = nil
+    reduceTransparencyObserver = nil
+  }
+
+  private func handleAccessibility(
+    _ call: FlutterMethodCall,
+    result: @escaping FlutterResult
+  ) {
+    switch call.method {
+    case "observe":
+      result(observeReduceTransparency())
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func observeReduceTransparency() -> Bool {
+    if let existing = reduceTransparencyObserver {
+      return existing.currentValue()
+    }
+    let observer = ReduceTransparencyObserver { [weak self] enabled in
+      self?.accessibilityChannel.invokeMethod("didChange", arguments: enabled)
+    }
+    self.reduceTransparencyObserver = observer
+    return observer.isEnabled
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -159,5 +205,52 @@ private final class OcclusionObserver: UIView {
     }
     #endif
     return []
+  }
+}
+
+/// Observes `UIAccessibility.isReduceTransparencyEnabled` and notifies Dart on
+/// live system toggles or foreground transitions.
+private final class ReduceTransparencyObserver: NSObject {
+  private let onChange: (Bool) -> Void
+  private(set) var isEnabled: Bool
+
+  init(onChange: @escaping (Bool) -> Void) {
+    self.onChange = onChange
+    self.isEnabled = UIAccessibility.isReduceTransparencyEnabled
+    super.init()
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(refresh),
+      name: UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+      object: nil)
+    NotificationCenter.default.addObserver(
+      self,
+      selector: #selector(refresh),
+      name: UIApplication.didBecomeActiveNotification,
+      object: nil)
+  }
+
+  deinit {
+    NotificationCenter.default.removeObserver(self)
+  }
+
+  func currentValue() -> Bool {
+    isEnabled = UIAccessibility.isReduceTransparencyEnabled
+    return isEnabled
+  }
+
+  @objc private func refresh() {
+    let update = { [weak self] in
+      guard let self else { return }
+      let current = UIAccessibility.isReduceTransparencyEnabled
+      guard current != self.isEnabled else { return }
+      self.isEnabled = current
+      self.onChange(current)
+    }
+    if Thread.isMainThread {
+      update()
+    } else {
+      DispatchQueue.main.async(execute: update)
+    }
   }
 }

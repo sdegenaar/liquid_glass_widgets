@@ -1,5 +1,6 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show RenderIndexedStack;
 import 'package:flutter/scheduler.dart' show SchedulerPhase;
 
@@ -9,6 +10,7 @@ import '../../src/widgets/surfaces/shell_chrome_barrier.dart';
 import '../../src/widgets/surfaces/vertical_bar_regions.dart';
 import '../effects/glass_materialize.dart';
 import '../overlays/glass_modal_sheet.dart';
+import '../shared/glass_accessibility_scope.dart';
 import 'glass_bar_item.dart';
 import 'glass_large_title.dart';
 import 'glass_vertical_bar.dart';
@@ -40,6 +42,7 @@ class GlassNavBarRegistration {
     this.largeTitleController,
     this.stripRowTop,
     this.routeTitle,
+    this.minimizationProgress,
   })  : assert(
           buttonSize == null || buttonSize > 0,
           'buttonSize must be positive',
@@ -148,6 +151,11 @@ class GlassNavBarRegistration {
   /// to `CupertinoPageRoute.title` (including `GlassPageRoute.title`) or
   /// [GlassNavigationShell.backHistoryTitleBuilder].
   final String? routeTitle;
+
+  /// Optional live minimization progress (`0.0` expanded → `1.0` minimized)
+  /// published by [GlassAppBar.pinned] when scroll-to-minimize is active,
+  /// allowing hoisted pinned chrome to glide out in lockstep with the bar.
+  final ValueListenable<double>? minimizationProgress;
 
   /// The tappable items in [actions], with spacers removed.
   List<GlassBarActionItem> get actionItems =>
@@ -391,6 +399,7 @@ class GlassNavigationShell extends StatefulWidget {
     this.historyObserver,
     this.backHistoryTitleBuilder,
     this.enableBackButtonHistoryMenu = true,
+    this.animateInPlaceChanges = true,
   });
 
   /// The subtree containing the [Navigator], typically the `child` handed to
@@ -471,6 +480,15 @@ class GlassNavigationShell extends StatefulWidget {
   /// title.
   final bool enableBackButtonHistoryMenu;
 
+  /// Whether changes to a settled route's pinned bar items (for example
+  /// toggling Edit or Select mode via `setState`) morph smoothly in place
+  /// using the same capsule swell, budding, and glyph cross-fade as route
+  /// transitions.
+  ///
+  /// Defaults to `true`, mirroring native iOS 26/27 `UIBarButtonItem` updates.
+  /// Automatically collapses to an instant swap under Reduce Motion.
+  final bool animateInPlaceChanges;
+
   /// The nearest enclosing shell, or null if there is none.
   static GlassNavigationShellState? maybeOf(BuildContext context) {
     return context
@@ -506,8 +524,27 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   /// non-opaque routes) remain a zero-cost no-op.
   final Set<BuildContext> _onstageRegistrants = <BuildContext>{};
 
-  /// Routes whose animations this shell currently listens to.
-  final Set<Animation<double>> _listened = <Animation<double>>{};
+  /// Reference-counted animation listeners shared across registered routes and
+  /// enclosing ancestor routes of nested navigators.
+  final Map<Animation<double>, int> _listenedCounts =
+      <Animation<double>, int>{};
+
+  /// Enclosing routes (strictly inside this shell) of each registered route in
+  /// a nested [Navigator], nearest ancestor first.
+  final Map<ModalRoute<dynamic>, List<ModalRoute<dynamic>>> _ancestorRoutes =
+      <ModalRoute<dynamic>, List<ModalRoute<dynamic>>>{};
+
+  /// Reference-counted [FocusScopeNode] listeners on enclosing ancestor routes.
+  ///
+  /// Pushing or popping any [ModalRoute] or [PopupRoute] (such as a
+  /// `useRootNavigator: true` dialog or modal sheet) over an ancestor route
+  /// flips `focusScopeNode.skipTraversal = !ancestor.isCurrent`, notifying
+  /// listeners even when the ancestor's `secondaryAnimation` stays dismissed.
+  final Map<FocusScopeNode, int> _ancestorFocusCounts = <FocusScopeNode, int>{};
+
+  /// Ancestor [FocusScopeNode]s attached on behalf of each registered route.
+  final Map<ModalRoute<dynamic>, List<FocusScopeNode>>
+      _routeAncestorFocusNodes = <ModalRoute<dynamic>, List<FocusScopeNode>>{};
 
   /// Fires whenever the rendered chrome may have changed.
   final _TickNotifier _tick = _TickNotifier();
@@ -620,6 +657,27 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   // under the barrier where the emptied capsule should be. That one group
   // stays hoisted for as long as its trigger is standing in for the sheet.
 
+  /// Plays in-place morphs when a settled route mutates its pinned items via
+  /// `setState` (e.g. toggling Edit/Select mode).
+  late final AnimationController _inPlaceMorph = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 500),
+  );
+  ModalRoute<dynamic>? _inPlaceRoute;
+  GlassNavBarRegistration? _inPlaceFrom;
+  GlassNavBarRegistration? _inPlaceTo;
+  bool _inPlacePending = false;
+
+  /// The last settled top route, registrant, and registration — used to detect
+  /// genuine in-place mutations on the same bar without morphing across tab
+  /// switches inside a shared [ModalRoute].
+  ModalRoute<dynamic>? _settledRoute;
+  BuildContext? _settledRegistrant;
+  GlassNavBarRegistration? _settledRegistration;
+
+  /// Cached Reduce Motion state refreshed in [didChangeDependencies] / [build].
+  bool _reduceMotion = false;
+
   /// The capsule kept hoisted through the sheet presented out of it, or null.
   _SheetHold? _sheetHold;
 
@@ -659,6 +717,16 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
           _scheduleNotify();
         }
       });
+    _inPlaceMorph
+      ..addListener(_onInPlaceTick)
+      ..addStatusListener((status) {
+        if (status != AnimationStatus.completed) return;
+        _inPlaceRoute = null;
+        _inPlaceFrom = null;
+        _inPlaceTo = null;
+        _inPlacePending = false;
+        _scheduleNotify();
+      });
     VerticalBarRegions.instance.addListener(_onVerticalBarRegions);
     VerticalBarRegions.instance.edge.addListener(_onVerticalBarRegions);
     widget.historyObserver?.addHistoryListener(_scheduleNotify);
@@ -677,9 +745,18 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
         _clockRoute = null;
         _clockStatus = null;
         _clockPending = false;
+        _cancelInPlaceMorph();
+        _settledRoute = null;
+        _settledRegistrant = null;
+        _settledRegistration = null;
         _clearGestureHold();
         _dropSheetHold();
       }
+      shouldNotify = true;
+    }
+    if (oldWidget.animateInPlaceChanges != widget.animateInPlaceChanges &&
+        !widget.animateInPlaceChanges) {
+      _cancelInPlaceMorph();
       shouldNotify = true;
     }
     if (oldWidget.historyObserver != widget.historyObserver) {
@@ -722,6 +799,8 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     // devices, which are exactly the devices where a per-route bar rebuild is
     // most visible.
     final supported = debugPinningSupported ?? true;
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
+    if (_reduceMotion) _cancelInPlaceMorph();
     if (supported != _pinningSupported) {
       _pinningSupported = supported;
       _scheduleNotify();
@@ -749,6 +828,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
       ];
       _listenTo(route.animation);
       _listenTo(route.secondaryAnimation);
+      _syncAncestorListeners(route);
       final listener =
           _clockListeners[route] = (status) => _onRouteStatus(route, status);
       route.animation?.addStatusListener(listener);
@@ -762,8 +842,73 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
           _RegistrantEntry(registrant: registrant, registration: registration),
         );
       }
+      if (!_ancestorRoutes.containsKey(route) && route.navigator != null) {
+        _syncAncestorListeners(route);
+      }
+      _maybeBeginInPlaceMorph(route, registration, registrant);
     }
     _scheduleNotify();
+  }
+
+  /// Starts or retargets an in-place morph immediately (deferred past build)
+  /// when the currently settled top bar updates its items via `setState`.
+  ///
+  /// Multiple structural updates within the same frame coalesce onto the
+  /// original [_inPlaceFrom] snapshot without scheduling duplicate callbacks.
+  void _maybeBeginInPlaceMorph(
+    ModalRoute<dynamic> route,
+    GlassNavBarRegistration next,
+    BuildContext? registrant,
+  ) {
+    if (!isActive || !widget.animateInPlaceChanges || _reduceMotion) return;
+    if (!identical(route, _settledRoute) ||
+        !identical(registrant, _settledRegistrant) ||
+        _settledRegistration == null) {
+      return;
+    }
+    if (_registrationsMorphEquivalent(_settledRegistration!, next)) {
+      _settledRegistration = next;
+      if (identical(_inPlaceRoute, route) && _inPlaceTo != null) {
+        _inPlaceTo = next;
+      }
+      return;
+    }
+    if (!_isEffectivelyCurrent(route) ||
+        _isEffectivelyPresentedOver(route) ||
+        route.offstage ||
+        (route.animation?.status ?? AnimationStatus.completed) !=
+            AnimationStatus.completed ||
+        (route.navigator?.userGestureInProgress ?? false)) {
+      return;
+    }
+    // If a morph is already pending for this frame (same-frame double
+    // mutation A -> B -> C), keep the original visible `from` (A) and update
+    // only the target (C) without scheduling a second post-frame start.
+    if (_inPlacePending && identical(_inPlaceRoute, route)) {
+      _inPlaceTo = next;
+      _settledRegistration = next;
+      return;
+    }
+    _inPlaceFrom = _inPlaceTo ?? _settledRegistration;
+    _inPlaceTo = next;
+    _inPlaceRoute = route;
+    _settledRegistration = next;
+    _inPlacePending = true;
+    _inPlaceMorph.stop();
+    final phase = WidgetsBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_inPlacePending || !identical(_inPlaceRoute, route)) {
+          return;
+        }
+        _inPlacePending = false;
+        _inPlaceMorph.forward(from: 0.0);
+      });
+    } else {
+      _inPlacePending = false;
+      _inPlaceMorph.forward(from: 0.0);
+    }
   }
 
   /// Removes [route] (or a specific [registrant] on [route]) from the registry.
@@ -775,6 +920,10 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     if (entries == null) return;
     if (registrant != null) {
       _onstageRegistrants.remove(registrant);
+      if (identical(_settledRegistrant, registrant)) {
+        _settledRegistrant = null;
+        _settledRegistration = null;
+      }
       entries.removeWhere((entry) => identical(entry.registrant, registrant));
       if (entries.isNotEmpty) {
         _scheduleNotify();
@@ -783,6 +932,13 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     }
     _registry.remove(route);
     if (identical(_sheetHold?.route, route)) _dropSheetHold();
+    if (identical(_inPlaceRoute, route)) _cancelInPlaceMorph();
+    if (identical(_settledRoute, route)) {
+      _settledRoute = null;
+      _settledRegistrant = null;
+      _settledRegistration = null;
+    }
+    _clearAncestorListeners(route);
     _unlisten(route.animation);
     _unlisten(route.secondaryAnimation);
     final listener = _clockListeners.remove(route);
@@ -980,15 +1136,153 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   /// stops being a transition. [GlassNavPinnedState.settled] reads that
   /// status, so it needs the notification.
   void _listenTo(Animation<double>? animation) {
-    if (animation == null || !_listened.add(animation)) return;
-    animation.addListener(_onAnimationTick);
-    animation.addStatusListener(_onAnimationStatus);
+    if (animation == null) return;
+    final count = _listenedCounts[animation] ?? 0;
+    _listenedCounts[animation] = count + 1;
+    if (count == 0) {
+      animation.addListener(_onAnimationTick);
+      animation.addStatusListener(_onAnimationStatus);
+    }
   }
 
   void _unlisten(Animation<double>? animation) {
-    if (animation == null || !_listened.remove(animation)) return;
-    animation.removeListener(_onAnimationTick);
-    animation.removeStatusListener(_onAnimationStatus);
+    if (animation == null) return;
+    final count = _listenedCounts[animation];
+    if (count == null) return;
+    if (count <= 1) {
+      _listenedCounts.remove(animation);
+      animation.removeListener(_onAnimationTick);
+      animation.removeStatusListener(_onAnimationStatus);
+    } else {
+      _listenedCounts[animation] = count - 1;
+    }
+  }
+
+  bool _isStrictlyInsideShell(BuildContext candidate) {
+    if (!mounted) return false;
+    if (candidate is Element && !candidate.mounted) return false;
+    if (identical(candidate, context)) return false;
+    var inside = false;
+    candidate.visitAncestorElements((element) {
+      if (identical(element, context)) {
+        inside = true;
+        return false;
+      }
+      return true;
+    });
+    return inside;
+  }
+
+  List<ModalRoute<dynamic>> _resolveAncestorRoutesInShell(
+    ModalRoute<dynamic> route,
+  ) {
+    final ancestors = <ModalRoute<dynamic>>[];
+    final seen = <ModalRoute<dynamic>>{route};
+    var current = route;
+    while (true) {
+      final nav = current.navigator;
+      if (nav == null || !nav.mounted) break;
+      final navContext = nav.context;
+      if (!_isStrictlyInsideShell(navContext)) break;
+      final parent = ModalRoute.of(navContext);
+      if (parent == null || !seen.add(parent)) break;
+      final parentNav = parent.navigator;
+      if (parentNav == null ||
+          !parentNav.mounted ||
+          !_isStrictlyInsideShell(parentNav.context)) {
+        break;
+      }
+      ancestors.add(parent);
+      current = parent;
+    }
+    return ancestors;
+  }
+
+  void _syncAncestorListeners(ModalRoute<dynamic> route) {
+    if (route.navigator == null) return;
+    final nextAncestors = _resolveAncestorRoutesInShell(route);
+    final prevAncestors = _ancestorRoutes[route];
+    if (prevAncestors != null &&
+        prevAncestors.length == nextAncestors.length &&
+        _listsIdentical(prevAncestors, nextAncestors)) {
+      return;
+    }
+    _clearAncestorListeners(route);
+    if (nextAncestors.isEmpty) {
+      // Cache empty result so root-navigator routes do not re-walk ancestors
+      // on every subsequent `setState` registration.
+      _ancestorRoutes[route] = const <ModalRoute<dynamic>>[];
+      return;
+    }
+
+    _ancestorRoutes[route] = nextAncestors;
+    final focusNodes = <FocusScopeNode>[];
+    for (final ancestor in nextAncestors) {
+      _listenTo(ancestor.animation);
+      _listenTo(ancestor.secondaryAnimation);
+      final subtree = ancestor.subtreeContext;
+      if (subtree != null && subtree.mounted) {
+        final scope = FocusScope.of(subtree, createDependency: false);
+        if (!identical(scope, FocusManager.instance.rootScope)) {
+          focusNodes.add(scope);
+          final count = _ancestorFocusCounts[scope] ?? 0;
+          _ancestorFocusCounts[scope] = count + 1;
+          if (count == 0) {
+            scope.addListener(_onAncestorFocusChanged);
+          }
+        }
+      }
+    }
+    if (focusNodes.isNotEmpty) {
+      _routeAncestorFocusNodes[route] = focusNodes;
+    }
+  }
+
+  void _clearAncestorListeners(ModalRoute<dynamic> route) {
+    final ancestors = _ancestorRoutes.remove(route);
+    if (ancestors != null) {
+      for (final ancestor in ancestors) {
+        _unlisten(ancestor.animation);
+        _unlisten(ancestor.secondaryAnimation);
+      }
+    }
+    final focusNodes = _routeAncestorFocusNodes.remove(route);
+    if (focusNodes != null) {
+      for (final scope in focusNodes) {
+        final count = _ancestorFocusCounts[scope];
+        if (count == null) continue;
+        if (count <= 1) {
+          _ancestorFocusCounts.remove(scope);
+          scope.removeListener(_onAncestorFocusChanged);
+        } else {
+          _ancestorFocusCounts[scope] = count - 1;
+        }
+      }
+    }
+  }
+
+  static bool _listsIdentical<T>(List<T> a, List<T> b) {
+    for (var i = 0; i < a.length; i++) {
+      if (!identical(a[i], b[i])) return false;
+    }
+    return true;
+  }
+
+  void _onAncestorFocusChanged() => _scheduleNotify();
+
+  void _onInPlaceTick() {
+    if (_inPlaceRoute == null) return;
+    _scheduleNotify();
+  }
+
+  void _cancelInPlaceMorph() {
+    _inPlaceRoute = null;
+    _inPlaceFrom = null;
+    _inPlaceTo = null;
+    _inPlacePending = false;
+    if (_inPlaceMorph.isAnimating) {
+      _inPlaceMorph.stop();
+    }
   }
 
   // A route wiring its secondary animation (`ProxyAnimation.parent=` inside
@@ -1073,8 +1367,17 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
       }
     }
     entries.sort((a, b) {
-      final byCoverage = _coverageOf(a.key).compareTo(_coverageOf(b.key));
+      final byCoverage =
+          _effectiveCoverageOf(a.key).compareTo(_effectiveCoverageOf(b.key));
       if (byCoverage != 0) return byCoverage;
+      if (!identical(a.key.navigator, b.key.navigator)) {
+        final currentA = _isEffectivelyCurrent(a.key);
+        final currentB = _isEffectivelyCurrent(b.key);
+        if (currentA != currentB) return currentB ? 1 : -1;
+        final depthA = _ancestorRoutes[a.key]?.length ?? 0;
+        final depthB = _ancestorRoutes[b.key]?.length ?? 0;
+        if (depthA != depthB) return depthB.compareTo(depthA);
+      }
       // Equally covered: the more recently pushed route is on top.
       return insertionIndex[b.key]!.compareTo(insertionIndex[a.key]!);
     });
@@ -1104,16 +1407,53 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
   static double _coverageOf(ModalRoute<dynamic> route) =>
       route.secondaryAnimation?.value ?? 0.0;
 
+  double _effectiveCoverageOf(ModalRoute<dynamic> route) {
+    var coverage = _coverageOf(route);
+    final ancestors = _ancestorRoutes[route];
+    if (ancestors != null) {
+      for (final ancestor in ancestors) {
+        if (!ancestor.isCurrent) {
+          final ancestorCoverage = _coverageOf(ancestor);
+          if (ancestorCoverage > coverage) coverage = ancestorCoverage;
+        }
+      }
+    }
+    return coverage;
+  }
+
+  bool _isEffectivelyCurrent(ModalRoute<dynamic> route) {
+    if (!route.isCurrent) return false;
+    final ancestors = _ancestorRoutes[route];
+    if (ancestors != null) {
+      for (final ancestor in ancestors) {
+        if (!ancestor.isCurrent) return false;
+      }
+    }
+    return true;
+  }
+
+  bool _isEffectivelyPresentedOver(ModalRoute<dynamic> route) {
+    if (_isPresentedOver(route)) return true;
+    final ancestors = _ancestorRoutes[route];
+    if (ancestors != null) {
+      for (final ancestor in ancestors) {
+        if (_isPresentedOver(ancestor)) return true;
+      }
+    }
+    return false;
+  }
+
   /// Whether [route] should leave its chrome to the shell this frame.
   ///
-  /// True for every registered route while the shell is drawing, not only the
-  /// topmost one: mid-transition the chrome is a blend of two routes' items,
-  /// so the outgoing route has to keep its placeholder or its own buttons
-  /// would slide out from underneath the pinned copy.
+  /// True for every registered route in the active [Navigator] while the shell
+  /// is drawing, not only the topmost one: mid-transition the chrome is a blend
+  /// of two routes' items, so the outgoing route has to keep its placeholder or
+  /// its own buttons would slide out from underneath the pinned copy.
   ///
-  /// False under a presentation, even while [presentingSheetItem] is set: the
-  /// chrome as a whole has been handed back, and only that item's capsule is
-  /// still the shell's.
+  /// False under a presentation (including a `useRootNavigator: true` modal
+  /// presented over an enclosing ancestor route), even while
+  /// [presentingSheetItem] is set: the chrome as a whole has been handed back,
+  /// and only that item's capsule is still the shell's.
   bool isHoisting(
     ModalRoute<dynamic> route, {
     BuildContext? registrant,
@@ -1128,7 +1468,9 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     }
     final ordered = _orderedEntries;
     if (ordered.isEmpty) return false;
-    return !_isPresentedOver(ordered.first.key);
+    final top = ordered.first;
+    if (_isEffectivelyPresentedOver(top.key)) return false;
+    return identical(route.navigator, top.key.navigator);
   }
 
   /// The [GlassBarItem.sheet] whose capsule the shell is keeping hoisted for
@@ -1392,7 +1734,13 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     if (ordered.isEmpty) return null;
 
     final top = ordered.first;
-    final below = ordered.length > 1 ? ordered[1] : null;
+    MapEntry<ModalRoute<dynamic>, GlassNavBarRegistration>? below;
+    for (var i = 1; i < ordered.length; i++) {
+      if (identical(ordered[i].key.navigator, top.key.navigator)) {
+        below = ordered[i];
+        break;
+      }
+    }
     final from = below?.value ??
         const GlassNavBarRegistration(
           actions: <GlassBarItem>[],
@@ -1400,10 +1748,13 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
         );
 
     // Nothing drawn above the `Navigator` can be underneath a route presented
-    // into it, so the shell stands down and the registrants take their chrome
-    // back for as long as one is up — all but the capsule a sheet is morphing
-    // out of, which stays up at rest on its own.
-    if (_isPresentedOver(top.key)) {
+    // into it (including a `useRootNavigator: true` modal over a nested
+    // navigator's enclosing route), so the shell stands down and the
+    // registrants take their chrome back for as long as one is up — all but
+    // the capsule a sheet is morphing out of, which stays up at rest on its
+    // own.
+    if (_isEffectivelyPresentedOver(top.key)) {
+      _cancelInPlaceMorph();
       final hold = _sheetHold;
       if (hold == null ||
           !identical(hold.route, top.key) ||
@@ -1453,11 +1804,13 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     }
 
     // Retreat only when something *unregistered* sits above the top route —
-    // a plain route or a modal sheet. `isCurrent` is what distinguishes that
-    // from a pop still unwinding this route's secondaryAnimation: anything
-    // registered above would have sorted above it instead, so a non-current
-    // top route is covered by something this shell doesn't manage.
-    final coverage = top.key.isCurrent ? 0.0 : _coverageOf(top.key);
+    // a plain route or a modal sheet (on this route's navigator or an
+    // enclosing ancestor navigator). `isCurrent` distinguishes that from a
+    // pop still unwinding this route's secondaryAnimation: anything registered
+    // above would have sorted above it instead, so a non-current top route is
+    // covered by something this shell doesn't manage.
+    final effectiveCurrent = _isEffectivelyCurrent(top.key);
+    final coverage = effectiveCurrent ? 0.0 : _effectiveCoverageOf(top.key);
 
     // True for the whole of a swipe *and* the commit or rebound that follows
     // it: Cupertino only calls `didStopUserGesture` from a status listener
@@ -1478,12 +1831,60 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     // `progress`: a pop starts at 1.0 and a back-swipe sits there until the
     // finger moves, so by value alone a transition that is very much running
     // looks finished. The controller's status and the navigator's gesture flag
-    // are what actually tell the two apart, and `isCurrent` covers a route
-    // that something unregistered has been pushed over.
-    final settled = top.key.isCurrent &&
+    // are what actually tell the two apart, and `effectiveCurrent` covers a
+    // route that something unregistered has been pushed over.
+    final routeSettled = effectiveCurrent &&
         status == AnimationStatus.completed &&
+        !top.key.offstage &&
         !userGesture &&
         !(clocked && (_clockPending || _clock.isAnimating));
+
+    // Track the active settled bar and emit any in-place morph started by
+    // `_maybeBeginInPlaceMorph`. Any route transition, tab switch, or
+    // presentation immediately yields to the route's own choreography.
+    final activeRegistrant = _activeEntryFor(top.key)?.registrant;
+    if (!routeSettled || coverage > 0.0) {
+      _cancelInPlaceMorph();
+      if (!identical(_settledRoute, top.key) ||
+          !identical(_settledRegistrant, activeRegistrant)) {
+        _settledRoute = null;
+        _settledRegistrant = null;
+        _settledRegistration = null;
+      }
+    } else {
+      final sameBar = identical(_settledRoute, top.key) &&
+          identical(_settledRegistrant, activeRegistrant);
+      if (!sameBar) {
+        _cancelInPlaceMorph();
+        _settledRoute = top.key;
+        _settledRegistrant = activeRegistrant;
+        _settledRegistration = top.value;
+      } else {
+        _settledRegistration = top.value;
+      }
+
+      if (identical(_inPlaceRoute, top.key) &&
+          _inPlaceFrom != null &&
+          _inPlaceTo != null &&
+          (_inPlacePending || _inPlaceMorph.isAnimating)) {
+        final inPlaceProgress = _inPlacePending ? 0.0 : _inPlaceMorph.value;
+        return GlassNavPinnedState(
+          from: _inPlaceFrom!,
+          to: _inPlaceTo!,
+          progress: inPlaceProgress.clamp(0.0, 1.0),
+          coverage: 0.0,
+          settled: false,
+          inPlace: true,
+          popping: false,
+          topRoute: top.key,
+          transition: widget.effectTransition,
+          holdForSheet: (item, anchor) => holdForSheet(top.key, item, anchor),
+          backHistory: _resolveBackHistory(top.key, top.value, ordered),
+        );
+      }
+    }
+
+    final settled = routeSettled;
 
     // Whether the finger is still down with the pop not yet committed — which
     // is narrower than [userGesture], and is what the chrome hold needs.
@@ -1557,11 +1958,17 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     widget.historyObserver?.removeHistoryListener(_scheduleNotify);
     VerticalBarRegions.instance.removeListener(_onVerticalBarRegions);
     VerticalBarRegions.instance.edge.removeListener(_onVerticalBarRegions);
-    for (final animation in _listened) {
+    for (final animation in _listenedCounts.keys) {
       animation.removeListener(_onAnimationTick);
       animation.removeStatusListener(_onAnimationStatus);
     }
-    _listened.clear();
+    _listenedCounts.clear();
+    for (final scope in _ancestorFocusCounts.keys) {
+      scope.removeListener(_onAncestorFocusChanged);
+    }
+    _ancestorFocusCounts.clear();
+    _ancestorRoutes.clear();
+    _routeAncestorFocusNodes.clear();
     for (final entry in _clockListeners.entries) {
       entry.key.animation?.removeStatusListener(entry.value);
     }
@@ -1569,6 +1976,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
     _dropSheetHold();
     _commitExit.dispose();
     _clock.dispose();
+    _inPlaceMorph.dispose();
     _tick.dispose();
     _chromeBarriers.dispose();
     super.dispose();
@@ -1699,6 +2107,7 @@ class GlassNavigationShellState extends State<GlassNavigationShell>
 
   @override
   Widget build(BuildContext context) {
+    _reduceMotion = GlassAccessibilityData.of(context).reduceMotion;
     final verticalBar = _verticalBar = _resolveVerticalBar(context);
     return _GlassNavigationShellScope(
       state: this,
@@ -1823,4 +2232,80 @@ class _RegistrantEntry {
 
   final BuildContext? registrant;
   GlassNavBarRegistration registration;
+}
+
+/// Returns whether two registrations represent the same visual bar layout so
+/// routine `setState` rebuilds with fresh closures do not trigger spurious
+/// in-place capsule morphs.
+// Intentionally ignores styling-only updates such as `backButtonColor` and
+// `buttonSettings` so adaptive foreground/glass updates (e.g. scrolling off a
+// dark hero image) apply immediately without triggering a +20% structural gel
+// swell on the back capsule.
+bool _registrationsMorphEquivalent(
+  GlassNavBarRegistration a,
+  GlassNavBarRegistration b,
+) {
+  if (a.showsBackButton != b.showsBackButton ||
+      a.buttonSize != b.buttonSize ||
+      a.leading.length != b.leading.length ||
+      a.actions.length != b.actions.length) {
+    return false;
+  }
+  for (var i = 0; i < a.leading.length; i++) {
+    if (!_barItemMorphEquivalent(a.leading[i], b.leading[i])) return false;
+  }
+  for (var i = 0; i < a.actions.length; i++) {
+    if (!_barItemMorphEquivalent(a.actions[i], b.actions[i])) return false;
+  }
+  return true;
+}
+
+bool _barItemMorphEquivalent(GlassBarItem a, GlassBarItem b) {
+  if (identical(a, b)) return true;
+  if (a.runtimeType != b.runtimeType) return false;
+  if (a is GlassBarSpacer && b is GlassBarSpacer) return true;
+  if (a is! GlassBarActionItem || b is! GlassBarActionItem) return false;
+  if (a.id != b.id ||
+      a.background != b.background ||
+      a.style != b.style ||
+      a.tintColor != b.tintColor ||
+      a.enabled != b.enabled ||
+      a.axisBehavior != b.axisBehavior ||
+      a.visibilityPriority != b.visibilityPriority) {
+    return false;
+  }
+  return switch ((a, b)) {
+    (final GlassBarIconItem ia, final GlassBarIconItem ib) =>
+      _widgetMorphEquivalent(ia.icon, ib.icon),
+    (final GlassBarTextItem ta, final GlassBarTextItem tb) =>
+      ta.title == tb.title && ta.textStyle == tb.textStyle,
+    (final GlassBarCustomItem ca, final GlassBarCustomItem cb) =>
+      _widgetMorphEquivalent(ca.child, cb.child),
+    (final GlassBarMenuItem ma, final GlassBarMenuItem mb) =>
+      _widgetMorphEquivalent(ma.icon, mb.icon) &&
+          _widgetMorphEquivalent(ma.child, mb.child),
+    (final GlassBarSheetItem sa, final GlassBarSheetItem sb) =>
+      _widgetMorphEquivalent(sa.icon, sb.icon),
+    _ => false,
+  };
+}
+
+bool _widgetMorphEquivalent(Widget? a, Widget? b) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null) return false;
+  if (a.runtimeType != b.runtimeType || a.key != b.key) return false;
+  if (a is Icon && b is Icon) {
+    return a.icon == b.icon &&
+        a.size == b.size &&
+        a.color == b.color &&
+        a.fill == b.fill &&
+        a.weight == b.weight &&
+        a.grade == b.grade &&
+        a.opticalSize == b.opticalSize &&
+        a.semanticLabel == b.semanticLabel;
+  }
+  if (a is Text && b is Text) {
+    return a.data == b.data && a.textSpan == b.textSpan && a.style == b.style;
+  }
+  return true;
 }

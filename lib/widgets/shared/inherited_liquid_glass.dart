@@ -18,6 +18,7 @@ class InheritedLiquidGlass extends InheritedWidget {
     this.avoidsRefraction = false,
     this.hasExplicitSettings = true,
     this.hasExplicitQuality = true,
+    this.isWindowAttenuated = false,
     required super.child,
     super.key,
   });
@@ -44,6 +45,11 @@ class InheritedLiquidGlass extends InheritedWidget {
   /// Whether [quality] was explicitly supplied to the ancestor layer rather
   /// than synthesized from the ambient [GlassTheme] fallback.
   final bool hasExplicitQuality;
+
+  /// Whether [settings] has already been attenuated for an inactive window
+  /// (`GlassWindowActivityScope.appearsActiveOf(context) == false`) by the
+  /// ancestor layer, preventing double attenuation on grouped children.
+  final bool isWindowAttenuated;
 
   /// Returns `true` when the nearest [InheritedLiquidGlass] (or renderer layer)
   /// carries explicitly supplied [LiquidGlassSettings].
@@ -106,6 +112,7 @@ class InheritedLiquidGlass extends InheritedWidget {
         isBlurProvidedByAncestor != oldWidget.isBlurProvidedByAncestor ||
         avoidsRefraction != oldWidget.avoidsRefraction ||
         hasExplicitSettings != oldWidget.hasExplicitSettings ||
-        hasExplicitQuality != oldWidget.hasExplicitQuality;
+        hasExplicitQuality != oldWidget.hasExplicitQuality ||
+        isWindowAttenuated != oldWidget.isWindowAttenuated;
   }
 }

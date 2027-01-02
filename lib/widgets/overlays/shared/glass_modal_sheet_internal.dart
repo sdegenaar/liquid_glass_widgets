@@ -733,13 +733,26 @@ class _SheetContentFit {
   const _SheetContentFit({
     required this.maxHeight,
     required this.onMeasured,
+    this.fitWidth = false,
+    this.minWidth,
+    this.maxWidth,
   });
 
   /// Maximum visible content height of the fitted detent.
   final double maxHeight;
 
-  /// Receives the content's natural height after each layout.
-  final ValueChanged<double> onMeasured;
+  /// Whether horizontal layout should also shrink-wrap to intrinsic width
+  /// (used by [GlassSheetSizing.fitted] on regular viewports).
+  final bool fitWidth;
+
+  /// Optional minimum width when [fitWidth] is true.
+  final double? minWidth;
+
+  /// Maximum width when [fitWidth] is true.
+  final double? maxWidth;
+
+  /// Receives the content's natural size after each layout.
+  final ValueChanged<Size> onMeasured;
 }
 
 /// Measures content at its natural height up to the fitted detent's cap.
@@ -774,7 +787,10 @@ class _RenderFittedSheetContent extends RenderProxyBox {
   set fit(_SheetContentFit? value) {
     final previous = _fit;
     _fit = value;
-    if (previous?.maxHeight != value?.maxHeight) {
+    if (previous?.maxHeight != value?.maxHeight ||
+        previous?.fitWidth != value?.fitWidth ||
+        previous?.minWidth != value?.minWidth ||
+        previous?.maxWidth != value?.maxWidth) {
       markNeedsLayout();
     }
   }
@@ -793,15 +809,28 @@ class _RenderFittedSheetContent extends RenderProxyBox {
       child.layout(constraints);
       return;
     }
-    child.layout(
-      BoxConstraints(
-        minWidth: size.width,
-        maxWidth: size.width,
-        maxHeight: math.max(0.0, fit.maxHeight),
-      ),
-      parentUsesSize: true,
-    );
-    fit.onMeasured(child.size.height);
+    if (fit.fitWidth && fit.maxWidth != null) {
+      final maxW = math.max(0.0, fit.maxWidth!);
+      final minW = math.min(math.max(0.0, fit.minWidth ?? 0.0), maxW);
+      child.layout(
+        BoxConstraints(
+          minWidth: minW,
+          maxWidth: maxW,
+          maxHeight: math.max(0.0, fit.maxHeight),
+        ),
+        parentUsesSize: true,
+      );
+    } else {
+      child.layout(
+        BoxConstraints(
+          minWidth: size.width,
+          maxWidth: size.width,
+          maxHeight: math.max(0.0, fit.maxHeight),
+        ),
+        parentUsesSize: true,
+      );
+    }
+    fit.onMeasured(child.size);
   }
 }
 
@@ -1215,12 +1244,20 @@ class GlassModalSheetScaffold extends StatelessWidget {
   /// Custom glass settings for content specifically for the 'full' state.
   final LiquidGlassSettings? fullStateContentSettings;
 
+  final Set<GlassSheetDetent>? _detents;
+
   /// The resting detents offered (small = peek floor, medium = half glass,
   /// large = full opaque, fitted = the content's height). A
   /// [GlassSurfaceStyle.solid] sheet is opaque at each of them.
   /// Must be non-empty, and [GlassSheetDetent.fitted] must be the only
   /// detent. Forwarded to the sheet; see [GlassModalSheet.detents].
-  final Set<GlassSheetDetent> detents;
+  Set<GlassSheetDetent> get detents =>
+      _detents ??
+      (sizing._isAutomatic
+          ? const {GlassSheetDetent.medium, GlassSheetDetent.large}
+          : (sizing._isFitted && mode == GlassSheetMode.dismissible
+              ? const {GlassSheetDetent.fitted}
+              : const {GlassSheetDetent.large}));
 
   /// Whether the sheet can be swiped down to dismiss. When false the sheet
   /// rubber-bands at its lowest detent instead. Forwarded to the sheet.
@@ -1253,6 +1290,12 @@ class GlassModalSheetScaffold extends StatelessWidget {
   ///
   /// See [GlassModalSheet.placement].
   final GlassSheetPlacement placement;
+
+  /// Controls how the sheet sizes and positions itself on regular-width
+  /// viewports.
+  ///
+  /// See [GlassModalSheet.sizing].
+  final GlassSheetSizing sizing;
 
   /// Creates a [GlassModalSheetScaffold].
   const GlassModalSheetScaffold({
@@ -1306,7 +1349,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.topFadeHeight = 40.0,
     this.maintainContentGlass = true,
     this.fullStateContentSettings,
-    this.detents = const {GlassSheetDetent.medium, GlassSheetDetent.large},
+    Set<GlassSheetDetent>? detents,
     this.dismissible = true,
     this.canDismiss,
     this.barrierDismissible = true,
@@ -1316,8 +1359,10 @@ class GlassModalSheetScaffold extends StatelessWidget {
     this.peekTopBorderRadius,
     this.peekBottomRadius,
     this.placement = GlassSheetPlacement.automatic,
-  }) : assert(
-            detents.length > 0,
+    this.sizing = GlassSheetSizing.automatic,
+  })  : _detents = detents,
+        assert(
+            detents == null || detents.length > 0,
             'GlassModalSheetScaffold needs at least one detent — add medium '
             'and/or large, or fitted (small alone is a floor, not a resting '
             'height).');
@@ -1402,6 +1447,7 @@ class GlassModalSheetScaffold extends StatelessWidget {
           peekTopBorderRadius: peekTopBorderRadius,
           peekBottomRadius: peekBottomRadius,
           placement: placement,
+          sizing: sizing,
           child: sheet,
         ),
       ],

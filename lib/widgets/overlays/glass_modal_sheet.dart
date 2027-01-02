@@ -123,9 +123,20 @@ class GlassModalSheet extends StatefulWidget {
   /// Where the sheet sits across a screen with room beside it, mirroring
   /// SwiftUI's `presentationPlacement(_:)`.
   ///
-  /// Only read in iPhone Duo's vertical bar strip layout; see
-  /// [GlassSheetPlacement].
+  /// Applies both in iPhone Duo's vertical bar strip layout and on regular-width
+  /// viewports when [sizing] is non-automatic; see [GlassSheetPlacement] and
+  /// [GlassSheetSizing].
   final GlassSheetPlacement placement;
+
+  /// Controls how the sheet sizes and positions itself on regular-width
+  /// viewports (iPadOS, macOS, and wide desktop windows).
+  ///
+  /// Mirrors SwiftUI's `.presentationSizing(_:)`. Defaults to
+  /// [GlassSheetSizing.automatic], which preserves `1.x` full-width sheet
+  /// sizing. Pass [GlassSheetSizing.form], [GlassSheetSizing.page],
+  /// [GlassSheetSizing.fitted], or [GlassSheetSizing.fixed] for adaptive
+  /// centred cards and width-capped detented sheets on regular viewports.
+  final GlassSheetSizing sizing;
 
   /// Horizontal padding specifically for the 'peek' state.
   /// If null, [horizontalMargin] is used.
@@ -261,6 +272,8 @@ class GlassModalSheet extends StatefulWidget {
   /// Interaction mode (dismissible vs persistent).
   final GlassSheetMode mode;
 
+  final Set<GlassSheetDetent>? _detents;
+
   /// The resting detents this sheet offers. With the default
   /// [surfaceStyle], appearance follows the detent: [GlassSheetDetent.small]
   /// is the peek floor, [GlassSheetDetent.medium] is content-height glass,
@@ -273,6 +286,11 @@ class GlassModalSheet extends StatefulWidget {
   ///   • `{small, medium, large}` → adds the maps-style peek floor underneath
   ///   • `{fitted}`             → one stop at the height of [child]
   ///
+  /// When omitted, defaults to `{medium, large}` for [GlassSheetSizing.automatic],
+  /// `{fitted}` for [GlassSheetSizing.fitted] (in dismissible mode), and
+  /// `{large}` for [GlassSheetSizing.form], [GlassSheetSizing.page], and
+  /// [GlassSheetSizing.fixed].
+  ///
   /// [GlassSheetDetent.fitted] must be the only detent, in
   /// [GlassSheetMode.dismissible]. The sheet follows later changes in the
   /// child's height, up to [fullSize]. The drag handle overlays the top of
@@ -283,7 +301,13 @@ class GlassModalSheet extends StatefulWidget {
   /// when [GlassSheetDetent.small] is absent — a persistent sheet is defined by
   /// resting somewhere instead of dismissing. Style the small detent with the
   /// `peek*` params ([peekSettings], [peekWidth], …).
-  final Set<GlassSheetDetent> detents;
+  Set<GlassSheetDetent> get detents =>
+      _detents ??
+      (sizing._isAutomatic
+          ? const {GlassSheetDetent.medium, GlassSheetDetent.large}
+          : (sizing._isFitted && mode == GlassSheetMode.dismissible
+              ? const {GlassSheetDetent.fitted}
+              : const {GlassSheetDetent.large}));
 
   /// Whether a downward drag can dismiss the sheet. When false, a peek-less
   /// sheet rubber-bands at its lowest detent instead of closing on swipe-down
@@ -400,7 +424,7 @@ class GlassModalSheet extends StatefulWidget {
     this.topFadeHeight = 40.0,
     this.maintainContentGlass = true,
     this.fullStateContentSettings,
-    this.detents = const {GlassSheetDetent.medium, GlassSheetDetent.large},
+    Set<GlassSheetDetent>? detents,
     this.dismissible = true,
     this.canDismiss,
     this.peekHorizontalMargin,
@@ -409,8 +433,10 @@ class GlassModalSheet extends StatefulWidget {
     this.peekTopBorderRadius,
     this.peekBottomRadius,
     this.placement = GlassSheetPlacement.automatic,
-  }) : assert(
-            detents.length > 0,
+    this.sizing = GlassSheetSizing.automatic,
+  })  : _detents = detents,
+        assert(
+            detents == null || detents.length > 0,
             'GlassModalSheet needs at least one detent — add medium and/or large, '
             'or fitted (small alone is a floor, not a resting height).');
 
@@ -433,12 +459,26 @@ class GlassModalSheet extends StatefulWidget {
     BuildContext context, {
     GlassSheetState state = GlassSheetState.half,
     GlassSheetPlacement placement = GlassSheetPlacement.automatic,
+    GlassSheetSizing sizing = GlassSheetSizing.automatic,
     double horizontalMargin = 8.0,
     Offset? anchorPoint,
   }) {
     final size = _subScreenFor(context, anchorPoint: anchorPoint)?.size ??
         MediaQuery.sizeOf(context);
-    if (GlassVerticalBar.maybeOf(context) == null) {
+    final hasVerticalBar = GlassVerticalBar.maybeOf(context) != null;
+    if (!hasVerticalBar) {
+      final sizingLayout = _resolveSheetSizing(
+        sizing: sizing,
+        screenSize: size,
+        placement: placement,
+        textDirection: Directionality.of(context),
+        hasVerticalBar: false,
+        isDismissibleMode: true,
+        hasBottomOnlyDetents: state != GlassSheetState.full,
+      );
+      if (sizingLayout.active) {
+        return sizingLayout.cardWidth;
+      }
       return state == GlassSheetState.full
           ? size.width
           : size.width - 2 * horizontalMargin;
@@ -591,10 +631,7 @@ class GlassModalSheet extends StatefulWidget {
     double topFadeHeight = 40.0,
     bool maintainContentGlass = true,
     LiquidGlassSettings? fullStateContentSettings,
-    Set<GlassSheetDetent> detents = const {
-      GlassSheetDetent.medium,
-      GlassSheetDetent.large
-    },
+    Set<GlassSheetDetent>? detents,
     bool dismissible = true,
     double? peekHorizontalMargin,
     double? peekBottomMargin,
@@ -602,6 +639,7 @@ class GlassModalSheet extends StatefulWidget {
     double? peekTopBorderRadius,
     double? peekBottomRadius,
     GlassSheetPlacement placement = GlassSheetPlacement.automatic,
+    GlassSheetSizing sizing = GlassSheetSizing.automatic,
     GlassMorphAnchor? morphFrom,
     Rect? morphFromRect,
     MorphSpeed morphSpeed = MorphSpeed.normal,
@@ -610,18 +648,25 @@ class GlassModalSheet extends StatefulWidget {
     Offset? anchorPoint,
     Offset? Function(BuildContext context)? anchorPointBuilder,
   }) {
+    final effectiveDetents = detents ??
+        (sizing._isAutomatic
+            ? const {GlassSheetDetent.medium, GlassSheetDetent.large}
+            : (sizing._isFitted && mode == GlassSheetMode.dismissible
+                ? const {GlassSheetDetent.fitted}
+                : const {GlassSheetDetent.large}));
     assert(anchorPoint == null || anchorPointBuilder == null,
         'Pass either anchorPoint or anchorPointBuilder — not both.');
     assert(
-        !detents.contains(GlassSheetDetent.fitted) ||
-            SheetGeometry.resolveFitsContent(detents: detents, mode: mode),
+        !effectiveDetents.contains(GlassSheetDetent.fitted) ||
+            SheetGeometry.resolveFitsContent(
+                detents: effectiveDetents, mode: mode),
         _fittedDetentMessage);
     assert(
         morphFrom == null || morphFromRect == null,
         'Pass either morphFrom (the GlassMorphAnchor from a GlassMorphTrigger) '
         'or morphFromRect (an explicit global rect) — not both.');
     assert(
-        detents.isNotEmpty,
+        effectiveDetents.isNotEmpty,
         'GlassModalSheet.show() needs at least one detent — add medium '
         'and/or large, or fitted (small alone is a floor, not a resting '
         'height).');
@@ -641,7 +686,7 @@ class GlassModalSheet extends StatefulWidget {
     // that isn't in the set (the assert guarantees the set is non-empty).
     final resolvedInitialState = SheetGeometry.resolveInitialState(
       initialState,
-      detents: detents,
+      detents: effectiveDetents,
       mode: mode,
     );
 
@@ -779,7 +824,7 @@ class GlassModalSheet extends StatefulWidget {
           topFadeHeight: topFadeHeight,
           maintainContentGlass: maintainContentGlass,
           fullStateContentSettings: fullStateContentSettings,
-          detents: detents,
+          detents: effectiveDetents,
           dismissible: dismissible,
           // A sheet is the route's page, so it asks the route before it
           // goes, as Navigator.maybePop does: a PopScope that cannot pop
@@ -798,6 +843,7 @@ class GlassModalSheet extends StatefulWidget {
           peekTopBorderRadius: peekTopBorderRadius,
           peekBottomRadius: peekBottomRadius,
           placement: placement,
+          sizing: sizing,
           onStateChanged: (state) {
             onStateChanged?.call(state);
             if (state == GlassSheetState.hidden && !isClosing) {
@@ -833,12 +879,16 @@ class GlassModalSheet extends StatefulWidget {
               fullSize: fullSize ?? _stripFullSize(context),
               peekSize: peekSize,
               enablePeek: SheetGeometry.resolvePeek(
-                detents: detents,
+                detents: effectiveDetents,
                 mode: mode,
               ),
-              enableHalf: SheetGeometry.resolveHalf(detents: detents),
-              enableFull: SheetGeometry.resolveFull(detents: detents),
+              enableHalf: SheetGeometry.resolveHalf(detents: effectiveDetents),
+              enableFull: SheetGeometry.resolveFull(detents: effectiveDetents),
               dismissible: dismissible,
+              fitsContent: SheetGeometry.resolveFitsContent(
+                detents: effectiveDetents,
+                mode: mode,
+              ),
             ),
             horizontalMargin: horizontalMargin,
             bottomMargin: bottomMargin,
@@ -864,6 +914,7 @@ class GlassModalSheet extends StatefulWidget {
             // the scrim itself via the liquid spring for single-unified-motion.
             barrierColor: effectiveBarrierColor,
             placement: placement,
+            sizing: sizing,
             child: scaffold,
           ),
         );

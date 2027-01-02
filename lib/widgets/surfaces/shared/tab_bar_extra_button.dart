@@ -58,6 +58,7 @@ class GlassTabBarExtraButton {
     this.collapseOnSearchFocus = true,
     this.enabled = true,
     this.selected,
+    this.semanticsIdentifier,
   })  : menuItems = null,
         menuAlignment = null,
         menuWidth = 250,
@@ -85,6 +86,7 @@ class GlassTabBarExtraButton {
     this.collapseOnSearchFocus = true,
     this.enabled = true,
     this.selected,
+    this.semanticsIdentifier,
     this.menuAlignment,
     this.menuWidth = 250,
     this.menuHeight,
@@ -98,6 +100,9 @@ class GlassTabBarExtraButton {
 
   /// Accessibility label for the button.
   final String label;
+
+  /// Optional stable semantics identifier for UI test automation.
+  final String? semanticsIdentifier;
 
   /// Color used for the button's icon.
   final Color? iconColor;

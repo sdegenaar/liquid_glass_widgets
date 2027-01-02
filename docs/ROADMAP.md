@@ -1,6 +1,6 @@
 # Roadmap: 1.x → 2.0
 
-> Last updated: 2027-01-01 (v1.36.0)
+> Last updated: 2027-01-02 (v1.37.0)
 
 This document tracks planned and future work for `liquid_glass_widgets` post-1.0.
 The guiding principle remains: **fewer, better widgets that map 1:1 to real iOS components**.
@@ -9,7 +9,7 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 
 ---
 
-## Current Status (1.36.0)
+## Current Status (1.37.0)
 
 | Criterion | Status | Notes |
 |---|---|---|
@@ -62,9 +62,10 @@ For historical version notes, see [`CHANGELOG.md`](../CHANGELOG.md). For CoreAni
 | Full control pass-through parity, Takt Braun showcase & Dark/Light macro README visuals | ✅ Done (1.34.0) | All Flutter 3.41+ non-decoration `CupertinoTextField` parameters across `GlassTextField` / `.search` / `GlassTextArea` / `GlassPasswordField` / `GlassSearchBar` / `GlassTabBar.searchable` (`#714`, `#715`), full `CustomScrollView` / `SliverReorderableList` & `CupertinoDatePicker` pass-through + year-bounded `_MonthYearWheel` and pre-1900 paging fix (`#716`), `GlassTabBar.minimizable` pre-layout `ScrollController` swap fix, standalone Takt Braun Timer & Routines showcase app, and refreshed hero & Dark/Light macro tab bar reels (`#713`) |
 | Metal buffer budget, Dark curved-rim AA, dialog/menu/list/large-title parity & library hardening | ✅ Done (1.35.0) | All fragment shaders ≤ 12 Metal constant buffers + CI guardrails (`#719`, `#732`), Dark Mode curved-rim anti-aliasing (`#718`, `#732`), `GlassDialogAction.isCancel` & `Escape` dismissal (`#722`), `GlassListTile` disabled/link/checkbox & `GlassDisclosureGroup` hardening (`#720`), `GlassContextMenu(waitForLongPress:)` & ambient typography (`#723`), `GlassLargeTitle` safe-area/remount/detached inline title + Duo strip support (`#721`), and hardening across `GlassSlider` (`#726`), `GlassModalSheet` (`#727`), `GlassTabBar` (`#728`), inputs/buttons (`#729`), accessibility/theme/progress (`#730`), and `GlassSegmentedControl` (`#731`) |
 | Arrowed confirmation popovers, unselected segmented control, `GlassBarWrapper`, foldable live sheets & touch/optical polish | ✅ Done (1.36.0) | `showGlassConfirmationDialog(showArrow:, arrowEdge:)` (`#738`), `GlassSegmentedControl.noSelection` (`#739`), `GlassBarWrapper` & transparent wrapper unwrapping (`#744`, `#750`, `#753`), live foldable `GlassModalSheet.show(anchorPoint:, anchorPointBuilder:)` (`#748`, `#752`), scroll-view touch delay & sheet/menu pointer handoff (`#745`, `#747`), standard-quality & platform-view press-light calibration (`#742`, `#746`), `GlassFillTransition.fade` default & editable-only sheet focus expand (`#734`, `#737`), `ProgressiveBlur` rounded transition corner masking (`#741`, `#751`), disabled opacity & declined-drag reconciliation (`#736`, `#740`), and `liquid-glass-widgets-usage` skill rename (`#743`, `#749`) |
+| Native iOS `reduceTransparency`, nested-navigator & in-place bar morphs, iPadOS/macOS parity, iOS 27 controls & pre-2.0 bridge | ✅ Done (1.37.0) | Zero-dependency Swift `LiquidGlassWidgetsPlugin` for `UIAccessibility.isReduceTransparencyEnabled` (works automatically even without `GlassAccessibilityScope`), nested-navigator & in-place pinned bar morphs (`animateInPlaceChanges`), live-calibrated `GlassSheetSizing` (`.form`/`.page`/`.fitted`/`.fixed`), `GlassPopover.compactAdaptation`, live macOS 27 `GlassWindowActivityScope`, `GlassBarItemVisibilityPriority.pinned`, `GlassTabRole.prominent`, `GlassAppBar` scroll-to-minimize, pre-2.0 deprecations (`GlassToast`, `GlassStyle.classic`) + `docs/MIGRATION_1.x_TO_2.0.md`, and community iOS 27 refinements (`#755`–`#762`: `60 × 4 pt` grabber, `GlassSwitch` drag hold, light accessibility rim, `GlassMenuItem.isChecked` + `42 pt` rows, `44 pt` pinned slots / `13 pt` gap / `26 pt` icons, `10 pt` `GlassAppBar` overhang, `backButtonColor`, `CupertinoTextThemeData` chrome typography) |
 | Bezel page clipping & Flutter 3.50 shaders | ✅ Done (1.17.1–1.17.4) | `GlassPageTransitionClip` superellipse transition clipping (#451) and single-exit `main()` HLSL/ANGLE/`impellerc` validation (#190809) |
 | Upstream migration PRs | ✅ Done | PR #1 ([#13162](https://github.com/flutter/packages/pull/13162)) and PR #2 ([#13163](https://github.com/flutter/packages/pull/13163)) staged in `flutter/packages` |
-| `reduceTransparency` native detection | ⏳ Upstream | Awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318); currently approximated via `highContrast` |
+| `reduceTransparency` native detection | ✅ iOS / ⏳ Upstream | Bridged natively on iOS via `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled`); falls back to `highContrast` on non-iOS while awaiting [Flutter #190318](https://github.com/flutter/flutter/issues/190318) |
 
 ---
 
@@ -94,8 +95,8 @@ Features appearing in standard iOS system flows (e.g. stock Contacts app) priori
 - [ ] **`GlassInlinePicker` (`Picker(.inline)`)** — inline embedded picker (e.g. wheel or checkmark rows directly inside a form section).
 - [ ] **`GlassNavigationLinkPicker` (`Picker(.navigationLink)`)** — navigation-link-style drill-down picker, common in Settings-style UIs. *(Note: `Picker(.menu)` is already covered by `GlassPullDownButton` + `GlassMenuItem.semanticsSelected`.)*
 - [x] **`GlassPalettePicker` (`Picker(.palette)` — [spec](IOS26_27_OPTICS_SPEC.md#glasspalettepicker-and-glasscolorwell-shipped-in-v1300))** — horizontal `54 pt` swatch/icon palette row inside `GlassMenu` / `GlassContextMenu` with `8 pt`-radius iOS 27 selection plates, continuous slide-to-select scrubbing, zero nested `BackdropFilter`s, and automatic `GlassSegmentedControl` fallback outside menus (plus explicit `GlassPaletteStyle.palette` for popovers/sheets); pairs naturally with `GlassColorWell`.
-- [ ] **`GlassPopover` compact adaptation (`.presentationCompactAdaptation(.popover)`)** — explicit opt-in keeping `GlassPopover` anchored beside its trigger on compact iPhone widths without adapting to a sheet.
-- [ ] **`GlassModalSheet` presentation sizing (`.presentationSizing()`)** — regular-width and desktop sizing via a single `GlassSheetSizing` value type (`automatic`, `form`, `page`, `fitted`, `fixed`) rather than loose `maxWidth` parameters. Gated on iPadOS / macOS 27 simulator calibration, covering both vertically centered floating form/page cards (when multi-stop bottom detents are not active, where macOS omits `PresentationPlacement`) and width-capped bottom detent sheets (threading through `restingWidthOf`, `GlassSheetPlacement`, and `SheetMorphGeometry`). `automatic` stays unchanged in `1.x` for backwards compatibility.
+- [x] **`GlassPopover` compact adaptation (`.presentationCompactAdaptation(.popover)`)** — shipped via `GlassPopover.compactAdaptation` (`GlassPresentationAdaptation.automatic`, `.popover`, `.none`, `.sheet`), adapting popovers into `GlassModalSheet` below `600 pt` when `.sheet` is selected while keeping compact phone popovers anchored by default.
+- [x] **`GlassModalSheet` presentation sizing (`.presentationSizing()`)** — shipped via `GlassSheetSizing` (`automatic`, `form` `580 × 660 pt`, `page` `928 pt` max width, `fitted` / `fittedWith`, `fixed`), live-calibrated on iPadOS 27 Simulator across vertically centred `32 pt` floating cards and width-capped bottom detent sheets, threading through `GlassSheetPlacement` and `morphFrom` transitions.
 - [ ] **`GlassRefreshable` (`.refreshable()`)** — pull-to-refresh control matching `UIRefreshControl` / SwiftUI `.refreshable()`.
 - [ ] **`GlassGauge` (`Gauge`)** — radial, linear, and capacity gauges (`.accessoryCircular`, `.linearCapacity`, etc.).
 - [ ] **`GlassOutlineGroup` (`OutlineGroup`)** — hierarchical recursive tree wrapper built atop `GlassDisclosureGroup`.
@@ -148,7 +149,7 @@ Ideas under consideration. None committed.
   in 1.10, and `GlassBarItem.text` / `GlassBarItemStyle.prominent` in `1.21.0`),
   unblocking the major-release flip to make the data-driven API the plain
   `GlassAppBar` in 2.0.0.
-- [ ] **Unify lone bar-item sizing** (2.0) — collapse lone shared bar items from 46pt to 44pt in a major release. *(Native iOS 26/27 control defaults — `GlassSwitch` 63×28, `GlassTabBar` 62pt / 21pt + accent selected tint, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim, and `GlassMenu` 250pt — shipped in `1.23.0`.)*
+- [x] **Unify lone & shared bar-item sizing (`#759`)** — collapsed lone and shared horizontal bar-item slots from 46pt to 44pt (with native 13pt inter-icon gap, 26pt icons, and 30pt offset back chevron matching iOS 27 `UINavigationBar`). *(Native iOS 26/27 control defaults — `GlassSwitch` 63×28, `GlassTabBar` 62pt / 21pt + accent selected tint, `GlassModalSheet` `halfSize: 0.525` + adaptive scrim, and `GlassMenu` 250pt — shipped in `1.23.0`.)*
 
 ### Platform Edge Cases
 
@@ -164,17 +165,17 @@ Ideas under consideration. None committed.
 
 ### Accessibility
 
-- [ ] **`reduceTransparency` native detection** — Awaiting upstream Flutter engine support
-  ([Flutter #190318](https://github.com/flutter/flutter/issues/190318)). When Flutter exposes
-  `AccessibilityFeatures.reduceTransparency` (or `MediaQuery.reduceTransparencyOf`),
-  `liquid_glass_widgets` will adapt immediately. Until then, `GlassAccessibilityScope`
-  approximates it via `MediaQuery.highContrastOf(context)` (documented in README) to preserve
-  zero third-party runtime dependencies and consistent cross-platform engine behaviour without expanding native plugin channels.
+- [x] **`reduceTransparency` native detection (iOS)** — Bridged natively on iOS via
+  `LiquidGlassWidgetsPlugin` (`UIAccessibility.isReduceTransparencyEnabled` +
+  `UIAccessibility.reduceTransparencyStatusDidChangeNotification`) with zero third-party
+  dependencies. Non-iOS platforms and headless tests continue to fall back cleanly to
+  `MediaQuery.highContrastOf(context)` while awaiting upstream engine support
+  ([Flutter #190318](https://github.com/flutter/flutter/issues/190318)).
 
 ### Documentation and pub.dev
 
 - [x] **Refresh `docs/PLATFORM_SUPPORT.md`** — updated from `0.25.x` baseline for `v1.21+`, `GlassStyle.ios27`/`ios26`, `PlatformViewGlassMode.passthrough`, single-exit HLSL/Wasm shaders, and Flutter 3.50 desktop Impeller defaults.
-- [ ] **Migration guide (`docs/MIGRATION_1.x_TO_2.0.md`)** — step-by-step upgrade guide covering `cupertino_ui` / Flutter 3.50+, `GlassSurfaceStyle.solid` default flips, 44pt lone bar items, and retired `1.x` symbols.
+- [x] **Migration guide (`docs/MIGRATION_1.x_TO_2.0.md`)** — step-by-step upgrade guide covering `cupertino_ui` / Flutter 3.50+, `GlassSurfaceStyle.solid` default flips, `GlassAppBar.pinned` as default, and retired `1.x` symbols.
 - [ ] **Widget catalogue page** — README or docs/ page with screenshots of every
   widget in both quality modes.
 - [x] **Screenshots** — 4 calibrated iOS 27 WebP screenshots (`screenshots/*.webp`) configured in `pubspec.yaml` for the pub.dev listing.
@@ -199,7 +200,7 @@ Before cutting `2.0.0`, ship a bridge `1.x` minor so every retiring API has its 
 - [x] Ship **`GlassBarItem` text / `.prominent`** item styles (unblocks `GlassAppBar.pinned` becoming default `GlassAppBar`).
 - [x] Ship **`showGlassConfirmationDialog`** with source-anchor popover support and mark `showGlassActionSheet` `@Deprecated`.
 - [x] Ship **`GlassToggle.button`** (native SwiftUI replacement before deprecating `GlassChip`) and mark `GlassChip` and `GlassSheet` `@Deprecated`.
-- [ ] Add remaining `@Deprecated('... Will be removed in 2.0.0.')` annotations across `GlassToast` and `GlassStyle.classic` (+ `classic*` theme/settings presets) right before `2.0.0`. (`GlassCard`, `GlassNavBarRegistration.presentSheet`, `showGlassActionSheet`, `GlassChip`, and `GlassSheet` are already `@Deprecated` in `1.x`; `GlassTabBar(isScrollable: true)` was already removed in `1.0.0`.)
+- [x] Add remaining `@Deprecated('... Will be removed in 2.0.0.')` annotations across `GlassToast` and `GlassStyle.classic` (+ `classic*` theme/settings presets) right before `2.0.0`. (`GlassCard`, `GlassNavBarRegistration.presentSheet`, `showGlassActionSheet`, `GlassChip`, `GlassSheet`, `GlassToast`, and `GlassStyle.classic` + `classic*` presets are now all `@Deprecated` in `1.x`; `GlassTabBar(isScrollable: true)` was already removed in `1.0.0`.)
 
 ### Deprecations & Consolidations Scheduled for 2.0.0
 
@@ -211,14 +212,13 @@ The following symbols and patterns are scheduled for removal or consolidation in
 - `showGlassActionSheet` — **already `@Deprecated` in 1.x**; legacy ActionSheet API superseded by source-anchored `showGlassConfirmationDialog` (`.confirmationDialog()`). Removed in `2.0.0`.
 - `GlassChip` — **now `@Deprecated` in 1.x**; Material-ism with no UIKit/SwiftUI counterpart, superseded by `GlassToggle.button` (`Toggle(.button)`) and capsule-style `GlassButton.custom`. *(Note: `GlassChip` remains available and inherits `InheritedGlassSurfaceStyle` throughout `1.x` until removal in `2.0.0`.)*
 - `GlassTabBar(isScrollable: true)` — native `UITabBar` / `TabView` is never horizontally scrollable; superseded by composing `GlassToggle.button` / capsule `GlassButton` in a horizontal `ScrollView`.
-- `GlassToast` — non-standard Android/Material pattern; not part of native Apple HIG (which uses Dynamic Island, banners, or alerts).
-- `GlassStyle.classic`, `GlassThemeData.classic()`, `GlassThemeVariant.classicLight` / `classicDark`, `GlassThemeSettings.classicLight` / `classicDark`, and `LiquidGlassSettings.classic*` — introduced in 1.17.0 as a 1-line migration bridge for the pre-calibration `1.x` look when `GlassThemeData()` flipped to `GlassStyle.ios27` by default. Scheduled for deprecation and removal in 2.0.0 so `GlassStyle` only represents Apple OS eras (`ios26`, `ios27`, etc.).
+- `GlassToast` — **now `@Deprecated` in 1.x**; non-standard Android/Material pattern; not part of native Apple HIG (which uses Dynamic Island, banners, or alerts).
+- `GlassStyle.classic`, `GlassThemeData.classic()`, `GlassThemeVariant.classicLight` / `classicDark`, `GlassThemeSettings.classicLight` / `classicDark`, and `LiquidGlassSettings.classic*` — **now `@Deprecated` in 1.x**; introduced in 1.17.0 as a 1-line migration bridge for the pre-calibration `1.x` look when `GlassThemeData()` flipped to `GlassStyle.ios27` by default. Removed in 2.0.0 so `GlassStyle` only represents Apple OS eras (`ios26`, `ios27`, etc.).
 
 ### SDK, Dependency & Behaviour Changes Scheduled for 2.0.0
 
 - **Flutter `>=3.50.0` & standalone `cupertino_ui` migration** — unpark `feat/flutter-3.50-migration` to migrate all 71 `package:flutter/cupertino.dart` imports (deprecated in Flutter 3.50) to standalone `cupertino_ui` alongside raising the minimum Flutter SDK constraint.
 - **`GlassAppBar.pinned` becomes the plain `GlassAppBar`**, demoting the widget-based `leading`/`actions` constructor to a legacy mode.
-- **Lone pinned bar items render at `44pt`** on both sides, matching the back button and iOS 26/27, rather than `46pt` when `GlassBarItemBackground.shared` is used.
 - **`GlassSurfaceStyle.solid` becomes the default for cards, grouped lists, date pickers, and `GlassModalSheet` content (#514)** — `GlassContainer.card`, `GlassGroupedSection`, `SliverGlassGroupedSection`, `GlassReorderableList.grouped`, `GlassDisclosureGroup.standalone`, `GlassDatePicker`, and `GlassMultiDatePicker` flip their default `surfaceStyle` from `GlassSurfaceStyle.glass` to `GlassSurfaceStyle.solid` (flat opaque `#FFFFFF` / `#1C1C1E` cards with 26pt continuous corners, matching native `.insetGrouped` lists), and `GlassModalSheet` wraps its content in `InheritedGlassSurfaceStyle(surfaceStyle: GlassSurfaceStyle.solid)` so nested chips, buttons, and inputs don't double-refract or allocate per-control Vulkan textures during sheet drags (#514). **Automatic child inheritance is already implemented (`1.16.0+`):** because `GlassButton`, `GlassButton.custom`, `GlassIconButton`, `GlassChip`, `GlassTextField`, `GlassTextField.search`, `GlassSearchBar`, `GlassTextArea`, `GlassPasswordField`, and `GlassPicker` already default to `surfaceStyle: null` and read `InheritedGlassSurfaceStyle`, `1.x` apps can opt in today by wrapping `GlassModalSheet` content in `InheritedGlassSurfaceStyle(surfaceStyle: GlassSurfaceStyle.solid, child: ...)` (documented in `docs/GLASS_MODAL_SHEETS_GUIDE.md` and `skills/liquid-glass-widgets-usage/SKILL.md`), and flipping those enclosing containers in `2.0.0` automatically switches nested controls inside solid cards and sheets to `GlassSurfaceStyle.solid`, while standalone floating controls on a page canvas remain `glass`. `GlassContainer()` itself stays glass-first; pass `surfaceStyle: GlassSurfaceStyle.glass` to keep the glass look.
 - **Compact intrinsic width default for 2–3 tab `GlassTabBar.bottom`** — native iOS 27 `UITabBar` renders a centered compact floating capsule (`~196 pt` wide / `~94 pt` per cell for 2 tabs) rather than stretching full width. In `1.x`, `tabWidth: null` is documented as *"fill all available space"* (callers wanting native compact width today can pass e.g. `tabWidth: 94`); changing the default width when `tabs.length <= 3` is deferred to `2.0.0` to avoid breaking existing layouts, `extraButton` / `bottomAccessory` alignment, and golden tests.
 - **Unified automatic safe-area handling in `GlassScaffold` & navigation chrome (context: #503)** — publish full live app-bar and bottom-bar occupancy through `GlassScaffold.body`'s `MediaQuery` so `ListView` and `SliverSafeArea` clear bars automatically without manual spacers. Design notes from `#503` to get right in `2.0.0`: (1) measure custom bars in the same layout pass (no `addPostFrameCallback` 1-frame jump); (2) preserve `CupertinoPageScaffold`'s `removeViewInsets(removeBottom: true)` and `viewPadding >= padding` invariant when the soft keyboard opens; (3) account for `GlassToolbar`'s internal bottom `SafeArea` on iOS (`+34pt` on Face ID devices) and preserve `0` outer padding on `GlassTabBar.inline`; (4) keep independent `left`/`right` safe insets in `GlassNavPinnedHost` for asymmetric landscape cutouts and iPhone Duo; and (5) align `GlassModalSheet` top inset stripping (`MediaQuery.removePadding(removeTop: true)`) with its overlay drag indicator.

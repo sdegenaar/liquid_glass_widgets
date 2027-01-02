@@ -9,6 +9,10 @@ enum GlassStyle {
   /// - Gaussian backdrop blur (`blur: 3–5`)
   /// - Upper-left 135° directional specular key light and chromatic dispersion
   /// - Classic refractive indicator lens
+  @Deprecated(
+    'Use GlassStyle.ios27 (default) or GlassStyle.ios26 instead. '
+    'GlassStyle.classic will be removed in 2.0.0.',
+  )
   classic,
 
   /// Modeled on Apple's iOS 26.0 Liquid Glass (`glassEffect(.regular)` &

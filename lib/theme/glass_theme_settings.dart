@@ -77,6 +77,10 @@ class GlassThemeSettings {
 
   /// Classic `v1.x` surface preset in the light appearance, matching
   /// [LiquidGlassSettings.classicLight].
+  @Deprecated(
+    'Use GlassThemeSettings.ios27Light or GlassThemeSettings.ios26Light '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const GlassThemeSettings classicLight = GlassThemeSettings(
     thickness: 12.0,
     blur: 5.0,
@@ -91,6 +95,10 @@ class GlassThemeSettings {
 
   /// Classic `v1.x` surface preset in the dark appearance, matching
   /// [LiquidGlassSettings.classicDark].
+  @Deprecated(
+    'Use GlassThemeSettings.ios27Dark or GlassThemeSettings.ios26Dark '
+    'instead. Will be removed in 2.0.0.',
+  )
   static const GlassThemeSettings classicDark = GlassThemeSettings(
     thickness: 10.0,
     blur: 4.0,

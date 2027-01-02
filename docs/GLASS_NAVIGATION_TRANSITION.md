@@ -241,6 +241,12 @@ bar.
   follows the app's brightness. Over content of the other brightness, pass
   `backButtonColor` to `GlassAppBar.pinned` or `GlassPinnedBarChrome`, as you
   would set `Icon.color` on your own items.
+- **Scroll-to-minimize syncs with hoisted chrome.** Setting
+  `minimizationBehavior` (`GlassBarMinimizeBehavior.onScrollDown` /
+  `.onScrollUp`), `minimizationRestoration`, `minimized`, and
+  `onMinimizedChanged` on `GlassAppBar.pinned` slides and dissolves the hoisted
+  leading/trailing capsules beneath the status-bar safe area in lockstep with
+  the bar's title and scroll-under surface.
 
 ## Pinning from a bar that isn't `GlassAppBar`
 
@@ -303,13 +309,14 @@ applied in-route as well so the two agree across the hand-over.
 `backButtonColor`, `buttonSettings` and `buttonSize` mean exactly what they do
 on `GlassAppBar.pinned` — a non-empty `leading` replaces the back button in
 `chrome.leading` unless `leadingItemsSupplementBackButton` is set. The one
-addition is `enabled`, which is how an app with a **nested navigator** keeps
-the nested stack's roots
-out of the shell — the shell ranks registered routes against one another,
-which only has meaning inside a single `Navigator`:
+addition is `enabled`, which lets a screen opt out of pinning manually (for
+example, in a side-by-side split layout where two `Navigator`s paint onstage
+at once). Standard tabbed nested navigators (`CupertinoTabScaffold`,
+`IndexedStack`, `go_router`'s `StatefulShellRoute.indexedStack`) are handled
+automatically without setting `enabled`:
 
 ```dart
-enabled: ModalRoute.of(context)?.impliesAppBarDismissal ?? false,
+enabled: !isSecondarySplitPane,
 ```
 
 ## Behaviour and constraints
@@ -440,40 +447,40 @@ that future.
 
 ## Current limitations
 
-- A lone `shared` item still renders at the capsule's height rather than the
-  circular button's, so a single action is 2pt larger than a single `separate`
-  one. Unifying them would resize every shipped one-action bar, so it is
-  deliberately left for a major.
 - When horizontal leading and trailing pinned clusters exceed the available bar
   width, `GlassNavPinnedHost` collapses lower-priority items
-  (`GlassBarItem.visibilityPriority`: `low` → `standard` → `high`, preserving the
-  automatic back button) from the inner edge of the wider cluster (tie-breaking
-  to trailing) into a single trailing `•••` overflow menu. Passive
-  `GlassBarItem.custom` items without an `onTap` callback are only dropped at
-  `GlassBarItemVisibilityPriority.low`. If remaining uncollapsible items still
-  overlap at rest (`leading + trailing > available`, ignoring mid-transition
-  morphs and cross-fades), debug builds report a `FlutterError`. Vertical strip
-  overflow remains top-to-bottom FIFO.
-- Changing a pinned bar's `actions` in place via `setState` swaps the capsule's
-  contents without animating the resize, and without materializing an item
-  that appears or disappears. The effect is driven by route progress, and at
-  rest there is none to drive it.
-- One navigator per shell; nested navigators (for example go_router's
-  `StatefulShellRoute` branches) are not yet supported. A presentation made on
-  a *different* navigator from the route that owns the chrome — a
-  `useRootNavigator: true` dialog raised from inside a nested stack — is not
-  seen as covering it, for the same reason.
+  (`GlassBarItem.visibilityPriority`: `low` → `standard` → `high`, while
+  `pinned` items and the automatic back button are never evicted) from the
+  inner edge of the wider cluster (tie-breaking to trailing) into a single
+  trailing `•••` overflow menu. Passive `GlassBarItem.custom` items without an
+  `onTap` callback are only dropped at `GlassBarItemVisibilityPriority.low`. If
+  remaining uncollapsible items still overlap at rest
+  (`leading + trailing > available`, ignoring mid-transition morphs and
+  cross-fades), debug builds report a `FlutterError`. Vertical strip overflow
+  remains top-to-bottom FIFO.
+- Changing a pinned bar's `actions` or `leading` in place via `setState`
+  morphs smoothly in place (`animateInPlaceChanges: true`, default) using the
+  same calibrated swell, budding/merging, and glyph cross-fade as route
+  transitions (collapsing to an instant swap under Reduce Motion or
+  `animateInPlaceChanges: false`), while ignoring callback-only rebuilds.
+- Nested navigators (such as `CupertinoTabScaffold`, `IndexedStack` per-tab
+  navigators, and `go_router`'s `StatefulShellRoute.indexedStack`) are
+  supported: `GlassNavigationShell` pairs `from`/`to` routes strictly within
+  the active `Navigator`, filters offstage tab branches, and detects
+  `useRootNavigator: true` modal presentations and root route pushes covering
+  an enclosing ancestor route.
 - On iPhone Duo, where the first control in the strip starts depends on the
   status cluster and the camera, which Flutter does not report yet: until
-  `displayFeatures` is populated on iOS (flutter/flutter#193025) it comes from
-  a table of the postures measured on the iOS 27.1 simulator. For the same
-  reason inner portrait keeps its bar a row below the status bar rather than
-  beside it, and a half-folded display does not move sheets and dialogs into
-  one half. The Reduce Transparency strip background does not follow the strip
-  yet.
-- RTL layouts are untested. The clusters themselves are now placed with
-  `Positioned.directional` and anchored to the logical edge, but item order
-  within a cluster is not mirrored.
+  `displayFeatures` is populated on iOS (flutter/flutter#193025) the package's
+  iOS plugin bridges `UIView.reservedRegions(kind:)` and
+  `UITraitCollection.verticalBarEdge` directly (falling back to measured iOS
+  27.1 posture tables where the plugin is unavailable). The Reduce Transparency
+  strip background does not follow the strip yet.
+- Under RTL, leading and trailing clusters are placed with
+  `Positioned.directional` and anchored to the logical start/end edges (with
+  pinned↔in-route hand-over and in-place morph tests verified), while item order
+  within a single capsule intentionally stays consistent across hand-over
+  (`#374`) and custom items retain ambient RTL directionality.
 
 ## Demos
 

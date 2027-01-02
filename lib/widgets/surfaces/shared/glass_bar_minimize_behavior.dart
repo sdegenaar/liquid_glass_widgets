@@ -48,3 +48,21 @@ enum GlassBarMinimizeBehavior {
   /// content rather than the start.
   onScrollUp,
 }
+
+/// Controls when a scroll-minimized navigation bar restores to its full height.
+///
+/// Mirrors UIKit's `UIBarMinimizationRestorationBehavior` and SwiftUI's
+/// `ToolbarMinimizationRestoration` (introduced in iOS 27.0).
+enum GlassBarMinimizationRestoration {
+  /// Restores automatically when the user reverses scroll direction or reaches
+  /// the scroll edge.
+  automatic,
+
+  /// Restores only when the observed scroll view reaches its resting scroll
+  /// edge (top edge for [GlassBarMinimizeBehavior.onScrollDown]).
+  ///
+  /// Matches Apple's `UIBarMinimizationRestorationBehavior.atScrollEdge`, which
+  /// is honoured alongside [GlassBarMinimizeBehavior.onScrollDown] and falls
+  /// back to [automatic] for other behaviours.
+  atScrollEdge,
+}

@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/rendering.dart' show RenderProxyBox;
 
 import '../../src/renderer/liquid_glass_renderer.dart';
@@ -188,6 +189,7 @@ class GlassPinnedBarChrome extends StatefulWidget {
     this.largeTitleController,
     this.stripRowTop,
     this.routeTitle,
+    this.minimizationProgress,
     this.enabled = true,
   })  : assert(buttonSize == null || buttonSize > 0),
         assert(toolbarHeight == null || toolbarHeight >= 0);
@@ -304,19 +306,21 @@ class GlassPinnedBarChrome extends StatefulWidget {
   /// `CupertinoPageRoute.title` (including `GlassPageRoute.title`).
   final String? routeTitle;
 
+  /// Optional live minimization progress (`0.0` expanded → `1.0` minimized)
+  /// forwarded to [GlassNavBarRegistration.minimizationProgress].
+  final ValueListenable<double>? minimizationProgress;
+
   /// Whether this bar participates in pinning at all.
   ///
   /// When false the widget behaves as if no shell were installed: any existing
   /// registration is dropped and the bar keeps drawing its own chrome.
   ///
-  /// The shell ranks registered routes against one another, which only has
-  /// meaning inside a single [Navigator]. An app with a nested navigator — a
-  /// go_router `ShellRoute` for tabs, say — should therefore keep the nested
-  /// stack's roots out of the shell:
-  ///
-  /// ```dart
-  /// enabled: ModalRoute.of(context)?.impliesAppBarDismissal ?? false,
-  /// ```
+  /// Useful for opting individual routes out of hoisting (for example, a
+  /// secondary pane in a side-by-side layout where two [Navigator]s paint
+  /// onstage simultaneously). Standard tabbed nested navigators
+  /// (`CupertinoTabScaffold`, `IndexedStack`, `StatefulShellRoute.indexedStack`)
+  /// are scoped automatically by [GlassNavigationShell] without disabling
+  /// pinning.
   final bool enabled;
 
   @override
@@ -481,6 +485,7 @@ class _GlassPinnedBarChromeState extends State<GlassPinnedBarChrome> {
         largeTitleController: widget.largeTitleController,
         stripRowTop: widget.stripRowTop,
         routeTitle: _effectiveRouteTitle,
+        minimizationProgress: widget.minimizationProgress,
       ),
       registrant: context,
     );

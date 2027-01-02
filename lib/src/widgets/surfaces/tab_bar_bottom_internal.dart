@@ -539,6 +539,7 @@ class BottomBarExtraBtn extends StatelessWidget {
         isStationary: true,
         enabled: config.enabled,
         isSelected: config.selected,
+        semanticsIdentifier: config.semanticsIdentifier,
       );
     }
 

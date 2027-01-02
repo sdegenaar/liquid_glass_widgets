@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
+import 'package:liquid_glass_widgets/src/utils/ios_accessibility_bridge.dart';
 
 void main() {
   // -------------------------------------------------------------------------
@@ -485,6 +487,231 @@ void main() {
         await tester.pump();
 
         expect(observed.last, isFalse);
+      },
+    );
+  });
+
+  group('GlassAccessibilityScope — native iOS Reduce Transparency bridge', () {
+    const channel = MethodChannel('liquid_glass_widgets/accessibility');
+
+    tearDown(() {
+      IosAccessibilityBridge.instance.debugReset();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, null);
+    });
+
+    testWidgets(
+      'reads UIAccessibility.isReduceTransparencyEnabled and reacts to live didChange',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async {
+          expect(call.method, 'observe');
+          return true;
+        });
+
+        final observed = <bool>[];
+        await tester.pumpWidget(
+          MediaQuery(
+            // Increase Contrast is OFF; native Reduce Transparency is ON.
+            data: const MediaQueryData(highContrast: false),
+            child: MaterialApp(
+              home: GlassAccessibilityScope(
+                child: Builder(
+                  builder: (context) {
+                    observed.add(
+                      GlassAccessibilityData.of(context).reduceTransparency,
+                    );
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        // Before the async observe() response settles, falls back to MediaQuery.
+        expect(observed.last, isFalse);
+        await tester.pump();
+        expect(observed.last, isTrue);
+
+        // Live OS toggle OFF via reduceTransparencyStatusDidChangeNotification.
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(const MethodCall('didChange', false)),
+          (_) {},
+        );
+        await tester.pump();
+        expect(observed.last, isFalse);
+
+        // Live OS toggle ON again.
+        await messenger.handlePlatformMessage(
+          channel.name,
+          channel.codec.encodeMethodCall(const MethodCall('didChange', true)),
+          (_) {},
+        );
+        await tester.pump();
+        expect(observed.last, isTrue);
+      },
+    );
+
+    testWidgets(
+      'native iOS false prevents highContrast=true from falsely disabling glass',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async => false);
+
+        GlassAccessibilityData? captured;
+        await tester.pumpWidget(
+          MediaQuery(
+            // Increase Contrast ON, native Reduce Transparency OFF.
+            data: const MediaQueryData(highContrast: true),
+            child: MaterialApp(
+              home: GlassAccessibilityScope(
+                child: Builder(
+                  builder: (context) {
+                    captured = GlassAccessibilityData.of(context);
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(captured?.reduceTransparency, isFalse);
+      },
+    );
+
+    testWidgets(
+      'explicit reduceTransparency override wins over native iOS value',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async => true);
+
+        GlassAccessibilityData? captured;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: GlassAccessibilityScope(
+              reduceTransparency: false,
+              child: Builder(
+                builder: (context) {
+                  captured = GlassAccessibilityData.of(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(captured?.reduceTransparency, isFalse);
+      },
+    );
+
+    testWidgets(
+      'falls back cleanly to MediaQuery.highContrast when plugin is unregistered',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        // No mock handler → MissingPluginException caught internally.
+
+        GlassAccessibilityData? captured;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(highContrast: true),
+            child: MaterialApp(
+              home: GlassAccessibilityScope(
+                child: Builder(
+                  builder: (context) {
+                    captured = GlassAccessibilityData.of(context);
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.pump();
+        expect(IosAccessibilityBridge.instance.value, isNull);
+        expect(captured?.reduceTransparency, isTrue);
+      },
+    );
+
+    testWidgets(
+      'LiquidGlassWidgets.initialize pre-warms native iOS reduceTransparency '
+      'so frame 0 reads the real OS value with zero fallback frame',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async => true);
+
+        await LiquidGlassWidgets.initialize(
+          enablePerformanceMonitor: false,
+          warmUpMode: GlassWarmUpMode.never,
+        );
+
+        GlassAccessibilityData? frameZero;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(highContrast: false),
+            child: MaterialApp(
+              home: GlassAccessibilityScope(
+                child: Builder(
+                  builder: (context) {
+                    frameZero ??= GlassAccessibilityData.of(context);
+                    return const SizedBox.shrink();
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        expect(frameZero?.reduceTransparency, isTrue);
+      },
+    );
+
+    testWidgets(
+      'AdaptiveGlass reacts live to iOS reduceTransparency toggles even without '
+      'an enclosing GlassAccessibilityScope',
+      variant: TargetPlatformVariant.only(TargetPlatform.iOS),
+      (tester) async {
+        final messenger = tester.binding.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(channel, (call) async => false);
+
+        await tester.pumpWidget(
+          const MediaQuery(
+            data: MediaQueryData(highContrast: false),
+            child: MaterialApp(
+              home: Center(
+                child: AdaptiveGlass(
+                  shape: LiquidRoundedSuperellipse(borderRadius: 16),
+                  settings: LiquidGlassSettings.ios27Light,
+                  quality: GlassQuality.standard,
+                  child: SizedBox(width: 100, height: 44),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(LightweightLiquidGlass), findsOneWidget);
+
+        // Native iOS pushes Reduce Transparency -> true without any
+        // GlassAccessibilityScope wrapper in the app tree.
+        const codec = StandardMethodCodec();
+        await messenger.handlePlatformMessage(
+          channel.name,
+          codec.encodeMethodCall(const MethodCall('didChange', true)),
+          (_) {},
+        );
+        await tester.pump();
+        expect(find.byType(LightweightLiquidGlass), findsNothing);
+        expect(find.byType(BackdropFilter), findsOneWidget);
       },
     );
   });

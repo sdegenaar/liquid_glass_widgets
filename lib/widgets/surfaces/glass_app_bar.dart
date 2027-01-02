@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/physics.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
@@ -25,6 +26,10 @@ import 'glass_navigation_stack.dart' show GlassNavigationTitleScope;
 import 'glass_pinned_bar_chrome.dart';
 import 'glass_scaffold.dart' show GlassScaffold;
 import 'glass_vertical_bar.dart';
+import 'shared/glass_bar_minimize_behavior.dart';
+
+export 'shared/glass_bar_minimize_behavior.dart'
+    show GlassBarMinimizeBehavior, GlassBarMinimizationRestoration;
 
 /// Surface material style for [GlassAppBar] and [GlassAppBar.pinned].
 ///
@@ -183,6 +188,10 @@ class GlassAppBar extends StatelessWidget
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
     this.scrollController,
+    this.minimizationBehavior = GlassBarMinimizeBehavior.automatic,
+    this.minimizationRestoration = GlassBarMinimizationRestoration.automatic,
+    this.minimized,
+    this.onMinimizedChanged,
     this.toolbarHeight = 44.0,
     this.padding = const EdgeInsets.symmetric(horizontal: 8),
     this.buttonSettings,
@@ -249,6 +258,10 @@ class GlassAppBar extends StatelessWidget
     this.bottomBorder,
     this.notificationPredicate = defaultScrollNotificationPredicate,
     this.scrollController,
+    this.minimizationBehavior = GlassBarMinimizeBehavior.automatic,
+    this.minimizationRestoration = GlassBarMinimizationRestoration.automatic,
+    this.minimized,
+    this.onMinimizedChanged,
     this.toolbarHeight = 44.0,
     EdgeInsetsGeometry? padding,
     this.buttonSettings,
@@ -545,8 +558,49 @@ class GlassAppBar extends StatelessWidget
   /// [GlassLargeTitleController] for full usage.
   final GlassLargeTitleController? largeTitleController;
 
-  @override
-  Widget build(BuildContext context) {
+  /// How this navigation bar minimizes in response to vertical scrolling.
+  ///
+  /// Mirrors iOS 27.0's `UINavigationItem.navigationBarMinimization`
+  /// (`UIBarMinimization.minimizationBehavior`) and SwiftUI's
+  /// `.toolbarMinimizationBehavior(_:for: .navigationBar)`.
+  ///
+  /// Defaults to [GlassBarMinimizeBehavior.automatic] (which resolves to
+  /// [GlassBarMinimizeBehavior.never] so existing bars do not unexpectedly
+  /// hide). Pass [GlassBarMinimizeBehavior.onScrollDown] or
+  /// [GlassBarMinimizeBehavior.onScrollUp] to opt in; observes
+  /// [scrollController] (or [largeTitleController]'s scroll controller, or the
+  /// enclosing `ScrollNotificationObserver` inside [GlassScaffold]).
+  final GlassBarMinimizeBehavior minimizationBehavior;
+
+  /// Controls when a scroll-minimized navigation bar restores.
+  ///
+  /// Mirrors iOS 27.0's `UIBarMinimization.restorationBehavior` and SwiftUI's
+  /// `.toolbarMinimizationRestoration(_:for: .navigationBar)`. Defaults to
+  /// [GlassBarMinimizationRestoration.automatic] (restores on reverse scroll
+  /// or at scroll edge). Set to [GlassBarMinimizationRestoration.atScrollEdge]
+  /// alongside [GlassBarMinimizeBehavior.onScrollDown] to restore only when
+  /// scrolling back to the top edge.
+  final GlassBarMinimizationRestoration minimizationRestoration;
+
+  /// Optional explicit override for whether the bar is currently minimized.
+  ///
+  /// When non-null, bypasses scroll tracking and animates directly to the
+  /// requested state (respecting Reduce Motion).
+  final bool? minimized;
+
+  /// Called whenever scroll-driven minimization toggles between expanded
+  /// (`false`) and minimized (`true`).
+  final ValueChanged<bool>? onMinimizedChanged;
+
+  bool get _hasMinimization =>
+      minimized != null ||
+      minimizationBehavior == GlassBarMinimizeBehavior.onScrollDown ||
+      minimizationBehavior == GlassBarMinimizeBehavior.onScrollUp;
+
+  Widget _buildResolvedBar(
+    BuildContext context, {
+    ValueListenable<double>? minimizationProgress,
+  }) {
     // Pinned items are registered with the shell, which decides whether it can
     // host them. Until then — and whenever there is no shell — this bar draws
     // them itself, so a screen renders correctly either way.
@@ -577,10 +631,39 @@ class GlassAppBar extends StatelessWidget
         buttonSettings: buttonSettings,
         horizontalInset: customInset,
         largeTitleController: largeTitleController,
-        builder: (context, chrome) => _buildBar(context, chrome: chrome),
+        minimizationProgress: minimizationProgress,
+        builder: (context, chrome) => _buildBar(
+          context,
+          chrome: chrome,
+          minimizationProgress: minimizationProgress,
+        ),
       );
     }
-    return _buildBar(context);
+    return _buildBar(
+      context,
+      minimizationProgress: minimizationProgress,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_hasMinimization) {
+      return _buildResolvedBar(context);
+    }
+    final effectiveScrollController =
+        scrollController ?? largeTitleController?.scrollController;
+    return GlassAppBarMinimizationHost(
+      behavior: minimizationBehavior,
+      restoration: minimizationRestoration,
+      notificationPredicate: notificationPredicate,
+      scrollController: effectiveScrollController,
+      minimized: minimized,
+      onMinimizedChanged: onMinimizedChanged,
+      builder: (context, progress) => _buildResolvedBar(
+        context,
+        minimizationProgress: progress,
+      ),
+    );
   }
 
   static String? _extractPlainTitle(Widget? titleWidget) {
@@ -602,7 +685,11 @@ class GlassAppBar extends StatelessWidget
   /// until the shell has taken them and same-sized placeholders after — so the
   /// centred title is constrained identically either way and keeps sliding
   /// with the page. A widget-based bar uses its own [leading] and [actions].
-  Widget _buildBar(BuildContext context, {GlassPinnedBarChromeData? chrome}) {
+  Widget _buildBar(
+    BuildContext context, {
+    GlassPinnedBarChromeData? chrome,
+    ValueListenable<double>? minimizationProgress,
+  }) {
     final Widget? effectiveLeading = chrome == null ? leading : chrome.leading;
     final List<Widget>? effectiveActions = chrome == null
         ? actions
@@ -619,62 +706,84 @@ class GlassAppBar extends StatelessWidget
     final statusRow = chrome == null ? null : StatusBarRow.of(context);
     final inRow = verticalBar != null || statusRow != null;
 
+    final double rowHeight =
+        inRow ? GlassVerticalBarMetrics.rowHeight : _effectiveToolbarHeight;
+
+    Widget toolbarContent = Padding(
+      padding: statusRow != null
+          ? EdgeInsets.only(
+              left: statusRow.left,
+              right: statusRow.right,
+              top: statusRow.top,
+            )
+          : verticalBar == null
+              ? padding
+              : verticalBar.edge == GlassVerticalBarEdge.trailing
+                  ? EdgeInsetsDirectional.only(
+                      start: verticalBar.titleInset,
+                      end: GlassVerticalBarMetrics.rowInset,
+                      top: verticalBar.rowTop,
+                    )
+                  : EdgeInsetsDirectional.only(
+                      start: GlassVerticalBarMetrics.rowInset,
+                      end: verticalBar.titleInset,
+                      top: verticalBar.rowTop,
+                    ),
+      child: SizedBox(
+        height: rowHeight,
+        child: CustomMultiChildLayout(
+          delegate: _ToolbarLayout(
+            centerTitle: centerTitle && !inRow,
+            textDirection: Directionality.of(context),
+            pinned: chrome != null,
+          ),
+          children: [
+            if (effectiveLeading != null)
+              LayoutId(
+                id: _ToolbarSlot.leading,
+                child: effectiveLeading,
+              ),
+            LayoutId(
+              id: _ToolbarSlot.title,
+              child: _buildTitle(context, inStrip: verticalBar != null),
+            ),
+            if (effectiveActions != null)
+              LayoutId(
+                id: _ToolbarSlot.actions,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: effectiveActions,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    // Clip and glide strictly inside SafeArea so minimized toolbar chrome
+    // never paints over the status bar or Dynamic Island.
+    if (minimizationProgress != null) {
+      toolbarContent = ValueListenableBuilder<double>(
+        valueListenable: minimizationProgress,
+        child: toolbarContent,
+        builder: (context, progress, child) {
+          final clamped = progress.clamp(0.0, 1.0);
+          return ClipRect(
+            clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+            child: Transform.translate(
+              offset: Offset(0.0, -clamped * rowHeight),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+
     Widget toolbarRow = SafeArea(
       top: statusRow == null,
       bottom: false,
-      child: Padding(
-        padding: statusRow != null
-            ? EdgeInsets.only(
-                left: statusRow.left,
-                right: statusRow.right,
-                top: statusRow.top,
-              )
-            : verticalBar == null
-                ? padding
-                : verticalBar.edge == GlassVerticalBarEdge.trailing
-                    ? EdgeInsetsDirectional.only(
-                        start: verticalBar.titleInset,
-                        end: GlassVerticalBarMetrics.rowInset,
-                        top: verticalBar.rowTop,
-                      )
-                    : EdgeInsetsDirectional.only(
-                        start: GlassVerticalBarMetrics.rowInset,
-                        end: verticalBar.titleInset,
-                        top: verticalBar.rowTop,
-                      ),
-        child: SizedBox(
-          height: inRow
-              ? GlassVerticalBarMetrics.rowHeight
-              : _effectiveToolbarHeight,
-          child: CustomMultiChildLayout(
-            delegate: _ToolbarLayout(
-              centerTitle: centerTitle && !inRow,
-              textDirection: Directionality.of(context),
-              pinned: chrome != null,
-            ),
-            children: [
-              if (effectiveLeading != null)
-                LayoutId(
-                  id: _ToolbarSlot.leading,
-                  child: effectiveLeading,
-                ),
-              LayoutId(
-                id: _ToolbarSlot.title,
-                child: _buildTitle(context, inStrip: verticalBar != null),
-              ),
-              if (effectiveActions != null)
-                LayoutId(
-                  id: _ToolbarSlot.actions,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: effectiveActions,
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
+      child: toolbarContent,
     );
 
     // A large title in the strip's row takes the row with it as the content
@@ -686,15 +795,50 @@ class GlassAppBar extends StatelessWidget
       );
     }
 
-    Widget content = ColoredBox(
-      color: backgroundColor,
-      child: bottom != null
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [toolbarRow, bottom!],
-            )
-          : toolbarRow,
-    );
+    Widget? effectiveBottom = bottom;
+    if (effectiveBottom != null && minimizationProgress != null) {
+      final bottomHeight = bottom!.preferredSize.height;
+      effectiveBottom = ValueListenableBuilder<double>(
+        valueListenable: minimizationProgress,
+        child: effectiveBottom,
+        builder: (context, progress, child) {
+          final clamped = progress.clamp(0.0, 1.0);
+          return ClipRect(
+            clipBehavior: clamped > 0.001 ? Clip.hardEdge : Clip.none,
+            child: Transform.translate(
+              offset: Offset(0.0, -clamped * bottomHeight),
+              child: child,
+            ),
+          );
+        },
+      );
+    }
+
+    final Widget barBody = effectiveBottom != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [toolbarRow, effectiveBottom],
+          )
+        : toolbarRow;
+
+    Widget content = (minimizationProgress != null && backgroundColor.a > 0)
+        ? ValueListenableBuilder<double>(
+            valueListenable: minimizationProgress,
+            child: barBody,
+            builder: (context, progress, child) {
+              final visible = (1.0 - progress.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+              return ColoredBox(
+                color: backgroundColor.withValues(
+                  alpha: backgroundColor.a * visible,
+                ),
+                child: child,
+              );
+            },
+          )
+        : ColoredBox(
+            color: backgroundColor,
+            child: barBody,
+          );
 
     // Wrap with default button settings if provided.
     if (buttonSettings != null) {
@@ -818,11 +962,18 @@ class GlassAppBar extends StatelessWidget
       }
     }
 
-    if (largeTitleController == null || largeInStrip) return styledTitle;
+    final Widget materializedTitle = Builder(
+      builder: (titleContext) => GlassMaterializeScope.wrapContent(
+        titleContext,
+        styledTitle,
+      ),
+    );
+
+    if (largeTitleController == null || largeInStrip) return materializedTitle;
 
     return _LargeTitleInlineReveal(
       controller: largeTitleController!,
-      child: styledTitle,
+      child: materializedTitle,
     );
   }
 }

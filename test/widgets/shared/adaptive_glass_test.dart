@@ -182,6 +182,46 @@ void main() {
           fallback(brightness: Brightness.light, highContrast: false));
       expect(rim('_ContrastRimPainter'), findsNothing);
     });
+
+    testWidgets(
+        'keeps dark hairline in light mode for ios27Light inside inactive GlassWindowActivityScope',
+        (tester) async {
+      await tester.pumpWidget(
+        createTestApp(
+          child: MediaQuery(
+            data: const MediaQueryData(
+              highContrast: true,
+              devicePixelRatio: 2,
+            ),
+            child: GlassWindowActivityScope(
+              appearsActive: false,
+              child: GlassTheme(
+                data: const GlassThemeData(brightness: Brightness.light),
+                child: const Center(
+                  child: AdaptiveGlass(
+                    shape: _shape,
+                    settings: LiquidGlassSettings.ios27Light,
+                    quality: GlassQuality.standard,
+                    child: SizedBox(width: 100, height: 50),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(rim('_SpecularRimPainter'), findsNothing);
+      expect(
+        rim('_ContrastRimPainter'),
+        paints
+          ..path(
+            color: const Color(0xFF000000).withValues(alpha: 0.31),
+            strokeWidth: 0.5,
+            style: PaintingStyle.stroke,
+          ),
+      );
+    });
   });
 
   group('AdaptiveGlass _FrostedFallback interactive path', () {
