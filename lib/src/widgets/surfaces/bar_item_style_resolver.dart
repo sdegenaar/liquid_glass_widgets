@@ -5,6 +5,7 @@ import '../../../widgets/surfaces/glass_app_bar.dart'
     show DefaultButtonSettings;
 import '../../../widgets/surfaces/glass_bar_item.dart';
 import '../../renderer/liquid_glass_renderer.dart';
+import 'nav_text_style_resolver.dart';
 
 /// Horizontal padding on each side of a [GlassBarTextItem] inside its glass
 /// capsule in a horizontal bar.
@@ -191,17 +192,18 @@ TextStyle resolveBarItemTextStyle(
   BuildContext context,
   GlassBarActionItem item,
   Color foregroundColor,
-) {
-  final base = CupertinoTheme.of(context).textTheme.navActionTextStyle;
-  return base.copyWith(
-    fontSize: 17.0,
-    letterSpacing: -0.41,
-    fontWeight: item.style == GlassBarItemStyle.prominent
-        ? FontWeight.w600
-        : FontWeight.w400,
-    color: foregroundColor,
-  );
-}
+) =>
+    resolveCupertinoChromeTextStyle(
+      context,
+      stock: const CupertinoTextThemeData().navActionTextStyle,
+      themeStyle: CupertinoTheme.of(context).textTheme.navActionTextStyle,
+      fontSizeOverride: 17.0,
+      letterSpacingOverride: -0.41,
+      fontWeightOverride: item.style == GlassBarItemStyle.prominent
+          ? FontWeight.w600
+          : FontWeight.w400,
+      colorOverride: foregroundColor,
+    );
 
 /// Builds [item]'s sized and styled visual slot so hoisted chrome, in-route
 /// chrome, and measuring placeholders agree to the sub-pixel.
