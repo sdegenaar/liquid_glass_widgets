@@ -275,6 +275,7 @@ class _GlassSwitchState extends State<GlassSwitch>
   late AnimationController _positionController;
   late AnimationController _thicknessController;
   late AnimationController _overshootController;
+  late AnimationController _trackColorController;
   late Animation<double> _thicknessAnimation;
   late final Listenable _switchListenable;
 
@@ -289,6 +290,14 @@ class _GlassSwitchState extends State<GlassSwitch>
   double _dragTotalDistancePx = 0.0;
   double _dragOvershootPx = 0.0;
   double _releaseOvershootStartPx = 0.0;
+
+  // ---------------------------------------------------------------------------
+  // Track color state (0.0 = off color, 1.0 = on color)
+  // ---------------------------------------------------------------------------
+  // The color the track keeps while a drag is in progress.
+  double _dragTrackColor = 0.0;
+  // The color the track showed when the current fade began.
+  double _trackColorStart = 0.0;
 
   // ---------------------------------------------------------------------------
   // Haptic state
@@ -316,10 +325,14 @@ class _GlassSwitchState extends State<GlassSwitch>
         duration: const Duration(milliseconds: 380), vsync: this);
     _overshootController = AnimationController(
         duration: const Duration(milliseconds: 220), vsync: this);
+    // Matches the ~350 ms fade native UISwitch runs when a drag is released.
+    _trackColorController = AnimationController(
+        duration: const Duration(milliseconds: 350), vsync: this, value: 1.0);
     _switchListenable = Listenable.merge([
       _positionController,
       _thicknessController,
       _overshootController,
+      _trackColorController,
     ]);
 
     // Pulse animation (0 -> 1 -> 0)
@@ -352,6 +365,7 @@ class _GlassSwitchState extends State<GlassSwitch>
     if (!_isInteractive && oldWidget.onChanged != null) {
       _isPressed = false;
       if (_isDragging) {
+        _fadeTrackColor();
         _isDragging = false;
         _dragAbandonedExternally = true;
       }
@@ -371,6 +385,7 @@ class _GlassSwitchState extends State<GlassSwitch>
       // If the user is mid-drag, an external value change wins — abandon the
       // drag cleanly so the animation takes over without a visual jump.
       if (_isDragging) {
+        _fadeTrackColor();
         _isDragging = false;
         _dragAbandonedExternally = true;
         _settleOvershoot();
@@ -465,6 +480,28 @@ class _GlassSwitchState extends State<GlassSwitch>
     ));
   }
 
+  /// How far the track is blended from its off color to its on color.
+  ///
+  /// Follows the thumb for taps and programmatic changes. During a drag the
+  /// track keeps the color of the value the drag started from, as UISwitch
+  /// does in both directions, and only fades once the finger lifts.
+  double get _trackColorPosition {
+    final target = _isDragging ? _dragTrackColor : _positionController.value;
+    final t = Curves.easeInOut.transform(_trackColorController.value);
+    return _trackColorStart + (target - _trackColorStart) * t;
+  }
+
+  /// Starts a fade from the color shown right now. Call it before
+  /// [_isDragging] changes, so the track never jumps to its new target.
+  void _fadeTrackColor() {
+    if (_reduceMotion) {
+      _trackColorController.value = 1.0;
+      return;
+    }
+    _trackColorStart = _trackColorPosition;
+    unawaited(_trackColorController.forward(from: 0.0));
+  }
+
   double get _currentOvershootPx {
     if (_isDragging) return _dragOvershootPx;
     if (_overshootController.isAnimating) {
@@ -506,6 +543,7 @@ class _GlassSwitchState extends State<GlassSwitch>
     _positionController.dispose();
     _thicknessController.dispose();
     _overshootController.dispose();
+    _trackColorController.dispose();
     _isHovered.dispose();
     _isFocused.dispose();
     super.dispose();
@@ -624,6 +662,8 @@ class _GlassSwitchState extends State<GlassSwitch>
         (_positionController.value * _thumbTravelDistance) + _dragOvershootPx;
     _dragTotalDistancePx = 0.0;
     _dragAbandonedExternally = false;
+    _fadeTrackColor();
+    _dragTrackColor = widget.value ? 1.0 : 0.0;
     setState(() => _isDragging = true);
 
     // Stop any deflation that might have started
@@ -653,6 +693,7 @@ class _GlassSwitchState extends State<GlassSwitch>
 
   void _onDragCancel() {
     _isPressed = false;
+    if (_isDragging) _fadeTrackColor();
     setState(() => _isDragging = false);
     _settleOvershoot();
     // Deflate bloom smoothly.
@@ -702,6 +743,7 @@ class _GlassSwitchState extends State<GlassSwitch>
     if (!_isDragging) return;
     final position = _positionController.value;
     final velocity = details.primaryVelocity ?? 0.0;
+    _fadeTrackColor();
 
     // If the pointer barely moved after clearing the 3 px touchSlop (e.g. a tap
     // with minor finger micro-movement), treat it as a tap toggle so taps never
@@ -801,8 +843,8 @@ class _GlassSwitchState extends State<GlassSwitch>
           final position = _positionController.value;
           final thickness = _thicknessAnimation.value;
 
-          final blendedColor =
-              Color.lerp(inactiveTrackColor, activeTrackColor, position)!;
+          final blendedColor = Color.lerp(
+              inactiveTrackColor, activeTrackColor, _trackColorPosition)!;
 
           final track = Container(
             width: trackWidth,
