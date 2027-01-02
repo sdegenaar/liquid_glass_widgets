@@ -234,6 +234,104 @@ void main() {
       expect(taps, 1);
     });
 
+    testWidgets('a shared capsule is as wide and high as the native one',
+        (tester) async {
+      const icons = [
+        CupertinoIcons.add,
+        CupertinoIcons.search,
+        CupertinoIcons.share,
+        CupertinoIcons.ellipsis,
+      ];
+      for (final (count, width) in [(1, 44), (2, 101), (3, 158), (4, 215)]) {
+        for (final pinned in [true, false]) {
+          await tester.pumpWidget(shellApp(
+            _Screen(
+              key: ValueKey((count, pinned)),
+              title: 'Root',
+              actions: [
+                for (final icon in icons.take(count))
+                  GlassBarItem.icon(icon: Icon(icon), onTap: () {}),
+              ],
+            ),
+            enabled: pinned,
+          ));
+          await settle(tester);
+
+          final capsule = find
+              .ancestor(
+                of: find.byIcon(icons.first).last,
+                matching: find.byType(GlassButton),
+              )
+              .first;
+          expect(tester.getSize(capsule), Size(width.toDouble(), 44),
+              reason: '$count icons, pinned: $pinned');
+          expect(
+            IconTheme.of(tester.element(find.byIcon(icons.first).last)).size,
+            26,
+          );
+        }
+      }
+    });
+
+    testWidgets('a tap between two icons goes to the nearer one',
+        (tester) async {
+      for (final pinned in [true, false]) {
+        final taps = <String>[];
+        await tester.pumpWidget(shellApp(
+          _Screen(
+            key: ValueKey(pinned),
+            title: 'Root',
+            actions: [
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.add),
+                onTap: () => taps.add('add'),
+              ),
+              GlassBarItem.icon(
+                icon: const Icon(CupertinoIcons.search),
+                onTap: () => taps.add('search'),
+              ),
+            ],
+          ),
+          enabled: pinned,
+        ));
+        await settle(tester);
+
+        final middle = Offset.lerp(
+          tester.getCenter(find.byIcon(CupertinoIcons.add).last),
+          tester.getCenter(find.byIcon(CupertinoIcons.search).last),
+          0.5,
+        )!;
+        await tester.tapAt(middle - const Offset(3, 0));
+        await tester.pumpAndSettle();
+        await tester.tapAt(middle + const Offset(3, 0));
+        await tester.pumpAndSettle();
+        expect(taps, ['add', 'search'], reason: 'pinned: $pinned');
+      }
+    });
+
+    testWidgets('no space is added next to a custom item', (tester) async {
+      await tester.pumpWidget(shellApp(_Screen(
+        title: 'Root',
+        actions: [
+          GlassBarItem.icon(icon: const Icon(CupertinoIcons.add), onTap: () {}),
+          const GlassBarItem.custom(child: SizedBox(width: 60, height: 20)),
+          GlassBarItem.icon(
+              icon: const Icon(CupertinoIcons.search), onTap: () {}),
+        ],
+      )));
+      await settle(tester);
+
+      final add = tester.getCenter(find.byIcon(CupertinoIcons.add).last).dx;
+      final search =
+          tester.getCenter(find.byIcon(CupertinoIcons.search).last).dx;
+      final custom = tester
+          .getSize(find
+              .byWidgetPredicate((w) => w is SizedBox && w.width == 60)
+              .last)
+          .width;
+      expect(search - add, 44 + custom);
+    });
+
     testWidgets('custom items are measured at their intrinsic width',
         (tester) async {
       const wide = SizedBox(width: 120, height: 20);
@@ -250,8 +348,8 @@ void main() {
         of: find.byType(GlassNavPinnedHost),
         matching: find.byType(GlassButton),
       ));
-      // One 46pt icon slot + the 120pt custom child.
-      expect(capsule.width, greaterThanOrEqualTo(166));
+      // One 44pt icon slot + the 120pt custom child.
+      expect(capsule.width, greaterThanOrEqualTo(164));
     });
 
     testWidgets('in-place pinnedActions update reaches the host',
@@ -1684,8 +1782,8 @@ void main() {
         matching: find.byType(GlassButton),
       );
       expect(shells, findsNWidgets(2));
-      expect(
-          tester.getSize(shells.first).width, GlassNavPinnedMetrics.slot * 2);
+      expect(tester.getSize(shells.first).width,
+          GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap);
       expect(tester.getSize(shells.last).width, GlassNavPinnedMetrics.slot);
     });
 
@@ -1831,7 +1929,7 @@ void main() {
     });
 
     testWidgets(
-        'shared multi-item capsule scales proportionally (buttonSize + 2) and '
+        'shared multi-item capsule scales proportionally with buttonSize and '
         'matches in-route fallback', (tester) async {
       Widget buildScreen() => GlassScaffold(
             appBar: GlassAppBar.pinned(
@@ -1853,20 +1951,20 @@ void main() {
 
       await tester.pumpWidget(shellApp(buildScreen()));
       await settle(tester);
-      // 2 shared slots of (48 + 2) = 50pt each -> 100 x 50 with 25pt radius.
+      // 2 shared slots of 48pt with 13pt between them, and a 24pt radius.
       final pinnedShell = inHost(find.byType(GlassButton)).first;
       final pinnedSize = tester.getSize(pinnedShell);
-      expect(pinnedSize, const Size(100, 50));
+      expect(pinnedSize, const Size(109, 48));
       final pinnedShape = tester.widget<GlassButton>(pinnedShell).shape
           as LiquidRoundedRectangle;
-      expect(pinnedShape.borderRadius, 25.0);
+      expect(pinnedShape.borderRadius, 24.0);
 
       await tester.pumpWidget(shellApp(buildScreen(), enabled: false));
       await settle(tester);
       final inRouteGroup = inBar(find.byType(GlassButtonGroup)).first;
       final inRouteSize = tester.getSize(inRouteGroup);
       expect(inRouteSize, pinnedSize);
-      expect(tester.widget<GlassButtonGroup>(inRouteGroup).borderRadius, 25.0);
+      expect(tester.widget<GlassButtonGroup>(inRouteGroup).borderRadius, 24.0);
     });
 
     testWidgets(
@@ -1937,7 +2035,7 @@ void main() {
       expect(
         hoisted,
         const Size(
-          GlassNavPinnedMetrics.slot * 2,
+          GlassNavPinnedMetrics.slot * 2 + GlassNavPinnedMetrics.slotGap,
           GlassNavPinnedMetrics.slot,
         ),
       );
@@ -1998,7 +2096,7 @@ void main() {
       );
       expect(
         tester.getSize(inHost(find.byType(GlassButton)).last),
-        const Size(100, 50),
+        const Size(109, 48),
       );
 
       tester.state<NavigatorState>(find.byType(Navigator)).pop();
@@ -2009,7 +2107,7 @@ void main() {
       await settle(tester);
       expect(
         tester.getSize(inHost(find.byType(GlassButton)).last),
-        const Size(92, 46),
+        const Size(101, 44),
       );
     });
 
@@ -2034,8 +2132,8 @@ void main() {
       }
       await settle(tester);
 
-      // Rest height is 50; the swell must rise above it, which a box bounded
-      // to the 48pt toolbar would have prevented.
+      // Rest height is 48; the swell must rise above it, which a box bounded
+      // to the buttons would have prevented.
       expect(tallest, greaterThan(50.5));
     });
 
@@ -2128,7 +2226,7 @@ Future<void> _push(WidgetTester tester, Widget screen) async {
 
 /// A minimal screen with a pinned bar.
 class _Screen extends StatelessWidget {
-  const _Screen({required this.title, this.actions, this.onBack});
+  const _Screen({super.key, required this.title, this.actions, this.onBack});
 
   final String title;
   final List<GlassBarItem>? actions;

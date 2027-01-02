@@ -155,15 +155,24 @@ void main() {
         iconItem(CupertinoIcons.search),
         iconItem(CupertinoIcons.add),
       ]);
-      // 46 + 8 (center gap) + 92 = 146.
+      // 44 + 8 (center gap) + 101 = 153.
       final exact = fitGlassNavHorizontalGroups(
         leadingGroups: leading,
         trailingGroups: trailing,
-        availableWidth: 146.0,
+        availableWidth: 153.0,
         widthOf: fixedSlotWidth,
       );
       expect(identical(exact.leading, leading), isTrue);
       expect(identical(exact.trailing, trailing), isTrue);
+
+      // The space between the two trailing icons counts.
+      final tight = fitGlassNavHorizontalGroups(
+        leadingGroups: leading,
+        trailingGroups: trailing,
+        availableWidth: 152.0,
+        widthOf: fixedSlotWidth,
+      );
+      expect(identical(tight.trailing, trailing), isFalse);
 
       final unbounded = fitGlassNavHorizontalGroups(
         leadingGroups: leading,
@@ -194,7 +203,7 @@ void main() {
         label: 'Search',
       );
       final trailing = groupGlassNavBarItems([high, low, standard]);
-      // Original: 3 * 46 = 138. Available: 100 -> fits 1 * 46 + 8 + 44 = 98.
+      // Original: 158. Available: 100 -> fits 1 * 44 + 8 + 44 = 96.
       final fitted = fitGlassNavHorizontalGroups(
         leadingGroups: const [],
         trailingGroups: trailing,
@@ -222,9 +231,9 @@ void main() {
       final t2 = iconItem(CupertinoIcons.add, id: 't2', label: 'T2');
       final leading = groupGlassNavBarItems([l1, l2]);
       final trailing = groupGlassNavBarItems([t1, t2]);
-      // Original: 92 + 8 + 92 = 192.
-      // 1) Tie (92 == 92) -> evicts trailing inner-edge `t1`. Remaining: L=92, T=46 (+8+44=98) => 198 > 152.
-      // 2) L=92 > T=46 -> evicts leading inner-edge `l2`. Remaining: L=46, T=46 (+8+44=98) => 46+8+98 = 152 <= 152.
+      // Original: 101 + 8 + 101 = 210.
+      // 1) Tie (101 == 101) -> evicts trailing inner-edge `t1`. Remaining: L=101, T=44 (+8+44=96) => 205 > 152.
+      // 2) L=101 > T=44 -> evicts leading inner-edge `l2`. Remaining: L=44, T=44 (+8+44=96) => 44+8+96 = 148 <= 152.
       final fitted = fitGlassNavHorizontalGroups(
         leadingGroups: leading,
         trailingGroups: trailing,
@@ -436,7 +445,7 @@ void main() {
         ),
       );
 
-      // Frame 1: back (44) + gap (8) + add (46) + gap (8) + ellipsis (44) = 150 <= 160.
+      // Frame 1: back (44) + gap (8) + add (44) + gap (8) + ellipsis (44) = 148 <= 160.
       expect(errors, isEmpty);
       expect(find.byIcon(CupertinoIcons.back), findsOneWidget);
       expect(find.byIcon(CupertinoIcons.add), findsOneWidget);

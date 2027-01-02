@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import '../../src/renderer/glass_backdrop_group.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/overlays/modal_theme_capture.dart';
+import '../../src/widgets/surfaces/nav_text_style_resolver.dart';
 import '../../theme/glass_theme.dart';
 import '../../theme/glass_theme_helpers.dart';
 import '../../types/glass_quality.dart';
@@ -166,16 +167,24 @@ class GlassFullScreenCoverBar extends StatelessWidget {
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 100),
-                    child: DefaultTextStyle(
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.4,
-                        color: CupertinoColors.label.resolveFrom(context),
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      child: title!,
+                    child: Builder(
+                      builder: (context) {
+                        final resolvedTitleStyle =
+                            resolveCupertinoChromeTextStyle(
+                          context,
+                          stock:
+                              const CupertinoTextThemeData().navTitleTextStyle,
+                          themeStyle: CupertinoTheme.of(context)
+                              .textTheme
+                              .navTitleTextStyle,
+                        );
+                        return DefaultTextStyle(
+                          style: resolvedTitleStyle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          child: title!,
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -244,13 +253,19 @@ class GlassFullScreenCoverBarButton extends StatelessWidget {
       onTap: onPressed,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 17,
-            fontWeight: isPrimary ? FontWeight.w600 : FontWeight.w400,
-            letterSpacing: -0.41,
-            color: CupertinoColors.label.resolveFrom(context),
+        child: Builder(
+          builder: (context) => Text(
+            label,
+            style: resolveCupertinoChromeTextStyle(
+              context,
+              stock: const CupertinoTextThemeData().navActionTextStyle,
+              themeStyle:
+                  CupertinoTheme.of(context).textTheme.navActionTextStyle,
+              fontSizeOverride: 17,
+              fontWeightOverride: isPrimary ? FontWeight.w600 : FontWeight.w400,
+              letterSpacingOverride: -0.41,
+              colorOverride: CupertinoColors.label.resolveFrom(context),
+            ),
           ),
         ),
       ),

@@ -64,9 +64,8 @@ SizedBox(
 );
 ```
 
-The two clusters are **not** the same size: the back button is
-`backDiameter` (44) while each action slot is `slot` (46). Mirroring both
-takes two numbers.
+The back button is `backDiameter` (44) and each action slot is `slot` (44),
+with `slotGap` (13) between two neighbouring icons of one capsule.
 
 Align to the geometry members only. `crossFadeStart`, `crossFadeEnd`,
 `swapAt` and `capsuleStretch` describe the shell's own choreography and may be
@@ -232,8 +231,8 @@ bar.
   not participate, and the pinned chrome retreats while it covers the bar.
 - **`buttonSize` sizes the bar's buttons.** `GlassAppBar.pinned` and
   `GlassPinnedBarChrome` take an optional `buttonSize` (default 44pt) that sizes
-  the automatic back button and standalone `separate` / `own` / `none` items,
-  scales shared multi-item capsules proportionally (`buttonSize + 2.0`), and
+  the automatic back button, standalone `separate` / `own` / `none` items and
+  the height of shared capsules, and
   grows the toolbar to fit when it exceeds `toolbarHeight`. It is ignored in
   iPhone Duo's vertical strip, which keeps its native metrics, and in the
   upright status-row layout the chrome keeps its 44pt row rather than

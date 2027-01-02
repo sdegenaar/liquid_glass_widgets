@@ -1,4 +1,5 @@
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -579,5 +580,88 @@ void main() {
 
       expect(find.text('Threshold Body'), findsOneWidget);
     });
+
+    testWidgets(
+      'GlassFullScreenCoverBar and GlassFullScreenCoverBarButton resolve '
+      'navTitleTextStyle and navActionTextStyle without leaking MaterialApp '
+      'body font',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              fontFamily: 'AppBodyFont',
+              cupertinoOverrideTheme: const CupertinoThemeData(
+                textTheme: CupertinoTextThemeData(
+                  navTitleTextStyle: TextStyle(
+                    inherit: false,
+                    fontFamily: 'BrandCoverNav',
+                    fontFamilyFallback: ['CJKFallback'],
+                  ),
+                  navActionTextStyle: TextStyle(
+                    inherit: false,
+                    fontFamilyFallback: ['CJKFallback'],
+                  ),
+                ),
+              ),
+            ),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => CupertinoButton(
+                  child: const Text('Open Cover'),
+                  onPressed: () {
+                    showGlassFullScreenCover<void>(
+                      context: context,
+                      builder: (_) => GlassFullScreenCover(
+                        title: const Text('Cover Title'),
+                        leading: GlassFullScreenCoverBarButton(
+                          label: 'Cancel',
+                          isPrimary: false,
+                          onPressed: () {},
+                        ),
+                        closeButtonLabel: 'Done',
+                        child: const Text('Body'),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Open Cover'));
+        await tester.pumpAndSettle();
+
+        final titleStyle = tester
+            .widget<DefaultTextStyle>(
+              find
+                  .ancestor(
+                    of: find.text('Cover Title'),
+                    matching: find.byType(DefaultTextStyle),
+                  )
+                  .first,
+            )
+            .style;
+        expect(titleStyle.inherit, isFalse);
+        expect(titleStyle.fontFamily, 'BrandCoverNav');
+        expect(titleStyle.fontFamilyFallback, ['CJKFallback']);
+        expect(titleStyle.fontSize, 17.0);
+        expect(titleStyle.fontWeight, FontWeight.w600);
+
+        final cancelStyle = tester.widget<Text>(find.text('Cancel')).style!;
+        expect(cancelStyle.inherit, isFalse);
+        expect(cancelStyle.fontFamily, 'CupertinoSystemText');
+        expect(cancelStyle.fontFamilyFallback, ['CJKFallback']);
+        expect(cancelStyle.fontSize, 17.0);
+        expect(cancelStyle.fontWeight, FontWeight.w400);
+
+        final doneStyle = tester.widget<Text>(find.text('Done')).style!;
+        expect(doneStyle.inherit, isFalse);
+        expect(doneStyle.fontFamily, 'CupertinoSystemText');
+        expect(doneStyle.fontFamilyFallback, ['CJKFallback']);
+        expect(doneStyle.fontSize, 17.0);
+        expect(doneStyle.fontWeight, FontWeight.w600);
+      },
+    );
   });
 }

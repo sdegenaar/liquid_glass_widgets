@@ -1021,6 +1021,10 @@ class _FrostedFallback extends StatelessWidget {
         (isAccessibilityFallback || !isInteractive || platformViewBackdrop) &&
             blur > 0;
 
+    // The white specular rim is invisible on the light fallback body.
+    final bool needsContrastRim = isAccessibilityFallback &&
+        GlassTheme.brightnessOf(context) == Brightness.light;
+
     final backdropKey = GlassBackdropGroup.keyOf(context);
     Widget body;
     if (useBlur) {
@@ -1125,10 +1129,17 @@ class _FrostedFallback extends StatelessWidget {
                 shape: shape,
                 platformViewBackdrop: platformViewBackdrop,
                 child: CustomPaint(
-                  painter: _SpecularRimPainter(
-                    shape: shape,
-                    settings: settings,
-                  ),
+                  painter: needsContrastRim
+                      ? _ContrastRimPainter(
+                          shape: shape,
+                          opacity: visibility,
+                          strokeWidth:
+                              1.0 / MediaQuery.devicePixelRatioOf(context),
+                        )
+                      : _SpecularRimPainter(
+                          shape: shape,
+                          settings: settings,
+                        ),
                 ),
               ),
             ),
@@ -1217,27 +1228,7 @@ class _SpecularRimPainter extends CustomPainter {
     // Pass 2: sharp inner rim (visible width 0.25 to 1.0 px)
     final w2 = (settings.effectiveThickness / 40).clamp(0.25, 1.0);
 
-    // Draw strokes along deflated paths so the stroke outer edge coincides
-    // with the shape boundary and stays strictly inside bounds. This eliminates
-    // coincident-edge anti-aliasing conflict with _ShapeClip during scaling/transforms.
-    Path insetPath(double strokeWidth) {
-      final inset = strokeWidth / 2;
-      if (bounds.width <= strokeWidth * 2 || bounds.height <= strokeWidth * 2) {
-        return shape.getOuterPath(bounds);
-      }
-      final deflated = bounds.deflate(inset);
-      if (shape case final LiquidArrowedRoundedSuperellipse arrowed) {
-        return arrowed
-            .copyWith(
-              borderRadius: math.max(0.0, arrowed.borderRadius - inset),
-              arrowCenter: arrowed.arrowCenter - inset,
-            )
-            .getOuterPath(deflated);
-      }
-      return shape.getOuterPath(deflated);
-    }
-
-    final path1 = insetPath(w1);
+    final path1 = _rimPath(shape, bounds, w1);
     canvas.drawPath(
       path1,
       Paint()
@@ -1248,7 +1239,7 @@ class _SpecularRimPainter extends CustomPainter {
         ..strokeWidth = w1,
     );
 
-    final path2 = insetPath(w2);
+    final path2 = _rimPath(shape, bounds, w2);
     canvas.drawPath(
       path2,
       Paint()
@@ -1263,6 +1254,69 @@ class _SpecularRimPainter extends CustomPainter {
   @override
   bool shouldRepaint(_SpecularRimPainter old) =>
       old.settings != settings || old.shape != shape;
+}
+
+/// The path for a rim stroke of [strokeWidth] just inside [shape].
+///
+/// Strokes run along deflated paths so the stroke outer edge coincides with
+/// the shape boundary and stays strictly inside bounds. This eliminates
+/// coincident-edge anti-aliasing conflict with _ShapeClip during
+/// scaling/transforms.
+Path _rimPath(LiquidShape shape, Rect bounds, double strokeWidth) {
+  final inset = strokeWidth / 2;
+  if (bounds.width <= strokeWidth * 2 || bounds.height <= strokeWidth * 2) {
+    return shape.getOuterPath(bounds);
+  }
+  final deflated = bounds.deflate(inset);
+  if (shape case final LiquidArrowedRoundedSuperellipse arrowed) {
+    return arrowed
+        .copyWith(
+          borderRadius: math.max(0.0, arrowed.borderRadius - inset),
+          arrowCenter: arrowed.arrowCenter - inset,
+        )
+        .getOuterPath(deflated);
+  }
+  return shape.getOuterPath(deflated);
+}
+
+// ---------------------------------------------------------------------------
+// _ContrastRimPainter — dark hairline for the light-mode accessibility fallback
+//
+// The specular rim is white and blends with BlendMode.overlay, so it vanishes
+// on the near-white fallback body and the surface loses its outline. Native
+// iOS 26/27 glass keeps its dark contour under Increase Contrast.
+// ---------------------------------------------------------------------------
+class _ContrastRimPainter extends CustomPainter {
+  const _ContrastRimPainter({
+    required this.shape,
+    required this.opacity,
+    required this.strokeWidth,
+  });
+
+  /// Darkest pixel of the native contour over white on iOS 27 (176/255).
+  static const double _kInkAlpha = 0.31;
+
+  final LiquidShape shape;
+  final double opacity;
+  final double strokeWidth;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (opacity <= 0) return;
+    canvas.drawPath(
+      _rimPath(shape, Offset.zero & size, strokeWidth),
+      Paint()
+        ..color = CupertinoColors.black.withValues(alpha: _kInkAlpha * opacity)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_ContrastRimPainter old) =>
+      old.shape != shape ||
+      old.opacity != opacity ||
+      old.strokeWidth != strokeWidth;
 }
 
 /// Wraps [child] in [ClipRRect] when the shape resolves to a

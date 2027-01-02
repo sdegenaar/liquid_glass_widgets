@@ -10,6 +10,7 @@ import '../../constants/glass_defaults.dart';
 import '../../src/renderer/liquid_glass_renderer.dart';
 import '../../src/widgets/surfaces/app_bar_scroll_under_surface.dart';
 import '../../src/widgets/surfaces/large_title_handover.dart';
+import '../../src/widgets/surfaces/nav_text_style_resolver.dart';
 import '../../src/widgets/surfaces/status_bar_row.dart';
 import '../../src/widgets/surfaces/vertical_bar_title_row.dart';
 import '../../theme/glass_theme.dart' show GlassTheme;
@@ -59,7 +60,8 @@ enum GlassAppBarSurfaceStyle {
   ///
   /// The surface paints as a sibling behind the bar's title and glass buttons
   /// (never wrapping the buttons in a backdrop filter), spans the status bar
-  /// and toolbar bounds, respects [GlassAccessibilityData.reduceTransparency],
+  /// and the 54 pt of a native iOS 27 navigation bar (10 pt more than the
+  /// default toolbar row, without moving the content), respects [GlassAccessibilityData.reduceTransparency],
   /// and skips its [BackdropFilter] (falling back to a translucent tint and
   /// hairline) when an enclosing `GlassAdaptiveScope` steps down to
   /// `GlassQuality.minimal`.
@@ -390,18 +392,18 @@ class GlassAppBar extends StatelessWidget
 
   /// The height of the toolbar row (excluding [bottom]).
   ///
-  /// Defaults to `44.0` to match iOS 26 navigation bar height. When
+  /// Defaults to `44.0`, the height of the native bar buttons. The scroll-under
+  /// surface reaches down to 54 pt, where the native bar ends. When
   /// [buttonSize] exceeds [toolbarHeight], the effective toolbar height
   /// expands to [buttonSize] so buttons are never clipped.
   final double toolbarHeight;
 
   /// Diameter of standalone bar buttons (the automatic back button and
-  /// non-shared items) on a [GlassAppBar.pinned] bar, in logical pixels.
+  /// non-shared items) and height of shared capsules on a [GlassAppBar.pinned]
+  /// bar, in logical pixels.
   ///
-  /// Defaults to `44.0` when null. Shared multi-item capsules scale
-  /// proportionally (`buttonSize + 2.0`), and custom items
-  /// ([GlassBarItem.custom]) are constrained to this height in a horizontal
-  /// bar. When [buttonSize] exceeds [toolbarHeight], the toolbar row and
+  /// Defaults to `44.0` when null. Custom items ([GlassBarItem.custom]) are
+  /// constrained to this height in a horizontal bar. When [buttonSize] exceeds [toolbarHeight], the toolbar row and
   /// [preferredSize] expand to accommodate it.
   final double? buttonSize;
 
@@ -723,6 +725,11 @@ class GlassAppBar extends StatelessWidget
     // sample the live blur AND still share 1 Pass-1 + 1 Pass-2 copy.
     return GlassAppBarBackdropHost(
       usesFullBlur: usesFullBlur,
+      surfaceOverhang: resolveGlassAppBarSurfaceOverhang(
+        toolbarHeight: _effectiveToolbarHeight,
+        hasBottom: bottom != null,
+        alwaysVisible: !automaticSurfaceVisibility,
+      ),
       automaticSurfaceVisibility: automaticSurfaceVisibility,
       surfaceAppearanceExtent: surfaceAppearanceExtent,
       backdropBlurSigma: backdropBlurSigma,
@@ -762,12 +769,21 @@ class GlassAppBar extends StatelessWidget
 
     Widget styleTitleWidget(Widget? resolvedTitle) {
       if (resolvedTitle == null) return const SizedBox.shrink();
+      const stockTextTheme = CupertinoTextThemeData();
+      final resolvedTitleStyle = largeInStrip
+          ? resolveCupertinoChromeTextStyle(
+              context,
+              stock: stockTextTheme.navLargeTitleTextStyle,
+              themeStyle: textTheme.navLargeTitleTextStyle,
+              fontSizeOverride: VerticalBarTitleRow.largeTitleFontSize,
+            )
+          : resolveCupertinoChromeTextStyle(
+              context,
+              stock: stockTextTheme.navTitleTextStyle,
+              themeStyle: textTheme.navTitleTextStyle,
+            );
       return DefaultTextStyle(
-        style: largeInStrip
-            ? textTheme.navLargeTitleTextStyle.copyWith(
-                fontSize: VerticalBarTitleRow.largeTitleFontSize,
-              )
-            : textTheme.navTitleTextStyle,
+        style: resolvedTitleStyle,
         // iOS navigation titles are a single truncated line — they never
         // wrap, however little room the bar items leave them.
         maxLines: 1,

@@ -148,6 +148,43 @@ void main() {
       await settle(tester);
       expect(chevronColor(tester), isSameColorAs(const Color(0xFFFFFFFF)));
     });
+
+    testWidgets(
+        'keeps a single chevron without cross-fading between two routes sharing the same backButtonColor',
+        (tester) async {
+      await tester.pumpWidget(shellApp(const SizedBox()));
+      final nav = tester.state<NavigatorState>(find.byType(Navigator));
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const GlassScaffold(
+            appBar: GlassAppBar.pinned(
+              title: Text('Detail'),
+              backButtonColor: Color(0xFFFFFFFF),
+            ),
+            body: SizedBox(),
+          ),
+        ),
+      );
+      await settle(tester);
+      nav.push(
+        MaterialPageRoute<void>(
+          builder: (_) => const GlassScaffold(
+            appBar: GlassAppBar.pinned(
+              title: Text('Deeper'),
+              backButtonColor: Color(0xFFFFFFFF),
+            ),
+            body: SizedBox(),
+          ),
+        ),
+      );
+
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 25));
+        expect(inHost(find.byIcon(CupertinoIcons.back)), findsOneWidget);
+      }
+      await settle(tester);
+      expect(chevronColor(tester), isSameColorAs(const Color(0xFFFFFFFF)));
+    });
   });
 
   group('horizontal inset', () {

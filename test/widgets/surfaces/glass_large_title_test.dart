@@ -2673,6 +2673,298 @@ void main() {
       variant: apple,
     );
   });
+
+  group('GlassLargeTitle CupertinoTextThemeData typography', () {
+    Future<TextStyle> pumpLargeTitle(
+      WidgetTester tester, {
+      required GlassLargeTitleController controller,
+      required GlassLargeTitle sliver,
+      Brightness brightness = Brightness.light,
+      TextStyle? navLargeTitleTextStyle,
+    }) async {
+      await tester.pumpWidget(
+        CupertinoApp(
+          theme: CupertinoThemeData(
+            brightness: brightness,
+            textTheme: CupertinoTextThemeData(
+              navLargeTitleTextStyle: navLargeTitleTextStyle,
+            ),
+          ),
+          home: CupertinoPageScaffold(
+            child: CustomScrollView(
+              controller: controller.scrollController,
+              slivers: [sliver],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      return tester.widget<Text>(find.text(sliver.text)).style!;
+    }
+
+    testWidgets(
+      'resolves CupertinoSystemDisplay defaults, preserves 1.x getters, and '
+      'isolates from MaterialApp body font across scroll handover',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+
+        final omitted = GlassLargeTitle(text: 'Library', controller: ctrl);
+        final double defaultSize = omitted.fontSize;
+        final FontWeight defaultWeight = omitted.fontWeight;
+        final double defaultSpacing = omitted.letterSpacing;
+        expect(defaultSize, 34.0);
+        expect(defaultWeight, FontWeight.w700);
+        expect(defaultSpacing, closeTo(0.38, 0.001));
+
+        for (final b in Brightness.values) {
+          final style = await pumpLargeTitle(
+            tester,
+            controller: ctrl,
+            sliver: omitted,
+            brightness: b,
+          );
+          expect(style.inherit, isFalse);
+          expect(style.fontFamily, 'CupertinoSystemDisplay');
+          expect(style.fontSize, 34.0);
+          expect(style.fontWeight, FontWeight.w700);
+          expect(style.letterSpacing, closeTo(0.38, 0.001));
+          expect(
+            style.color?.toARGB32(),
+            (b == Brightness.dark
+                    ? CupertinoColors.label.darkColor
+                    : CupertinoColors.label.color)
+                .toARGB32(),
+          );
+        }
+
+        const stock = CupertinoTextThemeData();
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: ThemeData(
+              fontFamily: 'AppBodyFont',
+              cupertinoOverrideTheme: CupertinoThemeData(
+                textTheme: CupertinoTextThemeData(
+                  navTitleTextStyle: stock.navTitleTextStyle.copyWith(
+                    fontFamilyFallback: const ['CJKFallback'],
+                  ),
+                  navLargeTitleTextStyle: stock.navLargeTitleTextStyle.copyWith(
+                    fontFamilyFallback: const ['CJKFallback'],
+                  ),
+                ),
+              ),
+            ),
+            home: Scaffold(
+              extendBodyBehindAppBar: true,
+              appBar: GlassAppBar(
+                title: const Text('Projects'),
+                largeTitleController: ctrl,
+              ),
+              body: CustomScrollView(
+                controller: ctrl.scrollController,
+                slivers: [
+                  GlassLargeTitle(text: 'Projects', controller: ctrl),
+                  SliverList.builder(
+                    itemCount: 30,
+                    itemBuilder: (_, i) =>
+                        SizedBox(height: 60, child: Text('Item $i')),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final largeStyle = tester
+            .widget<Text>(
+              find.descendant(
+                of: find.byType(GlassLargeTitle),
+                matching: find.text('Projects'),
+              ),
+            )
+            .style!;
+        expect(largeStyle.inherit, isFalse);
+        expect(largeStyle.fontFamily, 'CupertinoSystemDisplay');
+        expect(largeStyle.fontFamilyFallback, ['CJKFallback']);
+        expect(
+          tester
+              .renderObject<RenderParagraph>(find.text('Item 0'))
+              .text
+              .style
+              ?.fontFamily,
+          'AppBodyFont',
+        );
+
+        ctrl.scrollController.jumpTo(120);
+        await tester.pumpAndSettle();
+        final barStyle = tester
+            .widget<DefaultTextStyle>(
+              find
+                  .ancestor(
+                    of: find.descendant(
+                      of: find.byType(GlassAppBar),
+                      matching: find.text('Projects'),
+                    ),
+                    matching: find.byType(DefaultTextStyle),
+                  )
+                  .first,
+            )
+            .style;
+        expect(barStyle.inherit, isFalse);
+        expect(barStyle.fontFamily, 'CupertinoSystemText');
+        expect(barStyle.fontFamilyFallback, ['CJKFallback']);
+      },
+    );
+
+    testWidgets(
+      'backfills partial inherit: false styles and honours Paint foreground '
+      'and explicit widget overrides',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+
+        final partial = await pumpLargeTitle(
+          tester,
+          controller: ctrl,
+          sliver: GlassLargeTitle(text: 'Explore', controller: ctrl),
+          brightness: Brightness.dark,
+          navLargeTitleTextStyle: const TextStyle(
+            inherit: false,
+            fontFamily: 'BrandDisplay',
+          ),
+        );
+        expect(partial.inherit, isFalse);
+        expect(partial.fontFamily, 'BrandDisplay');
+        expect(partial.fontSize, 34.0);
+        expect(partial.fontWeight, FontWeight.w700);
+        expect(partial.letterSpacing, closeTo(0.38, 0.001));
+        expect(
+          partial.color?.toARGB32(),
+          CupertinoColors.label.darkColor.toARGB32(),
+        );
+
+        final themedSize = await pumpLargeTitle(
+          tester,
+          controller: ctrl,
+          sliver: GlassLargeTitle(text: 'Compact', controller: ctrl),
+          navLargeTitleTextStyle: const TextStyle(fontSize: 26.0),
+        );
+        expect(themedSize.inherit, isFalse);
+        expect(themedSize.fontFamily, 'CupertinoSystemDisplay');
+        expect(themedSize.fontSize, 26.0);
+        expect(themedSize.fontWeight, FontWeight.w700);
+        expect(themedSize.letterSpacing, closeTo(0.38, 0.001));
+
+        final themePaint = Paint()..color = const Color(0xFFFF0000);
+        final painted = await pumpLargeTitle(
+          tester,
+          controller: ctrl,
+          sliver: GlassLargeTitle(text: 'Painted', controller: ctrl),
+          navLargeTitleTextStyle:
+              TextStyle(inherit: false, foreground: themePaint),
+        );
+        expect(painted.foreground, same(themePaint));
+        expect(painted.color, isNull);
+
+        final explicit = GlassLargeTitle(
+          text: 'Custom',
+          controller: ctrl,
+          fontSize: 28.0,
+          fontWeight: FontWeight.w600,
+          letterSpacing: -0.2,
+          color: CupertinoColors.systemBlue,
+        );
+        expect(explicit.fontSize, 28.0);
+        expect(explicit.fontWeight, FontWeight.w600);
+        expect(explicit.letterSpacing, closeTo(-0.2, 0.001));
+        final overridden = await pumpLargeTitle(
+          tester,
+          controller: ctrl,
+          sliver: explicit,
+          brightness: Brightness.dark,
+          navLargeTitleTextStyle:
+              TextStyle(inherit: false, foreground: themePaint),
+        );
+        expect(overridden.foreground, isNull);
+        expect(overridden.fontFamily, 'CupertinoSystemDisplay');
+        expect(overridden.fontSize, 28.0);
+        expect(overridden.fontWeight, FontWeight.w600);
+        expect(overridden.letterSpacing, closeTo(-0.2, 0.001));
+        expect(
+          overridden.color?.toARGB32(),
+          CupertinoColors.systemBlue.darkColor.toARGB32(),
+        );
+      },
+    );
+
+    testWidgets(
+      're-measures collapse height on textScaler, navLargeTitleTextStyle, and '
+      'wrapped title changes',
+      (tester) async {
+        final ctrl = GlassLargeTitleController();
+        addTearDown(ctrl.dispose);
+
+        Future<double> pumpAndProgress({
+          double scale = 1.0,
+          double size = 34.0,
+          String title = 'Notes',
+          bool jump = false,
+        }) async {
+          await tester.pumpWidget(
+            CupertinoApp(
+              theme: CupertinoThemeData(
+                textTheme: CupertinoTextThemeData(
+                  navLargeTitleTextStyle: TextStyle(fontSize: size),
+                ),
+              ),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  size: const Size(320, 800),
+                  textScaler: TextScaler.linear(scale),
+                ),
+                child: child!,
+              ),
+              home: CupertinoPageScaffold(
+                child: CustomScrollView(
+                  controller: ctrl.scrollController,
+                  slivers: [
+                    GlassLargeTitle(text: title, controller: ctrl),
+                    SliverList.builder(
+                      itemCount: 30,
+                      itemBuilder: (_, i) =>
+                          SizedBox(height: 60, child: Text('Item $i')),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          if (jump) {
+            ctrl.scrollController.jumpTo(30);
+            await tester.pumpAndSettle();
+          }
+          return ctrl.collapseProgress;
+        }
+
+        final at1x = await pumpAndProgress(jump: true);
+        expect(at1x, inExclusiveRange(0.0, 1.0));
+        final at175x = await pumpAndProgress(scale: 1.75);
+        expect(at175x, lessThan(at1x));
+        final at20pt = await pumpAndProgress(scale: 1.75, size: 20.0);
+        expect(at20pt, greaterThan(at175x));
+        expect(
+          await pumpAndProgress(
+            scale: 1.75,
+            size: 20.0,
+            title: 'Very Long Multi Line Navigation Title Header',
+          ),
+          lessThan(at20pt),
+        );
+      },
+    );
+  });
 }
 
 class _TitleStateProbe extends StatefulWidget {
