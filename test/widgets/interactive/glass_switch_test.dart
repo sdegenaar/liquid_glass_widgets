@@ -1659,4 +1659,150 @@ void main() {
       expect(tester.hasRunningAnimations, isFalse);
     });
   });
+
+  group('GlassSwitch track color while dragging', () {
+    const on = Color(0xFF00FF00);
+    const off = Color(0xFF808080);
+
+    Widget host({
+      required bool initial,
+      bool reduceMotion = false,
+      void Function(StateSetter setState, void Function(bool) set)? expose,
+    }) {
+      var value = initial;
+      return createTestApp(
+        child: MediaQuery(
+          data: MediaQueryData(disableAnimations: reduceMotion),
+          child: StatefulBuilder(
+            builder: (context, setState) {
+              expose?.call(setState, (v) => value = v);
+              return GlassSwitch(
+                value: value,
+                activeColor: on,
+                inactiveColor: off,
+                onChanged: (v) => setState(() => value = v),
+              );
+            },
+          ),
+        ),
+      );
+    }
+
+    // The track is the only box decorated with one of the two track colors or
+    // a blend of them: full switch width, painted first.
+    Color trackColor(WidgetTester tester) {
+      final track = tester.widget<Container>(
+        find
+            .descendant(
+              of: find.byType(GlassSwitch),
+              matching: find.byWidgetPredicate((w) =>
+                  w is Container &&
+                  w.constraints?.maxWidth == 63 &&
+                  w.decoration is BoxDecoration),
+            )
+            .first,
+      );
+      return (track.decoration! as BoxDecoration).color!;
+    }
+
+    for (final initial in [true, false]) {
+      final held = initial ? on : off;
+      final released = initial ? off : on;
+      final name = initial ? 'on to off' : 'off to on';
+
+      testWidgets('$name keeps its color until the finger lifts',
+          (tester) async {
+        await tester.pumpWidget(host(initial: initial));
+        expect(trackColor(tester), isSameColorAs(held));
+
+        final gesture = await tester
+            .startGesture(tester.getCenter(find.byType(GlassSwitch)));
+        for (var i = 0; i < 4; i++) {
+          await gesture.moveBy(Offset(initial ? -10 : 10, 0));
+          await tester.pump(const Duration(milliseconds: 40));
+          expect(trackColor(tester), isSameColorAs(held));
+        }
+        await tester.pump(const Duration(seconds: 1));
+        expect(trackColor(tester), isSameColorAs(held));
+
+        await gesture.up();
+        await tester.pump();
+        // Fades rather than jumps.
+        expect(trackColor(tester), isSameColorAs(held));
+        await tester.pump(const Duration(milliseconds: 175));
+        expect(trackColor(tester), isNot(isSameColorAs(held)));
+        expect(trackColor(tester), isNot(isSameColorAs(released)));
+        await tester.pumpAndSettle();
+        expect(trackColor(tester), isSameColorAs(released));
+      });
+    }
+
+    testWidgets('a drag that snaps back never leaves its color',
+        (tester) async {
+      await tester.pumpWidget(host(initial: true));
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(GlassSwitch)));
+      await gesture.moveBy(const Offset(-20, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+      await gesture.moveBy(const Offset(20, 0));
+      await tester.pump(const Duration(milliseconds: 300));
+      await gesture.up();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 40));
+        expect(trackColor(tester), isSameColorAs(on));
+      }
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an external change during a drag fades to the new color',
+        (tester) async {
+      late StateSetter setState;
+      late void Function(bool) setValue;
+      await tester.pumpWidget(host(
+        initial: true,
+        expose: (s, v) {
+          setState = s;
+          setValue = v;
+        },
+      ));
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(GlassSwitch)));
+      await gesture.moveBy(const Offset(-10, 0));
+      await tester.pump(const Duration(milliseconds: 40));
+
+      setState(() => setValue(false));
+      await tester.pump();
+      expect(trackColor(tester), isSameColorAs(on));
+      await tester.pumpAndSettle();
+      expect(trackColor(tester), isSameColorAs(off));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(trackColor(tester), isSameColorAs(off));
+    });
+
+    testWidgets('Reduce Motion swaps the color on release without a fade',
+        (tester) async {
+      await tester.pumpWidget(host(initial: true, reduceMotion: true));
+      final gesture =
+          await tester.startGesture(tester.getCenter(find.byType(GlassSwitch)));
+      await gesture.moveBy(const Offset(-30, 0));
+      await tester.pump();
+      expect(trackColor(tester), isSameColorAs(on));
+      await gesture.up();
+      await tester.pump();
+      expect(trackColor(tester), isSameColorAs(off));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('a tap still blends the color along with the thumb',
+        (tester) async {
+      await tester.pumpWidget(host(initial: false));
+      await tester.tap(find.byType(GlassSwitch));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(trackColor(tester), isNot(isSameColorAs(off)));
+      await tester.pumpAndSettle();
+      expect(trackColor(tester), isSameColorAs(on));
+    });
+  });
 }
