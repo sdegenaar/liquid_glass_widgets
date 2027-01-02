@@ -181,12 +181,11 @@ class GlassSheetSizing {
   /// `32 pt` margins so the card never clips off-screen. When [height] is
   /// `null`, falls back to [formHeight] (`660 pt`).
   const GlassSheetSizing.fixed({
-    required double width,
+    required double this.width,
     this.height,
   })  : assert(width > 0),
         assert(height == null || height > 0),
         _kind = _GlassSheetSizingKind.fixed,
-        width = width,
         minWidth = null,
         maxWidth = null,
         minHeight = null,
